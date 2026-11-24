@@ -617,8 +617,9 @@ body.ns-open{overflow:hidden}
     if (!id || !confirm('取消這筆交代？取消後不會傳給 ' + (emp || '員工') + '（紀錄會留著、標成已取消）')) return;
     if (btn) busy(btn, true, '取消中');
     run('csInboxCancelScheduled', [{ kind: 'coach', id: id, contactId: cid || '' }], function (r) {
-      if (r && r.ok) { FWDPEND_GONE[id] = Date.now(); stat(r.already ? '這筆交代先前已取消' : '已取消，不會傳給 ' + (emp || '員工')); renderList(); drawFwdPend(); loadFwdPend(); return; }
+      if (r && r.ok) { FWDPEND_GONE[id] = Date.now(); FWDLOG.mark(id, 'cancelled'); stat(r.already ? '這筆交代先前已取消' : '已取消，不會傳給 ' + (emp || '員工')); renderList(); drawFwdPend(); loadFwdPend(); return; }
       if (btn && btn.isConnected) busy(btn, false);
+      if (r && r.error === 'already_sent') FWDLOG.mark(id, 'sent');
       alert((r && r.detail) || '取消沒成功，請稍後再試'); loadFwdPend();
     }, function () { if (btn && btn.isConnected) busy(btn, false); });
   }
@@ -628,12 +629,12 @@ body.ns-open{overflow:hidden}
     if (!cur) { el.innerHTML = ''; return; }
     var have = {}, rows = fwdPendItems().filter(function (x) { return x.contactId === cur; }).map(function (x) { have[x.id] = 1; return { id: x.id, emp: x.empName || x.empId, when: fwdWhenText(x) }; });
     if (typeof FWDLOG !== 'undefined') FWDLOG.list().forEach(function (r) {
-      if (r.cid !== cur || r.state !== 'done' || !r.waiting || (r.noteId && (have[r.noteId] || fwdGone(r.noteId))) || (FWDPEND.loaded && (r.doneAt || 0) < FWDPEND.at)) return;
+      if (r.cid !== cur || r.state !== 'done' || !r.waiting || r.gone || (r.noteId && (have[r.noteId] || fwdGone(r.noteId))) || (FWDPEND.loaded && (r.doneAt || 0) < FWDPEND.at)) return;
       rows.push({ id: r.noteId || '', emp: r.empName || r.emp, when: fwdWhenText({ noLine: r.noLine, atText: r.sendAtText }) });
     });
-    var h = rows.map(function (x) { return '<div class="fp-row">已交代給 ' + esc(x.emp) + '，' + esc(x.when) + (x.id ? ' <button type="button" class="btn link" data-fpc="' + esc(x.id) + '" data-emp="' + esc(x.emp) + '">取消</button>' : '') + '</div>'; }).join('');
+    var h = rows.map(function (x) { return '<div class="fp-row">已交代給 ' + esc(x.emp) + '，' + esc(x.when) + (x.id ? ' <button type="button" class="btn link" data-fpc="' + esc(x.id) + '" data-cid="' + esc(cur) + '" data-emp="' + esc(x.emp) + '">取消</button>' : '') + '</div>'; }).join('');
     if (el.innerHTML !== h) el.innerHTML = h;
-    Array.prototype.forEach.call(el.querySelectorAll('[data-fpc]'), function (b) { b.onclick = function () { cancelFwdPend(b.getAttribute('data-fpc'), cur, b.getAttribute('data-emp'), b); }; });
+    Array.prototype.forEach.call(el.querySelectorAll('[data-fpc]'), function (b) { b.onclick = function () { cancelFwdPend(b.getAttribute('data-fpc'), b.getAttribute('data-cid'), b.getAttribute('data-emp'), b); }; });   // 客戶寫在鈕上：按下時畫面已換人也只取消這筆、清的是這位的快取
   }
   // 引擎清單只有對話狀態；待核可與排程從後台總覽疊上去（有稿或排程但近期沒對話的也要進清單）
   var SCHED_GONE = {};   // 剛取消的排程墓碑：引擎的手動排程快取是背景更新，總覽回來前別讓它畫回來
@@ -1076,7 +1077,7 @@ body.ns-open{overflow:hidden}
     try { sessionStorage.setItem('yz_open', JSON.stringify({ cid: cid, at: Date.now() })); } catch (eOp) {}
     document.body.classList.add('view-thread'); if (!quiet) window.scrollTo(0, 0);
     var c0 = LIST.filter(function (x) { return x.contactId === cid; })[0];
-    if (!quiet) { document.getElementById('head').innerHTML = '<b>' + esc(c0 ? c0.name : '') + '</b>'; ['dossier', 'pendBox', 'manualBox'].forEach(function (id) { document.getElementById(id).innerHTML = ''; }); loadingBox('chat', '載入對話'); }   // quiet 時標頭也不先清空：清了再畫回來整頁會跳一下
+    if (!quiet) { document.getElementById('head').innerHTML = '<b>' + esc(c0 ? c0.name : '') + '</b>'; ['dossier', 'pendBox', 'manualBox'].forEach(function (id) { document.getElementById(id).innerHTML = ''; }); drawFwdPend(); loadingBox('chat', '載入對話'); }   // 交代那一行跟著換成這位的（不留上一位的取消鈕）   // quiet 時標頭也不先清空：清了再畫回來整頁會跳一下
     stat('讀取對話', true);
     api({ inbox: { op: 'thread', contactId: cid, limit: 120 } }).then(function (t) {
       if (cur !== cid || gen !== OPEN_GEN) return;
@@ -1236,6 +1237,8 @@ body.ns-open{overflow:hidden}
     // 主系統回的「等上班時間才傳」資訊（舊主系統沒有這些欄位＝一般完成）
     function waitInfo(d) { var w = !!(d && d.waiting && !d.sent); return { waiting: w, noLine: w && !!d.noLine, sendAtText: w ? String(d.sendAtText || '') : '', noteId: String((d && d.noteId) || '') }; }
     function doneWith(r, d) { var wi = waitInfo(d); update(r.id, Object.assign({ state: 'done', note: String(d.result || '') }, wi)); if (wi.waiting) loadFwdPend(); if (cur === r.cid) setTimeout(function () { refreshAll(true); }, 1500); }
+    // 已排程或對話裡取消／發現已傳出：同一個 noteId 的狀態列跟著改，不再寫「已記下…會傳」
+    function mark(noteId, how) { if (!noteId) return; var a = read(), hit = false; a.forEach(function (r) { if (r.noteId === noteId && mine(r)) { r.gone = how; hit = true; } }); if (hit) { write(prune(a)); draw(); } }
     function remove(id) { if (!get(id)) return; write(read().filter(function (r) { return r.id !== id; })); draw(); }
     function send(r) {
       LIVE[r.id] = 1;
@@ -1294,6 +1297,7 @@ body.ns-open{overflow:hidden}
       var snip = '<div class="fb-t">交代內容：' + esc(String(r.text || '').slice(0, 80)) + (String(r.text || '').length > 80 ? '…' : '') + '</div>';
       var x = '<button type="button" class="btn ghost" data-fb="x" data-id="' + esc(r.id) + '">知道了</button>', cp = '<button type="button" class="btn ghost" data-fb="copy" data-id="' + esc(r.id) + '">複製文字</button>';
       if (r.state === 'run') { var sec = Math.round((now - (r.at || now)) / 1000); return '<div class="fb-row run"><span class="spin"></span>正在交代給 ' + who + cust + (sec >= 10 ? '<span class="fb-t">　已 ' + sec + ' 秒，可以先做別的</span>' : '') + '</div>'; }
+      if (r.state === 'done' && r.waiting && (r.gone || fwdGone(r.noteId))) return r.gone === 'sent' ? '<div class="fb-row done">交代給 ' + who + cust + ' 已經傳出去了，不能取消<div class="fb-a">' + x + '</div></div>' : '<div class="fb-row done">交代給 ' + who + cust + ' 已取消，不會傳出<div class="fb-a">' + x + '</div></div>';
       if (r.state === 'done' && r.waiting && r.noLine) return '<div class="fb-row unsure">已記下交代給 ' + who + cust + '，但他沒綁 LINE，到時也傳不出去<div class="fb-t">要取消可到「已排程」；或請他綁好 LINE</div><div class="fb-a">' + x + '</div></div>';
       if (r.state === 'done' && r.waiting) return '<div class="fb-row done">已記下，' + esc(r.sendAtText || '下個上班時段') + '傳給 ' + who + cust + '<div class="fb-t">' + (/不在上班時段/.test(r.note || '') ? '現在不是發送時段（平日 08:00 到 18:00），到時自動傳' : '這次沒有馬上傳出去，到時自動再傳') + '；要取消可到「已排程」</div><div class="fb-a">' + x + '</div></div>';
       if (r.state === 'done') return '<div class="fb-row done">已交代給 ' + who + cust + (r.note ? '<div class="fb-t">' + esc(r.note) + '</div>' : '') + (r.cid === cur && now - (r.doneAt || 0) >= DONE_SHOW ? '<div class="fb-a">' + x + '</div>' : '') + '</div>';
@@ -1311,7 +1315,7 @@ body.ns-open{overflow:hidden}
     }
     function cycle() { if (document.getElementById('app').style.display === 'none') { draw(); return; } who().then(function () { var now = Date.now(); list().forEach(function (r) { if (due(r, now)) check(r); }); draw(); }); }
     setInterval(cycle, 2000);
-    return { add: add, retry: retry, list: list, cycle: cycle, draw: draw, who: who, lock: lock, me: function () { return ME; } };
+    return { add: add, retry: retry, mark: mark, list: list, cycle: cycle, draw: draw, who: who, lock: lock, me: function () { return ME; } };
   })();
   // 客訴轉負責員工：名單與預設負責人先回（不等 AI），交代文字另一個呼叫擬好再補；按送出就關框、背景交代（直接發老闆交代卡，不投核可）
   function openFwd(t, i) {
