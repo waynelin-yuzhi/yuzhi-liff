@@ -2835,6 +2835,7 @@ var yzDv = (function () {
   function openItem(id) {
     if (!E.el || E.el.canEdit !== true || E.busy) return;
     E.it = id ? findItem(id) : null; if (id && !E.it) return;
+    D.seq++;   /* 清單還在讀（右上重新整理）就開了一筆：讓那次讀取失效，晚到時不重畫、不清掉這裡打的字 */
     E.isNew = !id; E.confirm = ''; E.latest = null; E.mine = null; E.hist = null; E.histErr = ''; E.toast = ''; E.toastErr = false;
     E.form = (E.form || 0) + 1;   /* 這一次開的表單編號：晚到的回應比對用 */
     E.reqId = id ? '' : newReqId();   /* 新增的防重複識別碼：同一張表單重送都用同一個 */
@@ -2922,12 +2923,17 @@ var yzDv = (function () {
     E.busy = true; lockBtns(true); setConfirm(''); setState('saving', kind === 'save' ? '存檔中，請稍等…' : '處理中，請稍等…');
     var here = function () { return D.view === 'item' && E.form === ctx.form && D.cat === ctx.cat; };
     call(app).then(function (d) {
-      if (d.ok === true) { applyResult(ctx, d, kind); if (here()) done(d, kind); else { E.busy = false; noteAway(doneNote(d, kind), false); } return; }
+      if (d.ok === true) {
+        applyResult(ctx, d, kind);
+        if (here() && kind === 'save' && d.duplicate && d.item && !sameAsSent(d.item, app.fields)) { adoptEarlier(d.item); return; }
+        if (here()) done(d, kind); else { E.busy = false; noteAway(doneNote(d, kind), false); }
+        return;
+      }
       E.busy = false;
       if (!here()) { if (d.error === 'owner_only') { D.denied = d.message ? String(d.message) : DENIED; render(); return; } noteAway('剛才「' + ctx.title + '」沒有完成：' + errText(d), true); return; }
       lockBtns(false);
       if (d.error === 'owner_only') { D.denied = d.message ? String(d.message) : DENIED; render(); return; }
-      if (d.error === 'protected') { if (E.it) E.it.locked = true; setState('', ''); askConfirm(ctx.confirmKey || (kind === 'save' ? 'save' : kind)); return; }
+      if (d.error === 'protected') { if (E.it) E.it.locked = true; setState('', ''); askConfirm(kind === 'save' ? 'save' : (ctx.confirmKey || kind)); return; }
       if (d.error === 'conflict') { E.latest = d.item || null; setState('err', esc(d.message || '這筆剛被別的裝置改過。你打的字還留著。') + (E.latest ? ' <button type="button" class="btn ghost small" id="deLatest">載入最新內容</button>' : '')); return; }
       if (d.error === 'not_found') { setState('err', esc(d.message || '找不到這一筆了。') + ' 可以按左上「返回」回清單看看。'); E.dirty = true; return; }
       var em = errText(d); setState('err', esc(em) + (kind === 'save' && em.indexOf('還留著') < 0 ? '<br>你打的字還留著，可以再按一次存檔。' : ''));
@@ -2940,6 +2946,21 @@ var yzDv = (function () {
       if (kind === 'save' && ctx.isNew) { setState('saving', '不確定有沒有存到（' + why + '）。正在重新讀取清單確認…'); verifyNew(ctx); return; }
       setState('err', '不確定有沒有存到（' + why + '）。' + (kind === 'save' ? '你打的字還留著，可以再按一次存檔；如果其實已經存到，會提示這筆剛被改過，再按「載入最新內容」確認。' : '可以按「返回」回清單確認，或再試一次。'));
     });
+  }
+  function normKw(v) { return (Array.isArray(v) ? v : String(v || '').split(/[|｜、,，;；\n]+/)).map(function (x) { return String(x).trim(); }).filter(Boolean).join('|'); }
+  function sameAsSent(it, f) {
+    f = f || {};
+    if (isFaq()) return String(it.question || '') === String(f.question || '').trim() && String(it.answer || '') === String(f.answer || '').trim() && normKw(it.keywords) === normKw(f.keywords) && String(it.audience || '') === String(f.audience || '');
+    return String(it.section || '') === String(f.section || '') && String(it.text || '') === String(f.text || '').trim() && String(it.detail || '').trim() === String(f.detail || '').trim() && String(it.scope || '') === String(f.scope || '');
+  }
+  /* 新增逾時後改了字再存：引擎認得同一個 clientReqId，回第一次已存好的那筆。內容不同就留在表單、保留他打的字，這筆改成修改既有那筆 */
+  function adoptEarlier(it) {
+    var mine = formRaw();
+    E.busy = false; lockBtns(false);
+    E.it = it; E.isNew = false; E.reqId = '';
+    fillForm(it); E.loaded = formRaw(); setRaw(mine);
+    var t = document.getElementById('dvTitle'), c = catOf(D.cat) || { name: '' }; if (t) t.textContent = '修改' + (c.name || '');
+    setState('ok', '這筆剛才其實已經存到了（是第一次送出的內容），你後來改的字還在，再按一次存檔就會更新。');
   }
   function titleOf(it, f) { var t = it ? (isFaq() ? it.question : it.text) : (f ? (f.question || f.text) : ''); return String(t || '這一筆').slice(0, 20); }
   /* 新增沒收到回應：重讀清單，看同一個識別碼有沒有建好（引擎用 clientReqId 去重，重送同一個不會多一筆） */
@@ -2963,7 +2984,7 @@ var yzDv = (function () {
   var DONE_WORD = { save: '已存好', off: '已停用', on: '已重新啟用', del: '已刪除', restore: '已還原' };
   function doneNote(d, kind) {
     if (d.unchanged) return '沒有改到任何內容。';
-    if (d.partial) return String(d.warn || '已經存好了，但這次的修改紀錄沒寫成。');
+    if (d.partial || d.duplicateLeft) return String(d.warn || (d.duplicateLeft ? '已經存好了，但同一筆多存了一份，請到清單刪掉重複的那一筆。' : '已經存好了，但這次的修改紀錄沒寫成。'));
     return (DONE_WORD[kind] || '已完成') + '。' + (kind === 'del' ? '擬稿不會再用到這一' + word() + '。' : ((d.effective && d.effective.seconds) ? '約 1 分鐘內自動擬稿與 AI 討論就會用新的內容。' : ''));
   }
   function done(d, kind) {
