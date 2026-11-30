@@ -272,6 +272,26 @@ body.dv-open{overflow:hidden}
 .de-acts .btn{min-height:42px}
 .de-acts .de-save{flex:1 1 140px;font-size:15px}
 .de-state{font-size:13px;line-height:1.6;margin-top:10px}
+/* 可附的小卡（2026-11-30）：內容區塊編輯器與頁內預覽（大致長相，不是 LINE 原樣） */
+.de-notice{background:#EEF2F4;border:1px solid #C9D4DA;color:#34495A;border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:13px;line-height:1.6}
+.de-blk{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:8px;background:#FBFAF7}
+.de-blk.bad{border-color:var(--brick)}
+.de-blk-h{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-bottom:6px}
+.de-blk-h b{flex:1;color:var(--ink);font-size:13px}
+.de-blk-h button{border:1px solid var(--line);background:#fff;border-radius:4px;font-family:inherit;font-size:12px;padding:3px 8px;color:var(--body);cursor:pointer}
+.de-blk input[type=text],.de-blk textarea{margin-top:4px}
+.de-blk textarea{min-height:64px}
+.de-blk-add{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.de-pv{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff;max-width:320px;margin-top:6px}
+.de-pv img{display:block;width:100%;max-height:200px;object-fit:cover;background:#eee}
+.de-pv .pv-b{padding:12px 14px;font-size:13px;line-height:1.6;color:var(--body)}
+.de-pv .pv-t{font-size:16px;font-weight:700;color:var(--ink);margin-bottom:4px}
+.de-pv .pv-h{font-weight:700;color:var(--ink);margin-top:8px}
+.de-pv ul{margin:4px 0 0;padding-left:18px}
+.de-pv .pv-btn{display:block;text-align:center;margin:0 14px 10px;padding:8px;border-radius:6px;background:var(--moss);color:#fff;font-size:13px}
+.de-pv .pv-btn.sec{background:#fff;color:var(--moss);border:1px solid var(--line)}
+.de-pv-follow{max-width:320px;margin-top:6px;background:#E9EDE3;border-radius:10px;padding:8px 12px;font-size:13px;line-height:1.6;white-space:pre-wrap;color:var(--ink)}
+.de-pv-empty{font-size:12px;color:var(--muted);padding:10px 14px}
 .de-state:empty{display:none}
 .de-state.saving{color:var(--body)}
 .de-state.err{color:var(--brick)}
@@ -2702,7 +2722,7 @@ var yzDv = (function () {
     if (!D.open) { D.open = true; D.view = 'ov'; D.denied = ''; box.classList.add('on'); document.body.classList.add('dv-open'); box.scrollTop = 0; try { history.pushState({ yzSt: 1, yzDv: 1 }, ''); D.pushed = 1; } catch (e) { D.pushed = 0; } }
     loadOv();
   }
-  var EDIT_UI = { faq: 1, rules: 1 };
+  var EDIT_UI = { faq: 1, rules: 1, cards: 1 };
   function catOf(key) { return arr(D.ov && D.ov.categories).filter(function (x) { return x.key === key; })[0] || null; }
   function showList(key) {
     var c = catOf(key);
@@ -2755,15 +2775,19 @@ var yzDv = (function () {
     if (t.closest('#deMine')) { putMineBack(); return; }
     if (t.closest('#deHist')) { loadHist(); return; }
     if ((b = t.closest('[data-derestore]'))) { askConfirm('restore:' + b.getAttribute('data-derestore')); return; }
+    if ((b = t.closest('[data-deblk-add]'))) { blkAdd(b.getAttribute('data-deblk-add')); return; }
+    if ((b = t.closest('[data-deblk-mv]'))) { blkMove(b.closest('.de-blk'), b.getAttribute('data-deblk-mv')); return; }
   });
   body.addEventListener('input', function (ev) {
     var t = ev.target;
     if (t && t.id === 'deQ') { E.q = t.value; E.shown = 60; redrawRows(); }
+    if (t && isCards() && t.closest && t.closest('#deForm')) pvUpdate();
   });
 
   /* ───────── 編輯 ───────── */
-  var CAT_WORD = { faq: '則', rules: '條' };
+  var CAT_WORD = { faq: '則', rules: '條', cards: '張' };
   function isFaq() { return D.cat === 'faq'; }
+  function isCards() { return D.cat === 'cards'; }
   function word() { return CAT_WORD[D.cat] || '筆'; }
   function loadEList() {
     var my = ++D.seq, cat = D.cat; E.err = ''; if (!E.el) render();
@@ -2782,6 +2806,10 @@ var yzDv = (function () {
     if (!it.enabled) t.push('<span class="dv-tag off">停用中</span>');
     if (it.locked) t.push('<span class="dv-tag lock">受保護</span>');
     if (isFaq()) { t.push('<span class="dv-tag">' + esc(audLabel(it.audience, E.el.audiences)) + '</span>'); if (it.verbatim) t.push('<span class="dv-tag">照原文回</span>'); }
+    else if (isCards()) {
+      t.push('<span class="dv-tag">' + esc(audLabel(it.audience, E.el.audiences)) + '</span>');
+      t.push(it.synth ? '<span class="dv-tag">動態目錄</span>' : it.contentReady ? '<span class="dv-tag yes">有內容</span>' : '<span class="dv-tag ext">內容待補</span>');
+    }
     else {
       t.push('<span class="dv-tag">' + esc(secLabel(it.section) || '其他') + '</span>');
       if (it.kind !== 'rule') t.push('<span class="dv-tag">' + esc(it.kindLabel || '') + '</span>');
@@ -2794,10 +2822,10 @@ var yzDv = (function () {
   function matches(it) {
     if (E.fSt === 'on' && !it.enabled) return false;
     if (E.fSt === 'off' && it.enabled) return false;
-    if (E.fSec && (isFaq() ? it.audience : it.section) !== E.fSec) return false;
+    if (E.fSec && ((isFaq() || isCards()) ? it.audience : it.section) !== E.fSec) return false;
     var q = String(E.q || '').trim().toLowerCase();
     if (!q) return true;
-    var hay = isFaq() ? [it.question, it.answer].concat(it.keywords || []).join(' ') : [it.text, it.detail].join(' ');
+    var hay = isFaq() ? [it.question, it.answer].concat(it.keywords || []).join(' ') : isCards() ? [it.title, it.when, it.summary, it.key].join(' ') : [it.text, it.detail].join(' ');
     return q.split(/\s+/).every(function (w) { return hay.toLowerCase().indexOf(w) >= 0; });
   }
   function rowsHtml() {
@@ -2806,7 +2834,7 @@ var yzDv = (function () {
     if (!all.length) return h + '</div><div class="st-list"><div class="dv-empty" id="deEmpty">還沒有任何一' + word() + '。按上面「新增」建立第一' + word() + '。</div></div>';
     if (!hit.length) return h + '</div><div class="st-list"><div class="dv-empty" id="deNoHit">沒有符合的。換個字找找看，或把篩選改回「全部」。</div></div>';
     return h + '</div><div class="st-list" id="deItems">' + show.map(function (it) {
-      var title = isFaq() ? it.question : it.text, sub = isFaq() ? it.answer : it.detail;
+      var title = isFaq() ? it.question : isCards() ? it.title : it.text, sub = isFaq() ? it.answer : isCards() ? (it.when ? '什麼情況會附：' + it.when : '') : it.detail;
       return '<button type="button" class="de-row' + (it.enabled ? '' : ' off') + '" data-de="' + esc(it.id) + '"><div class="dv-t">' + esc(title || '') + '</div>' + (sub ? '<div class="dv-b">' + esc(String(sub).slice(0, 120)) + '</div>' : '') + '<div class="dv-tags">' + itemTags(it) + '</div></button>';
     }).join('') + '</div>' + (hit.length > show.length ? '<button type="button" class="btn ghost small dv-more" id="deShowMore">再多顯示一些（還有 ' + num(hit.length - show.length) + ' ' + word() + '）</button>' : '');
   }
@@ -2817,11 +2845,18 @@ var yzDv = (function () {
     if (!E.el) { body.innerHTML = E.err ? retryHtml('讀不到這一類的內容（' + E.err + '）。', 'deRetry') : '<div class="loading" id="dvLoading"><span class="spin"></span>正在讀取' + esc(c.name || '') + '</div>'; return; }
     var labels = (D.ov && D.ov.labels) || {}, canEdit = E.el.canEdit === true;
     var h = '<div class="dv-head"><b>' + esc(c.name || '') + '</b><br>' + esc(c.desc || '') + (c.usageNote ? '<br>' + esc(c.usageNote) : '') + '<div class="dv-tags">' + usageTags(c, labels) + '</div></div>';
+    if (E.el.notice) h += '<div class="de-notice" id="deNotice">' + esc(E.el.notice) + '</div>';
     if (E.toast) h += '<div class="de-ok' + (E.toastErr ? ' err' : '') + '" id="deToast">' + esc(E.toast) + '</div>';
+    if (E.el.needsImport) {   /* 還沒搬進本系統的公司：先唯讀列出舊設定的卡，搬完才能新增與修改 */
+      body.innerHTML = h + '<div class="dv-lead" id="deNeedsImport">這家公司的小卡還在舊設定裡，客服照舊在用。要先請管理人員搬進本系統，搬完就能在這裡新增與修改。</div><div class="st-list" id="deLegacy">' + arr(E.el.legacy).map(function (x) {
+        return '<div class="dv-it' + (x.enabled ? '' : ' off') + '"><div class="dv-t">' + esc(x.title || x.key) + '</div>' + (x.when ? '<div class="dv-b">什麼情況會附：' + esc(x.when) + '</div>' : '') + '<div class="dv-tags">' + (x.enabled ? '' : '<span class="dv-tag off">停用中</span>') + '<span class="dv-tag">' + esc(audLabel(x.audience, E.el.audiences)) + '</span></div></div>';
+      }).join('') + '</div>';
+      return;
+    }
     if (canEdit) h += '<button type="button" class="btn de-add" id="deAdd">新增一' + word() + '</button>';
-    var opts = isFaq() ? arr(E.el.audiences) : arr(E.el.sections).filter(function (s) { return arr(E.el.items).some(function (it) { return it.section === s.key; }) || s.canNew; });
+    var opts = (isFaq() || isCards()) ? arr(E.el.audiences) : arr(E.el.sections).filter(function (s) { return arr(E.el.items).some(function (it) { return it.section === s.key; }) || s.canNew; });
     h += '<div class="de-tools"><input type="search" id="deQ" placeholder="打幾個字找找看" aria-label="搜尋" value="' + esc(E.q) + '">'
-      + '<div class="de-chips" id="deSecs"><button type="button" class="de-chip' + (E.fSec ? '' : ' on') + '" data-desec="">' + (isFaq() ? '全部對象' : '全部分類') + '</button>'
+      + '<div class="de-chips" id="deSecs"><button type="button" class="de-chip' + (E.fSec ? '' : ' on') + '" data-desec="">' + ((isFaq() || isCards()) ? '全部對象' : '全部分類') + '</button>'
       + opts.map(function (o) { return '<button type="button" class="de-chip' + (E.fSec === o.key ? ' on' : '') + '" data-desec="' + esc(o.key) + '">' + esc(o.label) + '</button>'; }).join('') + '</div>'
       + '<div class="de-chips" id="deSts">' + [['all', '全部'], ['on', '使用中'], ['off', '已停用']].map(function (o) { return '<button type="button" class="de-chip' + (E.fSt === o[0] ? ' on' : '') + '" data-dest="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>'
       + '<div id="deRows"><div>' + rowsHtml() + '</div></div>';
@@ -2846,6 +2881,7 @@ var yzDv = (function () {
   function opt(list, cur) { return arr(list).map(function (o) { return '<option value="' + esc(o.key) + '"' + (o.key === cur ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join(''); }
   function formHtml(it) {
     var L = E.el.limits || {};
+    if (isCards()) return cardFormHtml(it, L);
     if (isFaq()) {
       return '<label for="deQuestion">問題</label><div class="de-hint">客人通常會怎麼問</div><input type="text" id="deQuestion" maxlength="' + (L.question || 120) + '" value="' + esc(it ? it.question : '') + '">'
         + '<label for="deKeywords">關鍵字</label><div class="de-hint">客人訊息裡出現這些字，客服就會想到這一題。用頓號或逗號隔開，例如：停車、車位</div><input type="text" id="deKeywords" value="' + esc(it ? (it.keywords || []).join('、') : '') + '">'
@@ -2867,6 +2903,7 @@ var yzDv = (function () {
     var title = document.getElementById('dvTitle'), c = catOf(D.cat) || { name: '' }, it = E.it;
     title.textContent = (E.isNew ? '新增' : '修改') + (c.name || '');
     var h = '';
+    if (isCards() && E.el.notice) h += '<div class="de-notice" id="deNotice">' + esc(E.el.notice) + '</div>';
     if (it && it.locked) h += '<div class="de-lockbar" id="deLock">這條是受保護的規則：系統自動整理不會改它。要修改、停用或刪除，會請你再確認一次。</div>';
     if (it && it.usedByDraft === false) h += '<div class="dv-lead">這條在「工作流程（給人看）」，自動擬稿不會用到。</div>';
     if (it && !it.enabled) h += '<div class="dv-lead">這一' + word() + '目前停用中，擬稿不會用到。</div>';
@@ -2878,6 +2915,7 @@ var yzDv = (function () {
     h += '</div><div id="deHistBox"></div>';
     body.innerHTML = h;
     var k = document.getElementById('deKind');
+    if (isCards()) { setBlocks(((it && it.content) || {}).blocks || []); pvUpdate(); }
     E.loaded = formRaw();
     if (k) k.onchange = function () { var banned = k.value === 'banned', sec = document.getElementById('deSec'), tx = document.getElementById('deText'); if (banned) sec.value = 'deai'; sec.disabled = banned; tx.maxLength = banned ? ((E.el.limits || {}).banned || 30) : ((E.el.limits || {}).rule || 60); };
   }
@@ -2886,7 +2924,20 @@ var yzDv = (function () {
   function lockBtns(on) { ['deSave', 'deCancel', 'deOff', 'deOn', 'deDel', 'deHist', 'deYes', 'deNo'].forEach(function (id) { var b = document.getElementById(id); if (b) b.disabled = on; }); var s = document.getElementById('deSave'); if (s) s.textContent = on ? '存檔中' : '存檔'; }
   function mark(id) { var el = document.getElementById(id); if (el) { el.classList.add('bad'); try { el.focus(); } catch (e) {} } }
   function collect() {
-    ['deQuestion', 'deKeywords', 'deAnswer', 'deText'].forEach(function (id) { var el = document.getElementById(id); if (el) el.classList.remove('bad'); });
+    ['deQuestion', 'deKeywords', 'deAnswer', 'deText', 'deTitle', 'deWhen', 'deKey', 'deFollow'].forEach(function (id) { var el = document.getElementById(id); if (el) el.classList.remove('bad'); });
+    Array.prototype.forEach.call(document.querySelectorAll('.de-blk.bad'), function (x) { x.classList.remove('bad'); });
+    if (isCards()) {
+      var cf = { title: val('deTitle').trim(), when: val('deWhen').trim(), audience: val('deAud') };
+      if (E.isNew && val('deKey').trim()) cf.key = val('deKey').trim();
+      if (!cf.title) return { err: '請填寫卡片標題。', field: 'deTitle' };
+      if (!(E.it && E.it.synth)) {
+        var bl = readBlocks(), bad = -1;
+        bl.forEach(function (b, i) { if (bad < 0 && ((b.t === 'list' && !b.items.length) || ((b.t === 'heading' || b.t === 'text') && !b.text) || (b.t === 'image' && !/^https:\/\//i.test(b.url)) || (b.t === 'button' && (!b.label || !/^https:\/\//i.test(b.url))))) bad = i; });
+        if (bad >= 0) { var bb = bl[bad]; return { err: bb.t === 'image' ? '圖片網址要是 https:// 開頭的完整網址。' : bb.t === 'button' ? '按鈕要有文字，連結要是 https:// 開頭的完整網址。' : '有一段內容是空的，請填字或刪掉那一段。', field: 'block:' + bad }; }
+        cf.content = { blocks: bl, followText: val('deFollow').trim() };
+      }
+      return { fields: cf };
+    }
     if (isFaq()) {
       var f = { question: val('deQuestion').trim(), keywords: val('deKeywords'), answer: val('deAnswer').trim(), audience: val('deAud') };
       if (!f.question) return { err: '請填寫問題。', field: 'deQuestion' };
@@ -2899,17 +2950,17 @@ var yzDv = (function () {
     if (!r.text) return { err: r.kind === 'banned' ? '請填寫禁用詞。' : '請填寫規則內容。', field: 'deText' };
     return { fields: r };
   }
-  var FIELD_ID = { question: 'deQuestion', keywords: 'deKeywords', answer: 'deAnswer', text: 'deText', detail: 'deDetail', section: 'deSec', scope: 'deScope', audience: 'deAud' };
+  var FIELD_ID = { title: 'deTitle', when: 'deWhen', key: 'deKey', followText: 'deFollow', content: 'deBlocks', question: 'deQuestion', keywords: 'deKeywords', answer: 'deAnswer', text: 'deText', detail: 'deDetail', section: 'deSec', scope: 'deScope', audience: 'deAud' };
   function newReqId() { var a = ''; try { var b = new Uint8Array(12); crypto.getRandomValues(b); for (var x = 0; x < b.length; x++) a += ('0' + b[x].toString(16)).slice(-2); } catch (e) { a = String(Date.now()) + String(Math.random()).slice(2, 10); } return 'app-' + a; }
-  var RAW_IDS = ['deQuestion', 'deKeywords', 'deAnswer', 'deAud', 'deKind', 'deSec', 'deText', 'deDetail', 'deScope'];
-  function formRaw() { var o = {}; RAW_IDS.forEach(function (id) { var el = document.getElementById(id); if (el) o[id] = String(el.value || ''); }); return o; }
-  function setRaw(o) { Object.keys(o || {}).forEach(function (id) { var el = document.getElementById(id); if (el) el.value = o[id]; }); }
+  var RAW_IDS = ['deQuestion', 'deKeywords', 'deAnswer', 'deAud', 'deKind', 'deSec', 'deText', 'deDetail', 'deScope', 'deTitle', 'deWhen', 'deKey', 'deFollow'];
+  function formRaw() { var o = {}; RAW_IDS.forEach(function (id) { var el = document.getElementById(id); if (el) o[id] = String(el.value || ''); }); if (document.getElementById('deBlocks')) o.__blocks = JSON.stringify(readBlocks()); return o; }
+  function setRaw(o) { Object.keys(o || {}).forEach(function (id) { if (id === '__blocks') { try { setBlocks(JSON.parse(o[id])); } catch (e) {} return; } var el = document.getElementById(id); if (el) el.value = o[id]; }); if (isCards()) pvUpdate(); }
   function formDirty() { var a = formRaw(), b = E.loaded || {}; return Object.keys(a).some(function (k) { return a[k] !== (b[k] === undefined ? '' : b[k]); }); }
   function stillSaving() { setState('saving', '還在存檔，請等結果出來再離開，免得不知道有沒有存到。'); }
   function trySave(confirmed) {
     if (E.busy) return;
     var c = collect();
-    if (c.err) { setState('err', esc(c.err)); mark(c.field); return; }
+    if (c.err) { setState('err', esc(c.err)); if (/^block:/.test(c.field)) markBlock(Number(c.field.slice(6))); else mark(c.field); return; }
     if (E.it && E.it.locked && !confirmed) { askConfirm('save'); return; }
     var app = { op: 'dataSave', cat: D.cat, fields: c.fields };
     if (E.it) { app.id = E.it.id; app.ver = E.it.ver; if (confirmed) app.confirmProtected = true; }
@@ -2938,6 +2989,7 @@ var yzDv = (function () {
       if (d.error === 'not_found') { setState('err', esc(d.message || '找不到這一筆了。') + ' 可以按左上「返回」回清單看看。'); E.dirty = true; return; }
       var em = errText(d); setState('err', esc(em) + (kind === 'save' && em.indexOf('還留著') < 0 ? '<br>你打的字還留著，可以再按一次存檔。' : ''));
       if (d.field && FIELD_ID[d.field]) mark(FIELD_ID[d.field]);
+      else if (d.field && /^block:\d+$/.test(d.field)) markBlock(Number(d.field.slice(6)));
     }, function (e) {
       E.busy = false;
       var why = esc(errText(e));
@@ -2950,6 +3002,7 @@ var yzDv = (function () {
   function normKw(v) { return (Array.isArray(v) ? v : String(v || '').split(/[|｜、,，;；\n]+/)).map(function (x) { return String(x).trim(); }).filter(Boolean).join('|'); }
   function sameAsSent(it, f) {
     f = f || {};
+    if (isCards()) return String(it.title || '') === String(f.title || '') && String(it.when || '') === String(f.when || '') && String(it.audience || '') === String(f.audience || '') && (!f.content || JSON.stringify((it.content || {}).blocks || []) === JSON.stringify(f.content.blocks || []));
     if (isFaq()) return String(it.question || '') === String(f.question || '').trim() && String(it.answer || '') === String(f.answer || '').trim() && normKw(it.keywords) === normKw(f.keywords) && String(it.audience || '') === String(f.audience || '');
     return String(it.section || '') === String(f.section || '') && String(it.text || '') === String(f.text || '').trim() && String(it.detail || '').trim() === String(f.detail || '').trim() && String(it.scope || '') === String(f.scope || '') && (f.kind === undefined || String(it.kind || 'rule') === String(f.kind));
   }
@@ -2962,7 +3015,7 @@ var yzDv = (function () {
     var t = document.getElementById('dvTitle'), c = catOf(D.cat) || { name: '' }; if (t) t.textContent = '修改' + (c.name || '');
     setState('ok', '這筆剛才其實已經存到了（是第一次送出的內容），你後來改的字還在，再按一次存檔就會更新。');
   }
-  function titleOf(it, f) { var t = it ? (isFaq() ? it.question : it.text) : (f ? (f.question || f.text) : ''); return String(t || '這一筆').slice(0, 20); }
+  function titleOf(it, f) { var t = it ? (isFaq() ? it.question : isCards() ? it.title : it.text) : (f ? (f.question || f.text || f.title) : ''); return String(t || '這一筆').slice(0, 20); }
   /* 新增沒收到回應：重讀清單，看同一個識別碼有沒有建好（引擎用 clientReqId 去重，重送同一個不會多一筆） */
   function verifyNew(ctx) {
     var form = ctx.form;
@@ -3032,6 +3085,7 @@ var yzDv = (function () {
     if (k.indexOf('restore:') === 0) { var hid = Number(k.slice(8)); var en = arr(E.hist).filter(function (x) { return x.id === hid; })[0]; send({ op: 'dataRestore', cat: D.cat, historyId: hid, confirmProtected: prot ? true : undefined }, en && en.action === 'create' ? 'del' : 'restore'); }
   }
   function fillForm(it) {
+    if (isCards()) { document.getElementById('deTitle').value = it.title || ''; document.getElementById('deWhen').value = it.when || ''; document.getElementById('deAud').value = it.audience; if (document.getElementById('deBlocks')) { setBlocks(((it.content || {}).blocks) || []); document.getElementById('deFollow').value = (it.content || {}).followText || ''; } pvUpdate(); return; }
     if (isFaq()) { document.getElementById('deQuestion').value = it.question || ''; document.getElementById('deKeywords').value = (it.keywords || []).join('、'); document.getElementById('deAnswer').value = it.answer || ''; document.getElementById('deAud').value = it.audience; }
     else { document.getElementById('deSec').value = it.section; document.getElementById('deText').value = it.text || ''; document.getElementById('deDetail').value = it.detail || ''; document.getElementById('deScope').value = it.scope; }
   }
@@ -3065,6 +3119,72 @@ var yzDv = (function () {
       E.latest = it;
       if (formDirty()) { setState('', ''); askConfirm('latest'); } else useLatest(true);
     }, function (e) { if (my === D.seq && D.view === 'item' && E.form === form) setState('err', '讀不到最新內容（' + esc(errText(e)) + '）。'); });
+  }
+  /* ───────── 小卡：表單、內容區塊、預覽 ───────── */
+  var BLK_LABEL = { heading: '小標題', text: '段落', list: '條列', image: '圖片', button: '按鈕連結' };
+  function cardFormHtml(it, L) {
+    var synth = !!(it && it.synth), c = (it && it.content) || {};
+    var h = '<label for="deTitle">卡片標題</label><input type="text" id="deTitle" maxlength="' + (L.title || 60) + '" value="' + esc(it ? it.title : '') + '">'
+      + '<label for="deWhen">什麼情況會附</label><div class="de-hint">客服看這句決定要不要附這張卡，例如：客人問地址或怎麼停車時</div><textarea id="deWhen" maxlength="' + (L.when || 300) + '">' + esc(it ? it.when : '') + '</textarea>'
+      + '<label for="deAud">適用對象</label><select id="deAud">' + opt(E.el.audiences, it ? it.audience : 'customer') + '</select>';
+    if (!it) h += '<label for="deKey">代碼（可不填）</label><div class="de-hint">系統用來分辨這張卡，不填會自動產生；建立後不能改。只能用英文字母、數字與 - _ .</div><input type="text" id="deKey" maxlength="60" autocapitalize="off" autocomplete="off" spellcheck="false">';
+    else h += '<div class="de-hint" style="margin-top:10px">代碼：' + esc(it.key) + '</div>';
+    if (synth) return h + '<div class="dv-lead" id="deSynth" style="margin-top:12px">' + esc(E.el.synthNote || '這張卡的內容是動態目錄，這裡只能改標題、什麼情況會附與開關。') + '</div>';
+    h += '<label>卡片內容</label><div class="de-hint">客服會讀這裡的內容，知道卡上寫了什麼。一段一段加：小標題、段落、條列（一行一項）、一張圖片、一個按鈕連結。</div><div id="deBlocks"></div>'
+      + '<div class="de-blk-add" id="deBlkAdd">' + ['heading', 'text', 'list', 'image', 'button'].map(function (k) { return '<button type="button" class="btn ghost small" data-deblk-add="' + k + '">加' + BLK_LABEL[k] + '</button>'; }).join('') + '</div>'
+      + '<div class="de-hint" style="margin-top:6px">圖片先用貼網址：要 https:// 開頭、任何人不用登入就能直接打開的圖片網址；雲端硬碟的分享連結通常不能直接顯示。按鈕連結也要 https:// 開頭。</div>'
+      + '<label for="deFollow">卡片下方一起送的文字（可不填）</label><textarea id="deFollow" maxlength="' + (L.followText || 1000) + '">' + esc(c.followText || '') + '</textarea>'
+      + '<label>預覽</label><div class="de-hint">大致長相，不是 LINE 上的原樣。</div><div id="dePreview"></div>';
+    return h;
+  }
+  function blkHtml(b) {
+    var t = b.t, h = '<div class="de-blk" data-bt="' + esc(t) + '"><div class="de-blk-h"><b>' + esc(BLK_LABEL[t] || '') + '</b><button type="button" data-deblk-mv="up" aria-label="上移">上移</button><button type="button" data-deblk-mv="down" aria-label="下移">下移</button><button type="button" data-deblk-mv="del">刪除</button></div>';
+    var L = (E.el && E.el.limits) || {};
+    if (t === 'heading') h += '<input type="text" class="bk-text" maxlength="' + (L.heading || 40) + '" placeholder="小標題" value="' + esc(b.text || '') + '">';
+    else if (t === 'text') h += '<textarea class="bk-text" maxlength="' + (L.text || 500) + '" placeholder="一段文字">' + esc(b.text || '') + '</textarea>';
+    else if (t === 'list') h += '<textarea class="bk-items" placeholder="一行一項，最多 ' + (L.listItems || 10) + ' 項">' + esc((b.items || []).join('\n')) + '</textarea>';
+    else if (t === 'image') h += '<input type="text" class="bk-url" inputmode="url" autocapitalize="off" placeholder="https:// 圖片網址" value="' + esc(b.url || '') + '"><input type="text" class="bk-alt" maxlength="' + (L.alt || 60) + '" placeholder="圖片說明（可不填）" value="' + esc(b.alt || '') + '">';
+    else if (t === 'button') h += '<input type="text" class="bk-label" maxlength="' + (L.label || 20) + '" placeholder="按鈕上的字，例如：導航過去" value="' + esc(b.label || '') + '"><input type="text" class="bk-url" inputmode="url" autocapitalize="off" placeholder="https:// 連結" value="' + esc(b.url || '') + '">';
+    return h + '</div>';
+  }
+  function setBlocks(list) { var w = document.getElementById('deBlocks'); if (!w) return; w.innerHTML = arr(list).map(blkHtml).join(''); blkAddState(); }
+  function readBlocks() {
+    return Array.prototype.map.call(document.querySelectorAll('#deBlocks .de-blk'), function (el) {
+      var t = el.getAttribute('data-bt'), q = function (c) { var x = el.querySelector(c); return x ? String(x.value || '') : ''; };
+      if (t === 'heading' || t === 'text') return { t: t, text: q('.bk-text').trim() };
+      if (t === 'list') return { t: 'list', items: q('.bk-items').split('\n').map(function (x) { return x.trim(); }).filter(Boolean) };
+      if (t === 'image') { var o = { t: 'image', url: q('.bk-url').trim() }, alt = q('.bk-alt').trim(); if (alt) o.alt = alt; return o; }
+      return { t: 'button', label: q('.bk-label').trim(), url: q('.bk-url').trim() };
+    });
+  }
+  function blkAddState() {
+    var L = (E.el && E.el.limits) || {}, bl = readBlocks(), n = function (t) { return bl.filter(function (b) { return b.t === t; }).length; };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-deblk-add]'), function (b) { var k = b.getAttribute('data-deblk-add'); b.disabled = bl.length >= (L.blocks || 24) || (k === 'image' && n('image') >= 1) || (k === 'button' && n('button') >= 1); });
+  }
+  function blkAdd(t) { var w = document.getElementById('deBlocks'); if (!w || E.busy) return; w.insertAdjacentHTML('beforeend', blkHtml({ t: t })); blkAddState(); pvUpdate(); var last = w.lastElementChild && w.lastElementChild.querySelector('input,textarea'); if (last) try { last.focus(); } catch (e) {} }
+  function blkMove(el, how) {
+    if (!el || E.busy) return;
+    if (how === 'del') el.parentNode.removeChild(el);
+    else if (how === 'up' && el.previousElementSibling) el.parentNode.insertBefore(el, el.previousElementSibling);
+    else if (how === 'down' && el.nextElementSibling) el.parentNode.insertBefore(el.nextElementSibling, el);
+    blkAddState(); pvUpdate();
+  }
+  function markBlock(i) { var el = document.querySelectorAll('#deBlocks .de-blk')[i]; if (el) { el.classList.add('bad'); var f = el.querySelector('input,textarea'); if (f) try { f.focus(); } catch (e) {} } }
+  function pvUpdate() {
+    var pv = document.getElementById('dePreview'); if (!pv) return;
+    var bl = readBlocks(), title = val('deTitle').trim() || '（還沒有標題）', follow = val('deFollow').trim();
+    var img = bl.filter(function (b) { return b.t === 'image' && /^https:\/\//i.test(b.url); })[0];
+    var h = '<div class="de-pv" id="dePv">' + (img ? '<img alt="' + esc(img.alt || '') + '" src="' + esc(img.url) + '" referrerpolicy="no-referrer">' : '') + '<div class="pv-b"><div class="pv-t">' + esc(title) + '</div>';
+    var any = false;
+    bl.forEach(function (b) {
+      if (b.t === 'heading' && b.text) { h += '<div class="pv-h">' + esc(b.text) + '</div>'; any = true; }
+      else if (b.t === 'text' && b.text) { h += '<div>' + esc(b.text).replace(/\n/g, '<br>') + '</div>'; any = true; }
+      else if (b.t === 'list' && b.items.length) { h += '<ul>' + b.items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>'; any = true; }
+    });
+    if (!any && !img) h += '<div class="de-pv-empty">還沒有內容。客服只會知道標題與什麼情況會附。</div>';
+    h += '</div>' + bl.filter(function (b) { return b.t === 'button' && b.label; }).map(function (b, i) { return '<div class="pv-btn' + (i ? ' sec' : '') + '">' + esc(b.label) + '</div>'; }).join('') + '</div>';
+    if (follow) h += '<div class="de-pv-follow">' + esc(follow) + '</div>';
+    pv.innerHTML = h;
   }
   function loadHist() {
     if (!E.it || E.histBusy) return;
