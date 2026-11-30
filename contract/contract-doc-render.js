@@ -38,6 +38,10 @@ function _contractNoDeposit_(p) {
   return s === '' || (/^[0-9]+(\.[0-9]+)?$/.test(s) && Number(s) === 0);
 }
 
+function _contractNoDepositTerms_(p) {
+  return String((p && p.depositMode) || '') === 'none';
+}
+
 function _contractCompItems_(p) {
   let x = p && p.compensationItems;
   if (typeof x === 'string') { try { x = JSON.parse(x); } catch (e) { x = []; } }
@@ -62,6 +66,7 @@ function _contractCompAppendixHtml_(p) {
       + '<td class="c">' + E(r.unit) + '</td><td class="r">' + price(r.price) + '</td></tr>';
   });
   rows += '</tbody>';
+  const note = String((p && p.compensationNote) == null ? '' : p.compensationNote).trim();
   const notes = [
     '本附件為本合約之一部分，依參、費用與付款方式第四項約定適用。',
     '所列單價於合約期間內固定，續約時得另行議定；合約期間增量者，乙方應於增量時補列賠償單價。',
@@ -70,6 +75,7 @@ function _contractCompAppendixHtml_(p) {
   return '<div class="doc axwrap">'
     + '<table class="sec"><tr><td class="tk"><div></div></td><td class="lb">附件二　賠償單價表</td><td class="rl"><div></div></td></tr></table>'
     + '<div class="axmeta">合約編號 ' + E(p.合約編號 || '') + '　·　設置地點 ' + E(p.設置地點 || '') + '</div>'
+    + (note ? '<div class="axmeta">' + E(note) + '</div>' : '')
     + '<table class="ax"><colgroup><col style="width:9mm"><col><col style="width:20mm"><col style="width:30mm"></colgroup>'
     + '<thead><tr><th class="c">#</th><th>品項／規格</th><th class="c">單位</th><th class="r">賠償單價</th></tr></thead>'
     + rows + '</table>'
@@ -88,8 +94,8 @@ function _contractRenderHtml_(p, stampUri, opts) {
   const pp = function(t) { return '<p class="cp">' + t + '</p>'; };
   const ss = function(t) { return '<p class="cs">' + t + '</p>'; };
 
-  // 免押金（Wayne 2026-11-30）：押金填 0 或留空改印免押金賠償條款與附件二；押金大於 0 時輸出與既有版型逐字相同
-  const noDeposit = _contractNoDeposit_(p);
+  // 免押金（Wayne 2026-11-30）：payload 帶 depositMode:'none' 才改印免押金賠償條款與附件二；沒有標記的輸出與既有版型逐字相同
+  const noDeposit = _contractNoDepositTerms_(p);
   let b = '';
   b += pp('甲方：' + v(p.客戶名稱));
   b += pp('乙方：植間設計股份有限公司');
@@ -368,7 +374,7 @@ function _contractQuoteAppendixHtml_(p) {
   if (!rec || !rec.jsonId) return '';
   const d = JSON.parse(DriveApp.getFileById(rec.jsonId).getBlob().getDataAsString('UTF-8'));
   const E = _contractEsc_;
-  const noDep = _contractNoDeposit_(p);
+  const noDep = _contractNoDepositTerms_(p);
   const money = function(n) { n = Math.round(Number(n) || 0); return (n < 0 ? '−NT$ ' : 'NT$ ') + Math.abs(n).toLocaleString(); };
   const items = Array.isArray(d.items) ? d.items : [];
   const fees = Array.isArray(d.fees) ? d.fees : [];
