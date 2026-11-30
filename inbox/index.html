@@ -2809,6 +2809,7 @@ var yzDv = (function () {
     else if (isCards()) {
       t.push('<span class="dv-tag">' + esc(audLabel(it.audience, E.el.audiences)) + '</span>');
       t.push(it.synth ? '<span class="dv-tag">動態目錄</span>' : it.contentReady ? '<span class="dv-tag yes">有內容</span>' : '<span class="dv-tag ext">內容待補</span>');
+      if (it.sendable === false) t.push('<span class="dv-tag ext">還不會被附上</span>');
     }
     else {
       t.push('<span class="dv-tag">' + esc(secLabel(it.section) || '其他') + '</span>');
@@ -2904,6 +2905,7 @@ var yzDv = (function () {
     title.textContent = (E.isNew ? '新增' : '修改') + (c.name || '');
     var h = '';
     if (isCards() && E.el.notice) h += '<div class="de-notice" id="deNotice">' + esc(E.el.notice) + '</div>';
+    if (isCards() && it && it.sendable === false && it.sendNote) h += '<div class="dv-lead" id="deSendNote">' + esc(it.sendNote) + '</div>';
     if (it && it.locked) h += '<div class="de-lockbar" id="deLock">這條是受保護的規則：系統自動整理不會改它。要修改、停用或刪除，會請你再確認一次。</div>';
     if (it && it.usedByDraft === false) h += '<div class="dv-lead">這條在「工作流程（給人看）」，自動擬稿不會用到。</div>';
     if (it && !it.enabled) h += '<div class="dv-lead">這一' + word() + '目前停用中，擬稿不會用到。</div>';
