@@ -2951,7 +2951,7 @@ var yzDv = (function () {
   function sameAsSent(it, f) {
     f = f || {};
     if (isFaq()) return String(it.question || '') === String(f.question || '').trim() && String(it.answer || '') === String(f.answer || '').trim() && normKw(it.keywords) === normKw(f.keywords) && String(it.audience || '') === String(f.audience || '');
-    return String(it.section || '') === String(f.section || '') && String(it.text || '') === String(f.text || '').trim() && String(it.detail || '').trim() === String(f.detail || '').trim() && String(it.scope || '') === String(f.scope || '');
+    return String(it.section || '') === String(f.section || '') && String(it.text || '') === String(f.text || '').trim() && String(it.detail || '').trim() === String(f.detail || '').trim() && String(it.scope || '') === String(f.scope || '') && (f.kind === undefined || String(it.kind || 'rule') === String(f.kind));
   }
   /* 新增逾時後改了字再存：引擎認得同一個 clientReqId，回第一次已存好的那筆。內容不同就留在表單、保留他打的字，這筆改成修改既有那筆 */
   function adoptEarlier(it) {
