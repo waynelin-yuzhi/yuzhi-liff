@@ -246,6 +246,42 @@ body.dv-open{overflow:hidden}
 .dv-it.off .dv-t{color:var(--muted)}
 .dv-empty{padding:22px 14px;text-align:center;font-size:13px;line-height:1.7;color:var(--muted)}
 .dv-more{display:block;margin:0 auto 12px}
+/* 客服資料編輯（2026-11-30）：後台回 editable 的分類（目前常見問答、回覆規則）可新增、修改、停用、刪除；版面沿用 .st-list／.dv-it，不用陰影 */
+.de-tools{background:#fff;border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:12px}
+.de-tools input[type=search]{width:100%;box-sizing:border-box;font-size:15px;padding:9px 10px;border:1px solid var(--line);border-radius:4px;font-family:inherit}
+.de-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.de-chip{padding:5px 11px;border:1px solid var(--line);border-radius:14px;background:#fff;font-family:inherit;font-size:12px;color:var(--body);cursor:pointer}
+.de-chip.on{background:var(--moss);border-color:var(--moss);color:#fff}
+.de-count{font-size:12px;color:var(--muted);margin-top:8px}
+.de-add{display:block;width:100%;margin-bottom:12px;padding:12px;font-size:15px}
+.de-row{display:block;width:100%;padding:11px 14px;border:none;background:none;font-family:inherit;text-align:left;color:var(--ink);cursor:pointer}
+.de-row:active{background:var(--tint)}
+.de-row.off .dv-t{color:var(--muted)}
+.dv-tag.lock{border-color:#C9B98A;color:#6B5A2A;background:#F7F1DE}
+.de-ok{background:#E9EDE3;border:1px solid #C9D3BE;color:#3D5A36;border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:13px;line-height:1.6}
+.de-ok.err{background:#FBF1EC;border-color:#E4B9A8;color:var(--brick)}
+.de-form{background:#fff;border:1px solid var(--line);border-radius:6px;padding:12px 14px;margin-bottom:12px}
+.de-form label{display:block;font-size:13px;font-weight:600;color:var(--ink);margin:12px 0 4px}
+.de-form label:first-child{margin-top:0}
+.de-form .de-hint{font-size:12px;font-weight:400;line-height:1.5;color:var(--muted);margin:-2px 0 4px}
+.de-form input[type=text],.de-form textarea,.de-form select{width:100%;box-sizing:border-box;font-size:15px;padding:9px 10px;border:1px solid var(--line);border-radius:4px;font-family:inherit;background:#fff;color:var(--ink)}
+.de-form textarea{min-height:96px;line-height:1.6;resize:vertical}
+.de-form .bad{border-color:var(--brick)}
+.de-lockbar{background:#F7F1DE;border:1px solid #E0CF93;color:#6B5A2A;border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:13px;line-height:1.6}
+.de-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.de-acts .btn{min-height:42px}
+.de-acts .de-save{flex:1 1 140px;font-size:15px}
+.de-state{font-size:13px;line-height:1.6;margin-top:10px}
+.de-state:empty{display:none}
+.de-state.saving{color:var(--body)}
+.de-state.err{color:var(--brick)}
+.de-state.ok{color:#3D6B3A}
+.de-confirm{border:1px solid #E4B9A8;background:#FBF1EC;border-radius:6px;padding:10px 12px;margin-top:12px;font-size:13px;line-height:1.6;color:var(--ink)}
+.de-confirm .de-acts{margin-top:8px}
+.btn.warn{background:var(--brick)}
+.de-hist{margin-top:4px}
+.de-h{padding:10px 14px;font-size:13px;line-height:1.6;color:var(--body)}
+.de-h b{color:var(--ink);font-weight:600}
 /* 跟 AI 討論（#ocBox）與我的習慣（#hbBox）：只有核可人看得到入口（html.oc-owner）；外框沿用 .ns-bar／.ns-in，泡泡沿用 .msg */
 html:not(.oc-owner) .oc-only{display:none !important}
 #ocBox{display:none;position:fixed;inset:0;z-index:78;background:var(--paper);flex-direction:column}
@@ -2562,6 +2598,8 @@ var yzSt = (function () {
 var yzDv = (function () {
   var box = document.getElementById('dvBox'), body = document.getElementById('dvBody');
   var D = { open: false, pushed: 0, view: 'ov', ov: null, ovErr: '', ovBusy: false, cat: '', list: null, listErr: '', listBusy: false, moreBusy: false, moreErr: '', denied: '', seq: 0 };
+  /* 編輯（view 'elist'＝可編輯清單、'item'＝新增或修改一筆）：E.el＝dataEditList 回傳；E.it＝正在改的那筆（null＝新增）；表單送出時不重畫，打的字留在畫面上 */
+  var E = { el: null, err: '', q: '', fSec: '', fSt: 'all', shown: 60, toast: '', it: null, isNew: false, busy: false, confirm: '', latest: null, hist: null, histErr: '', histBusy: false };
   if (!box) return { open: function () {}, close: function () {}, back: function () {}, isOpen: function () { return false; } };
   function day(x) { var ms = Date.parse(x || ''); return ms ? tpeMinute(ms).slice(0, 10) : ''; }
   function num(n) { n = Number(n) || 0; return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
@@ -2569,7 +2607,7 @@ var yzDv = (function () {
   function errText(d) {
     if (!d || d instanceof Error || typeof d !== 'object') return /請先進入|連線已失效/.test(String((d && d.message) || '')) ? '登入已失效，請重新進入' : '連線中斷或等太久，沒有收到回應';
     if (d.message) return String(d.message);
-    return { data_read_failed: '這一類暫時讀不到', cat_invalid: '找不到這一類資料', data_failed: '系統暫時出錯' }[d.error] || '系統暫時出錯';
+    return { data_read_failed: '這一類暫時讀不到', cat_invalid: '找不到這一類資料', data_failed: '系統暫時出錯', save_failed: '沒有存成功，請再按一次存檔' }[d.error] || '系統暫時出錯';
   }
   var DENIED = '這一頁只有老闆可以看。如果你需要看客服用了哪些資料，請跟老闆說。';
   function call(app) { return api({ app: app }, true).then(function (d) { return (d && typeof d === 'object') ? d : {}; }); }
@@ -2593,9 +2631,11 @@ var yzDv = (function () {
   function render() {
     if (!D.open) return;
     var back = document.getElementById('dvBack'), title = document.getElementById('dvTitle');
-    back.textContent = D.view === 'list' ? '返回' : '關閉';
+    back.textContent = D.view === 'ov' ? '關閉' : '返回';
     if (D.denied) { title.textContent = '客服資料'; body.innerHTML = '<div class="ns-sec"><div class="dv-lead" id="dvDenied">' + esc(D.denied) + '</div></div>'; return; }
     if (D.view === 'list') return renderList();
+    if (D.view === 'elist') return renderEList();
+    if (D.view === 'item') return renderItem();
     title.textContent = '客服資料';
     if (!D.ov) { body.innerHTML = D.ovErr ? retryHtml('讀不到客服資料（' + D.ovErr + '）。', 'dvRetry') : '<div class="loading" id="dvLoading"><span class="spin"></span>正在讀取客服資料</div>'; return; }
     var cats = arr(D.ov.categories), labels = D.ov.labels || {};
@@ -2662,24 +2702,35 @@ var yzDv = (function () {
     if (!D.open) { D.open = true; D.view = 'ov'; D.denied = ''; box.classList.add('on'); document.body.classList.add('dv-open'); box.scrollTop = 0; try { history.pushState({ yzSt: 1, yzDv: 1 }, ''); D.pushed = 1; } catch (e) { D.pushed = 0; } }
     loadOv();
   }
+  var EDIT_UI = { faq: 1, rules: 1 };
+  function catOf(key) { return arr(D.ov && D.ov.categories).filter(function (x) { return x.key === key; })[0] || null; }
   function showList(key) {
-    D.cat = key; D.view = 'list'; D.moreErr = ''; box.scrollTop = 0;
+    var c = catOf(key);
+    D.cat = key; D.view = c && c.editable === true && EDIT_UI[key] ? 'elist' : 'list'; D.moreErr = ''; box.scrollTop = 0;   /* 只有這頁認得欄位的分類才進編輯；引擎之後標別類 editable 時照唯讀顯示 */
     try { history.pushState({ yzSt: 1, yzDv: 2 }, ''); D.pushed = 2; } catch (e) {}
-    loadList(false);
+    if (D.view === 'elist') { E.el = null; E.err = ''; E.q = ''; E.fSec = ''; E.fSt = 'all'; E.shown = 60; E.toast = ''; E.toastErr = false; loadEList(); } else loadList(false);
   }
-  function toOverview() { var wasBusy = D.ovBusy; D.view = 'ov'; D.list = null; D.seq++; D.ovBusy = false; box.scrollTop = 0; render(); if ((!D.ov && !D.ovErr) || wasBusy) loadOv(); }   /* 總覽更新到一半被切走：回來重讀一次，不留著轉不停的「更新中」 */
+  function toOverview() { var wasBusy = D.ovBusy; var edited = D.view === 'elist' && E.dirty; D.view = 'ov'; D.list = null; E.el = null; E.it = null; E.dirty = false; D.seq++; D.ovBusy = false; box.scrollTop = 0; render(); if ((!D.ov && !D.ovErr) || wasBusy || edited) loadOv(); }   /* 總覽更新到一半被切走：回來重讀一次，不留著轉不停的「更新中」 */
   function close() { if (!D.open) return; if (D.pushed) { var n = D.pushed; D.pushed = 0; try { history.go(-n); return; } catch (e) {} } hide(); }
-  function back() { if (D.view === 'list') { if (D.pushed === 2) { try { history.back(); return; } catch (e) {} } toOverview(); return; } close(); }
+  function back() {
+    if (D.view === 'item') { if (E.busy) { stillSaving(); return; } if (D.pushed === 3) { try { history.back(); return; } catch (e) {} } toEList(); return; }
+    if (D.view === 'list' || D.view === 'elist') { if (D.pushed === 2) { try { history.back(); return; } catch (e) {} } toOverview(); return; }
+    close();
+  }
   window.addEventListener('popstate', function (ev) {
     if (!D.open) return;
     var st = ev.state || {};
     if (st.yzDv === 1) { D.pushed = 1; if (D.view !== 'ov') toOverview(); return; }
-    if (st.yzDv === 2) { D.pushed = 2; return; }
+    if (st.yzDv === 2) {
+      if (D.view === 'item' && E.busy && !E.leaving) { try { history.pushState({ yzSt: 1, yzDv: 3 }, ''); D.pushed = 3; } catch (e) { D.pushed = 2; } stillSaving(); return; }   /* 存檔中按返回：留在這頁，不默默丟掉結果 */
+      D.pushed = 2; E.leaving = false; if (D.view === 'item') toEList(); return;
+    }
+    if (st.yzDv === 3) { D.pushed = 3; return; }
     D.pushed = 0; hide();
   });
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && D.open) back(); });
   document.getElementById('dvBack').onclick = back;
-  document.getElementById('dvReload').onclick = function () { if (D.view === 'list') loadList(false); else loadOv(); };
+  document.getElementById('dvReload').onclick = function () { if (D.view === 'list') loadList(false); else if (D.view === 'elist') loadEList(); else if (D.view === 'item') reloadItem(); else loadOv(); };
   body.addEventListener('click', function (ev) {
     var t = ev.target, b;
     if (!t || !t.closest) return;
@@ -2687,7 +2738,348 @@ var yzDv = (function () {
     if (t.closest('#dvRetry')) { loadOv(); return; }
     if (t.closest('#dvListRetry')) { loadList(false); return; }
     if (t.closest('#dvMore') && !D.moreBusy) { loadList(true); return; }
+    if (t.closest('#deRetry')) { loadEList(); return; }
+    if (t.closest('#deAdd')) { openItem(null); return; }
+    if ((b = t.closest('[data-de]'))) { openItem(b.getAttribute('data-de')); return; }
+    if ((b = t.closest('[data-desec]'))) { E.fSec = b.getAttribute('data-desec'); E.shown = 60; renderEList(); return; }
+    if ((b = t.closest('[data-dest]'))) { E.fSt = b.getAttribute('data-dest'); E.shown = 60; renderEList(); return; }
+    if (t.closest('#deShowMore')) { E.shown += 60; renderEList(); return; }
+    if (t.closest('#deSave')) { trySave(false); return; }
+    if (t.closest('#deCancel')) { back(); return; }
+    if (t.closest('#deOff')) { askConfirm('off'); return; }
+    if (t.closest('#deOn')) { if (E.it && E.it.locked) askConfirm('on'); else toggle(true, false); return; }
+    if (t.closest('#deDel')) { askConfirm('del'); return; }
+    if (t.closest('#deNo')) { setConfirm(''); return; }
+    if (t.closest('#deYes')) { doConfirm(); return; }
+    if (t.closest('#deLatest')) { useLatest(false); return; }
+    if (t.closest('#deMine')) { putMineBack(); return; }
+    if (t.closest('#deHist')) { loadHist(); return; }
+    if ((b = t.closest('[data-derestore]'))) { askConfirm('restore:' + b.getAttribute('data-derestore')); return; }
   });
+  body.addEventListener('input', function (ev) {
+    var t = ev.target;
+    if (t && t.id === 'deQ') { E.q = t.value; E.shown = 60; redrawRows(); }
+  });
+
+  /* ───────── 編輯 ───────── */
+  var CAT_WORD = { faq: '則', rules: '條' };
+  function isFaq() { return D.cat === 'faq'; }
+  function word() { return CAT_WORD[D.cat] || '筆'; }
+  function loadEList() {
+    var my = ++D.seq, cat = D.cat; E.err = ''; if (!E.el) render();
+    return call({ op: 'dataEditList', cat: cat }).then(function (d) {
+      if (my !== D.seq || cat !== D.cat) return;
+      if (d.ok === true && Array.isArray(d.items)) { E.el = d; }
+      else if (d.error === 'owner_only' || d.error === 'staff_forbidden') D.denied = d.message ? String(d.message) : DENIED;
+      else { E.el = null; E.err = errText(d); }
+      render();
+    }, function (e) { if (my !== D.seq) return; E.el = null; E.err = errText(e); render(); });
+  }
+  function secLabel(k) { var s = arr(E.el && E.el.sections).filter(function (x) { return x.key === k; })[0]; return s ? s.label : ''; }
+  function audLabel(k, list) { var s = arr(list).filter(function (x) { return x.key === k; })[0]; return s ? s.label : ''; }
+  function itemTags(it) {
+    var t = [];
+    if (!it.enabled) t.push('<span class="dv-tag off">停用中</span>');
+    if (it.locked) t.push('<span class="dv-tag lock">受保護</span>');
+    if (isFaq()) { t.push('<span class="dv-tag">' + esc(audLabel(it.audience, E.el.audiences)) + '</span>'); if (it.verbatim) t.push('<span class="dv-tag">照原文回</span>'); }
+    else {
+      t.push('<span class="dv-tag">' + esc(secLabel(it.section) || '其他') + '</span>');
+      if (it.kind !== 'rule') t.push('<span class="dv-tag">' + esc(it.kindLabel || '') + '</span>');
+      var sc = audLabel(it.scope, E.el.scopes); if (sc) t.push('<span class="dv-tag">' + esc(sc) + '</span>');
+      if (it.usedByDraft === false) t.push('<span class="dv-tag">擬稿不會用到</span>');
+    }
+    if (it.updatedAt) t.push('<span class="dv-tag">' + esc(day(it.updatedAt)) + '</span>');
+    return t.join('');
+  }
+  function matches(it) {
+    if (E.fSt === 'on' && !it.enabled) return false;
+    if (E.fSt === 'off' && it.enabled) return false;
+    if (E.fSec && (isFaq() ? it.audience : it.section) !== E.fSec) return false;
+    var q = String(E.q || '').trim().toLowerCase();
+    if (!q) return true;
+    var hay = isFaq() ? [it.question, it.answer].concat(it.keywords || []).join(' ') : [it.text, it.detail].join(' ');
+    return q.split(/\s+/).every(function (w) { return hay.toLowerCase().indexOf(w) >= 0; });
+  }
+  function rowsHtml() {
+    var all = arr(E.el.items), hit = all.filter(matches), show = hit.slice(0, E.shown);
+    var h = '<div class="de-count" id="deCount">' + (hit.length === all.length ? '共 ' + num(all.length) + ' ' + word() : '找到 ' + num(hit.length) + ' ' + word() + '（共 ' + num(all.length) + '）') + '</div>';
+    if (!all.length) return h + '</div><div class="st-list"><div class="dv-empty" id="deEmpty">還沒有任何一' + word() + '。按上面「新增」建立第一' + word() + '。</div></div>';
+    if (!hit.length) return h + '</div><div class="st-list"><div class="dv-empty" id="deNoHit">沒有符合的。換個字找找看，或把篩選改回「全部」。</div></div>';
+    return h + '</div><div class="st-list" id="deItems">' + show.map(function (it) {
+      var title = isFaq() ? it.question : it.text, sub = isFaq() ? it.answer : it.detail;
+      return '<button type="button" class="de-row' + (it.enabled ? '' : ' off') + '" data-de="' + esc(it.id) + '"><div class="dv-t">' + esc(title || '') + '</div>' + (sub ? '<div class="dv-b">' + esc(String(sub).slice(0, 120)) + '</div>' : '') + '<div class="dv-tags">' + itemTags(it) + '</div></button>';
+    }).join('') + '</div>' + (hit.length > show.length ? '<button type="button" class="btn ghost small dv-more" id="deShowMore">再多顯示一些（還有 ' + num(hit.length - show.length) + ' ' + word() + '）</button>' : '');
+  }
+  function redrawRows() { var w = document.getElementById('deRows'); if (w) w.innerHTML = '<div>' + rowsHtml(); }
+  function renderEList() {
+    var title = document.getElementById('dvTitle'), c = catOf(D.cat) || { name: '客服資料' };
+    title.textContent = c.name || '客服資料';
+    if (!E.el) { body.innerHTML = E.err ? retryHtml('讀不到這一類的內容（' + E.err + '）。', 'deRetry') : '<div class="loading" id="dvLoading"><span class="spin"></span>正在讀取' + esc(c.name || '') + '</div>'; return; }
+    var labels = (D.ov && D.ov.labels) || {}, canEdit = E.el.canEdit === true;
+    var h = '<div class="dv-head"><b>' + esc(c.name || '') + '</b><br>' + esc(c.desc || '') + (c.usageNote ? '<br>' + esc(c.usageNote) : '') + '<div class="dv-tags">' + usageTags(c, labels) + '</div></div>';
+    if (E.toast) h += '<div class="de-ok' + (E.toastErr ? ' err' : '') + '" id="deToast">' + esc(E.toast) + '</div>';
+    if (canEdit) h += '<button type="button" class="btn de-add" id="deAdd">新增一' + word() + '</button>';
+    var opts = isFaq() ? arr(E.el.audiences) : arr(E.el.sections).filter(function (s) { return arr(E.el.items).some(function (it) { return it.section === s.key; }) || s.canNew; });
+    h += '<div class="de-tools"><input type="search" id="deQ" placeholder="打幾個字找找看" aria-label="搜尋" value="' + esc(E.q) + '">'
+      + '<div class="de-chips" id="deSecs"><button type="button" class="de-chip' + (E.fSec ? '' : ' on') + '" data-desec="">' + (isFaq() ? '全部對象' : '全部分類') + '</button>'
+      + opts.map(function (o) { return '<button type="button" class="de-chip' + (E.fSec === o.key ? ' on' : '') + '" data-desec="' + esc(o.key) + '">' + esc(o.label) + '</button>'; }).join('') + '</div>'
+      + '<div class="de-chips" id="deSts">' + [['all', '全部'], ['on', '使用中'], ['off', '已停用']].map(function (o) { return '<button type="button" class="de-chip' + (E.fSt === o[0] ? ' on' : '') + '" data-dest="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>'
+      + '<div id="deRows"><div>' + rowsHtml() + '</div></div>';
+    if (E.el.truncated) h += '<div class="dv-lead">資料太多，只列出前面一部分。</div>';
+    var q = document.getElementById('deQ'), hadFocus = q && document.activeElement === q;
+    body.innerHTML = h;
+    if (hadFocus) { q = document.getElementById('deQ'); try { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } catch (e) {} }
+  }
+  function toEList() { D.view = 'elist'; E.it = null; E.confirm = ''; E.hist = null; E.busy = false; E.mine = null; E.leaving = false; box.scrollTop = 0; render(); if (!E.el) loadEList(); }
+  function findItem(id) { return arr(E.el && E.el.items).filter(function (x) { return x.id === id; })[0] || null; }
+  function openItem(id) {
+    if (!E.el || E.el.canEdit !== true || E.busy) return;
+    E.it = id ? findItem(id) : null; if (id && !E.it) return;
+    D.seq++;   /* 清單還在讀（右上重新整理）就開了一筆：讓那次讀取失效，晚到時不重畫、不清掉這裡打的字 */
+    E.isNew = !id; E.confirm = ''; E.latest = null; E.mine = null; E.hist = null; E.histErr = ''; E.toast = ''; E.toastErr = false;
+    E.form = (E.form || 0) + 1;   /* 這一次開的表單編號：晚到的回應比對用 */
+    E.reqId = id ? '' : newReqId();   /* 新增的防重複識別碼：同一張表單重送都用同一個 */
+    D.view = 'item'; box.scrollTop = 0;
+    try { history.pushState({ yzSt: 1, yzDv: 3 }, ''); D.pushed = 3; } catch (e) {}
+    render();
+  }
+  function opt(list, cur) { return arr(list).map(function (o) { return '<option value="' + esc(o.key) + '"' + (o.key === cur ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join(''); }
+  function formHtml(it) {
+    var L = E.el.limits || {};
+    if (isFaq()) {
+      return '<label for="deQuestion">問題</label><div class="de-hint">客人通常會怎麼問</div><input type="text" id="deQuestion" maxlength="' + (L.question || 120) + '" value="' + esc(it ? it.question : '') + '">'
+        + '<label for="deKeywords">關鍵字</label><div class="de-hint">客人訊息裡出現這些字，客服就會想到這一題。用頓號或逗號隔開，例如：停車、車位</div><input type="text" id="deKeywords" value="' + esc(it ? (it.keywords || []).join('、') : '') + '">'
+        + '<label for="deAnswer">答案</label><div class="de-hint">客服回覆時照這裡的內容回</div><textarea id="deAnswer" maxlength="' + (L.answer || 1500) + '">' + esc(it ? it.answer : '') + '</textarea>'
+        + '<label for="deAud">適用對象</label><select id="deAud">' + opt(E.el.audiences, it ? it.audience : 'customer') + '</select>';
+    }
+    var kind = it ? it.kind : 'rule';
+    var secs = arr(E.el.sections).filter(function (s) { return s.canNew || (it && s.key === it.section); });
+    var secHint = arr(E.el.sections).map(function (s) { return s.canNew ? s.label + '：' + s.hint : ''; }).filter(Boolean).join(' ');
+    var scopes = arr(E.el.scopes).slice(); if (it && !scopes.some(function (x) { return x.key === it.scope; })) scopes.push({ key: it.scope, label: '內部' });
+    var maxT = kind === 'rule' ? (L.rule || 60) : kind === 'banned' ? (L.banned || 30) : (L.other || 200);
+    return (it ? '' : '<label for="deKind">種類</label><select id="deKind">' + opt(E.el.kinds, 'rule') + '</select>')
+      + '<label for="deSec">分類</label><div class="de-hint">' + esc(secHint) + '</div><select id="deSec"' + (it && it.kind !== 'rule' ? ' disabled' : '') + '>' + opt(secs, it ? it.section : 'deai') + '</select>'
+      + '<label for="deText">' + (kind === 'banned' ? '禁用詞' : '內容') + '</label><div class="de-hint">' + (kind === 'rule' ? '一句話寫清楚，最多 ' + maxT + ' 個字' : '最多 ' + maxT + ' 個字') + '</div><input type="text" id="deText" maxlength="' + maxT + '" value="' + esc(it ? it.text : '') + '">'
+      + '<label for="deDetail">說明（可不填）</label><div class="de-hint">補充什麼情況、怎麼做</div><textarea id="deDetail" maxlength="' + (L.detail || 2000) + '">' + esc(it ? it.detail : '') + '</textarea>'
+      + '<label for="deScope">適用對象</label><select id="deScope">' + opt(scopes, it ? it.scope : 'customer') + '</select>';
+  }
+  function renderItem() {
+    var title = document.getElementById('dvTitle'), c = catOf(D.cat) || { name: '' }, it = E.it;
+    title.textContent = (E.isNew ? '新增' : '修改') + (c.name || '');
+    var h = '';
+    if (it && it.locked) h += '<div class="de-lockbar" id="deLock">這條是受保護的規則：系統自動整理不會改它。要修改、停用或刪除，會請你再確認一次。</div>';
+    if (it && it.usedByDraft === false) h += '<div class="dv-lead">這條在「工作流程（給人看）」，自動擬稿不會用到。</div>';
+    if (it && !it.enabled) h += '<div class="dv-lead">這一' + word() + '目前停用中，擬稿不會用到。</div>';
+    h += '<div class="de-form" id="deForm">' + formHtml(it)
+      + '<div class="de-state" id="deState"></div><div id="deConfirmBox"></div>'
+      + '<div class="de-acts"><button type="button" class="btn de-save" id="deSave">存檔</button><button type="button" class="btn ghost" id="deCancel">取消</button></div>';
+    if (it) h += '<div class="de-acts">' + (it.enabled ? '<button type="button" class="btn ghost small" id="deOff">停用</button>' : '<button type="button" class="btn ghost small" id="deOn">重新啟用</button>')
+      + '<button type="button" class="btn ghost small" id="deDel">刪除</button><button type="button" class="btn ghost small" id="deHist">修改紀錄</button></div>';
+    h += '</div><div id="deHistBox"></div>';
+    body.innerHTML = h;
+    var k = document.getElementById('deKind');
+    E.loaded = formRaw();
+    if (k) k.onchange = function () { var banned = k.value === 'banned', sec = document.getElementById('deSec'), tx = document.getElementById('deText'); if (banned) sec.value = 'deai'; sec.disabled = banned; tx.maxLength = banned ? ((E.el.limits || {}).banned || 30) : ((E.el.limits || {}).rule || 60); };
+  }
+  function val(id) { var el = document.getElementById(id); return el ? String(el.value || '') : ''; }
+  function setState(kind, msg) { var el = document.getElementById('deState'); if (el) { el.className = 'de-state ' + kind; el.innerHTML = msg; } }
+  function lockBtns(on) { ['deSave', 'deCancel', 'deOff', 'deOn', 'deDel', 'deHist', 'deYes', 'deNo'].forEach(function (id) { var b = document.getElementById(id); if (b) b.disabled = on; }); var s = document.getElementById('deSave'); if (s) s.textContent = on ? '存檔中' : '存檔'; }
+  function mark(id) { var el = document.getElementById(id); if (el) { el.classList.add('bad'); try { el.focus(); } catch (e) {} } }
+  function collect() {
+    ['deQuestion', 'deKeywords', 'deAnswer', 'deText'].forEach(function (id) { var el = document.getElementById(id); if (el) el.classList.remove('bad'); });
+    if (isFaq()) {
+      var f = { question: val('deQuestion').trim(), keywords: val('deKeywords'), answer: val('deAnswer').trim(), audience: val('deAud') };
+      if (!f.question) return { err: '請填寫問題。', field: 'deQuestion' };
+      if (!f.keywords.replace(/[\s、,，|｜;；]/g, '')) return { err: '請至少填一個關鍵字（客人訊息裡出現這些字，客服才會想到這題）。', field: 'deKeywords' };
+      if (!f.answer) return { err: '請填寫答案。', field: 'deAnswer' };
+      return { fields: f };
+    }
+    var r = { section: val('deSec'), text: val('deText').trim(), detail: val('deDetail'), scope: val('deScope') };
+    if (E.isNew) r.kind = val('deKind') || 'rule';
+    if (!r.text) return { err: r.kind === 'banned' ? '請填寫禁用詞。' : '請填寫規則內容。', field: 'deText' };
+    return { fields: r };
+  }
+  var FIELD_ID = { question: 'deQuestion', keywords: 'deKeywords', answer: 'deAnswer', text: 'deText', detail: 'deDetail', section: 'deSec', scope: 'deScope', audience: 'deAud' };
+  function newReqId() { var a = ''; try { var b = new Uint8Array(12); crypto.getRandomValues(b); for (var x = 0; x < b.length; x++) a += ('0' + b[x].toString(16)).slice(-2); } catch (e) { a = String(Date.now()) + String(Math.random()).slice(2, 10); } return 'app-' + a; }
+  var RAW_IDS = ['deQuestion', 'deKeywords', 'deAnswer', 'deAud', 'deKind', 'deSec', 'deText', 'deDetail', 'deScope'];
+  function formRaw() { var o = {}; RAW_IDS.forEach(function (id) { var el = document.getElementById(id); if (el) o[id] = String(el.value || ''); }); return o; }
+  function setRaw(o) { Object.keys(o || {}).forEach(function (id) { var el = document.getElementById(id); if (el) el.value = o[id]; }); }
+  function formDirty() { var a = formRaw(), b = E.loaded || {}; return Object.keys(a).some(function (k) { return a[k] !== (b[k] === undefined ? '' : b[k]); }); }
+  function stillSaving() { setState('saving', '還在存檔，請等結果出來再離開，免得不知道有沒有存到。'); }
+  function trySave(confirmed) {
+    if (E.busy) return;
+    var c = collect();
+    if (c.err) { setState('err', esc(c.err)); mark(c.field); return; }
+    if (E.it && E.it.locked && !confirmed) { askConfirm('save'); return; }
+    var app = { op: 'dataSave', cat: D.cat, fields: c.fields };
+    if (E.it) { app.id = E.it.id; app.ver = E.it.ver; if (confirmed) app.confirmProtected = true; }
+    else app.clientReqId = E.reqId;
+    send(app, 'save');
+  }
+  /* 每次送出記下：序號、哪一張表單、哪一筆、原本要確認的動作。回應晚到、畫面已換（返回或開了別筆）時不動現在的表單：
+     成功照樣更新清單資料，失敗在清單頁留一行提示。成功且還在原畫面：按鈕不解鎖、busy 不放，直接回清單（防連按建兩筆）。 */
+  function send(app, kind) {
+    var ctx = { seq: (E.rseq = (E.rseq || 0) + 1), form: E.form, cat: D.cat, itemId: E.it ? E.it.id : null, isNew: !E.it, confirmKey: E.confirm, title: titleOf(E.it, app.fields) };
+    E.busy = true; lockBtns(true); setConfirm(''); setState('saving', kind === 'save' ? '存檔中，請稍等…' : '處理中，請稍等…');
+    var here = function () { return D.view === 'item' && E.form === ctx.form && D.cat === ctx.cat; };
+    call(app).then(function (d) {
+      if (d.ok === true) {
+        applyResult(ctx, d, kind);
+        if (here() && kind === 'save' && d.duplicate && d.item && !sameAsSent(d.item, app.fields)) { adoptEarlier(d.item); return; }
+        if (here()) done(d, kind); else { E.busy = false; noteAway(doneNote(d, kind), false); }
+        return;
+      }
+      E.busy = false;
+      if (!here()) { if (d.error === 'owner_only') { D.denied = d.message ? String(d.message) : DENIED; render(); return; } noteAway('剛才「' + ctx.title + '」沒有完成：' + errText(d), true); return; }
+      lockBtns(false);
+      if (d.error === 'owner_only') { D.denied = d.message ? String(d.message) : DENIED; render(); return; }
+      if (d.error === 'protected') { if (E.it) E.it.locked = true; setState('', ''); askConfirm(kind === 'save' ? 'save' : (ctx.confirmKey || kind)); return; }
+      if (d.error === 'conflict') { E.latest = d.item || null; setState('err', esc(d.message || '這筆剛被別的裝置改過。你打的字還留著。') + (E.latest ? ' <button type="button" class="btn ghost small" id="deLatest">載入最新內容</button>' : '')); return; }
+      if (d.error === 'not_found') { setState('err', esc(d.message || '找不到這一筆了。') + ' 可以按左上「返回」回清單看看。'); E.dirty = true; return; }
+      var em = errText(d); setState('err', esc(em) + (kind === 'save' && em.indexOf('還留著') < 0 ? '<br>你打的字還留著，可以再按一次存檔。' : ''));
+      if (d.field && FIELD_ID[d.field]) mark(FIELD_ID[d.field]);
+    }, function (e) {
+      E.busy = false;
+      var why = esc(errText(e));
+      if (!here()) { noteAway('剛才「' + ctx.title + '」不確定有沒有存到（' + errText(e) + '）。請打開那一筆看看。', true); return; }
+      lockBtns(false);
+      if (kind === 'save' && ctx.isNew) { setState('saving', '不確定有沒有存到（' + why + '）。正在重新讀取清單確認…'); verifyNew(ctx); return; }
+      setState('err', '不確定有沒有存到（' + why + '）。' + (kind === 'save' ? '你打的字還留著，可以再按一次存檔；如果其實已經存到，會提示這筆剛被改過，再按「載入最新內容」確認。' : '可以按「返回」回清單確認，或再試一次。'));
+    });
+  }
+  function normKw(v) { return (Array.isArray(v) ? v : String(v || '').split(/[|｜、,，;；\n]+/)).map(function (x) { return String(x).trim(); }).filter(Boolean).join('|'); }
+  function sameAsSent(it, f) {
+    f = f || {};
+    if (isFaq()) return String(it.question || '') === String(f.question || '').trim() && String(it.answer || '') === String(f.answer || '').trim() && normKw(it.keywords) === normKw(f.keywords) && String(it.audience || '') === String(f.audience || '');
+    return String(it.section || '') === String(f.section || '') && String(it.text || '') === String(f.text || '').trim() && String(it.detail || '').trim() === String(f.detail || '').trim() && String(it.scope || '') === String(f.scope || '') && (f.kind === undefined || String(it.kind || 'rule') === String(f.kind));
+  }
+  /* 新增逾時後改了字再存：引擎認得同一個 clientReqId，回第一次已存好的那筆。內容不同就留在表單、保留他打的字，這筆改成修改既有那筆 */
+  function adoptEarlier(it) {
+    var mine = formRaw();
+    E.busy = false; lockBtns(false);
+    E.it = it; E.isNew = false; E.reqId = '';
+    fillForm(it); E.loaded = formRaw(); setRaw(mine);
+    var t = document.getElementById('dvTitle'), c = catOf(D.cat) || { name: '' }; if (t) t.textContent = '修改' + (c.name || '');
+    setState('ok', '這筆剛才其實已經存到了（是第一次送出的內容），你後來改的字還在，再按一次存檔就會更新。');
+  }
+  function titleOf(it, f) { var t = it ? (isFaq() ? it.question : it.text) : (f ? (f.question || f.text) : ''); return String(t || '這一筆').slice(0, 20); }
+  /* 新增沒收到回應：重讀清單，看同一個識別碼有沒有建好（引擎用 clientReqId 去重，重送同一個不會多一筆） */
+  function verifyNew(ctx) {
+    var form = ctx.form;
+    call({ op: 'dataEditList', cat: ctx.cat }).then(function (d) {
+      if (!(D.view === 'item' && E.form === form)) return;
+      if (d.ok === true && Array.isArray(d.items)) E.el = d;
+      setState('err', '剛才不確定有沒有存到，你打的字還留著。再按一次存檔會用同一個識別碼送出，如果其實已經存到，不會重複建立。');
+    }, function () { if (D.view === 'item' && E.form === form) setState('err', '剛才不確定有沒有存到，你打的字還留著。再按一次存檔不會重複建立。'); });
+  }
+  function applyResult(ctx, d, kind) {
+    E.dirty = true;
+    var it = d.item; if (!it || !it.id || !E.el || D.cat !== ctx.cat) return;
+    var items = arr(E.el.items), i = -1; items.forEach(function (x, j) { if (x.id === it.id) i = j; });
+    if (kind === 'del') { if (i >= 0) items.splice(i, 1); }
+    else if (i >= 0) items[i] = it; else items.unshift(it);
+    E.el.items = items;
+  }
+  function noteAway(msg, isErr) { E.toast = msg; E.toastErr = !!isErr; if (D.view === 'elist') renderEList(); }
+  var DONE_WORD = { save: '已存好', off: '已停用', on: '已重新啟用', del: '已刪除', restore: '已還原' };
+  function doneNote(d, kind) {
+    if (d.unchanged) return '沒有改到任何內容。';
+    if (d.partial || d.duplicateLeft) return String(d.warn || (d.duplicateLeft ? '已經存好了，但同一筆多存了一份，請到清單刪掉重複的那一筆。' : '已經存好了，但這次的修改紀錄沒寫成。'));
+    return (DONE_WORD[kind] || '已完成') + '。' + (kind === 'del' ? '擬稿不會再用到這一' + word() + '。' : ((d.effective && d.effective.seconds) ? '約 1 分鐘內自動擬稿與 AI 討論就會用新的內容。' : ''));
+  }
+  function done(d, kind) {
+    /* 成功：按鈕維持鎖住、busy 不放（toEList 才重設）；新增的這筆立刻當成既有的，萬一還沒切回清單也不會再建一筆 */
+    if (d.item && d.item.id) { E.it = d.item; E.isNew = false; E.reqId = ''; }
+    E.toast = doneNote(d, kind); E.toastErr = false;
+    if (D.pushed === 3) { E.leaving = true; try { history.back(); return; } catch (e) { E.leaving = false; } }
+    toEList();
+  }
+  function toggle(on, confirmed) {
+    if (!E.it || E.busy) return;
+    send({ op: 'dataSetEnabled', cat: D.cat, id: E.it.id, ver: E.it.ver, on: on, confirmProtected: confirmed ? true : undefined }, on ? 'on' : 'off');
+  }
+  function confirmText(key) {
+    return {
+      save: ['這條是受保護的規則，系統平常不會動它。確定要照你改的內容存檔嗎？', '確定修改'],
+      off: ['停用後，自動擬稿與 AI 討論就不會再用這一' + word() + '。之後可以再重新啟用。確定停用？', '確定停用'],
+      on: ['這條是受保護的規則。確定要重新啟用嗎？', '確定啟用'],
+      del: ['刪除後清單裡就看不到，擬稿也不會再用。修改紀錄會留著，需要時可以請管理人員救回。確定刪除？', '確定刪除'],
+      restore: ['要把這一' + word() + '改回這次修改之前的樣子嗎？', '確定還原'],
+      latest: ['要換成最新內容嗎？你打的字會先收起來，換完可以按「放回我打的字」拿回來。', '換成最新內容']
+    }[key];
+  }
+  function askConfirm(kind) {
+    if (E.busy) return;
+    if (kind === 'off' || kind === 'del' || kind === 'save' || kind === 'on' || kind === 'latest' || kind.indexOf('restore:') === 0) setConfirm(kind);
+  }
+  function setConfirm(kind) {
+    E.confirm = kind;
+    var box2 = document.getElementById('deConfirmBox'); if (!box2) return;
+    if (!kind) { box2.innerHTML = ''; return; }
+    var key = kind.indexOf('restore:') === 0 ? 'restore' : kind, t = confirmText(key);
+    var extra = (E.it && E.it.locked && key !== 'save' && key !== 'on' && key !== 'latest') ? '這條是受保護的規則。' : '';
+    box2.innerHTML = '<div class="de-confirm" id="deConfirm">' + esc(extra + t[0]) + '<div class="de-acts"><button type="button" class="btn warn small" id="deYes">' + t[1] + '</button><button type="button" class="btn ghost small" id="deNo">先不要</button></div></div>';
+    try { box2.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+  }
+  function doConfirm() {
+    var k = E.confirm, prot = !!(E.it && E.it.locked);
+    if (!k || E.busy) return;
+    if (k === 'save') { setConfirm(''); trySave(true); return; }
+    if (k === 'latest') { setConfirm(''); useLatest(true); return; }
+    if (k === 'off') { toggle(false, prot); return; }
+    if (k === 'on') { toggle(true, prot); return; }
+    if (k === 'del') { send({ op: 'dataArchive', cat: D.cat, id: E.it.id, ver: E.it.ver, confirmProtected: prot ? true : undefined }, 'del'); return; }
+    if (k.indexOf('restore:') === 0) { var hid = Number(k.slice(8)); var en = arr(E.hist).filter(function (x) { return x.id === hid; })[0]; send({ op: 'dataRestore', cat: D.cat, historyId: hid, confirmProtected: prot ? true : undefined }, en && en.action === 'create' ? 'del' : 'restore'); }
+  }
+  function fillForm(it) {
+    if (isFaq()) { document.getElementById('deQuestion').value = it.question || ''; document.getElementById('deKeywords').value = (it.keywords || []).join('、'); document.getElementById('deAnswer').value = it.answer || ''; document.getElementById('deAud').value = it.audience; }
+    else { document.getElementById('deSec').value = it.section; document.getElementById('deText').value = it.text || ''; document.getElementById('deDetail').value = it.detail || ''; document.getElementById('deScope').value = it.scope; }
+  }
+  /* 換成最新內容：表單有改過要先頁內確認，並把他打的字收起來，可以「放回我打的字」 */
+  function useLatest(confirmed) {
+    if (!E.latest || !E.it || E.busy) return;
+    var dirty = formDirty();
+    if (dirty && !confirmed) { askConfirm('latest'); return; }
+    if (dirty) E.mine = formRaw();
+    var it = E.latest; E.latest = null; E.it = it;
+    var items = arr(E.el && E.el.items); items.forEach(function (x, j) { if (x.id === it.id) items[j] = it; }); E.dirty = true;
+    fillForm(it); E.loaded = formRaw();
+    setState('ok', '已換成最新內容，可以重新修改後存檔。' + (E.mine ? ' <button type="button" class="btn ghost small" id="deMine">放回我打的字</button>' : ''));
+  }
+  function putMineBack() {
+    if (!E.mine || E.busy) return;
+    setRaw(E.mine); E.mine = null;
+    setState('ok', '已放回你打的字（版本已是最新），確認後可以按存檔。');
+  }
+  function reloadItem() {
+    if (!E.it || E.busy) return;
+    var id = E.it.id, form = E.form, cat = D.cat, my = ++D.seq;
+    setState('saving', '正在讀取最新內容…');
+    call({ op: 'dataEditList', cat: cat }).then(function (d) {
+      var still = my === D.seq && D.view === 'item' && E.form === form && E.it && E.it.id === id && D.cat === cat;
+      if (d.ok !== true || !Array.isArray(d.items)) { if (still) setState('err', '讀不到最新內容（' + esc(errText(d)) + '）。'); return; }
+      if (D.cat === cat) E.el = d;
+      if (!still) return;
+      var it = findItem(id);
+      if (!it) { setState('err', '這一' + word() + '已經不在了（可能被刪除）。你打的字還留著，可以按左上「返回」回清單。'); E.dirty = true; return; }
+      E.latest = it;
+      if (formDirty()) { setState('', ''); askConfirm('latest'); } else useLatest(true);
+    }, function (e) { if (my === D.seq && D.view === 'item' && E.form === form) setState('err', '讀不到最新內容（' + esc(errText(e)) + '）。'); });
+  }
+  function loadHist() {
+    if (!E.it || E.histBusy) return;
+    var hb = document.getElementById('deHistBox'); E.histBusy = true;
+    if (hb) hb.innerHTML = '<div class="loading"><span class="spin"></span>讀取修改紀錄</div>';
+    call({ op: 'dataHistory', cat: D.cat, id: E.it.id }).then(function (d) {
+      E.histBusy = false; var hb2 = document.getElementById('deHistBox'); if (!hb2 || D.view !== 'item') return;
+      if (d.ok !== true || !Array.isArray(d.entries)) { hb2.innerHTML = '<div class="ns-msg err">' + esc(errText(d)) + '</div>'; return; }
+      E.hist = arr(d.entries);
+      hb2.innerHTML = '<div class="hb-cat">修改紀錄</div><div class="st-list de-hist" id="deHistList">' + (E.hist.length ? E.hist.map(function (x) {
+        return '<div class="de-h"><b>' + esc(x.actionLabel || '') + '</b>　' + esc(x.at ? tpeMinute(Date.parse(x.at)) : '') + '　' + esc(x.by || '') + (x.changed && x.changed.length ? '<br>改了：' + esc(x.changed.join('、')) : '') + (x.restored ? '<br>已還原' : '')
+          + (x.restorable ? '<div class="de-acts"><button type="button" class="btn ghost small" data-derestore="' + esc(x.id) + '">' + (x.action === 'create' ? '還原（刪除這一筆）' : '還原成改之前') + '</button></div>' : '') + '</div>';
+      }).join('') : '<div class="dv-empty">還沒有在 App 改過的紀錄。</div>') + '</div>';
+    }, function (e) { E.histBusy = false; var hb2 = document.getElementById('deHistBox'); if (hb2) hb2.innerHTML = '<div class="ns-msg err">' + esc(errText(e)) + '</div>'; });
+  }
   return { open: open, close: close, back: back, isOpen: function () { return D.open; } };
 })();
 </script>
