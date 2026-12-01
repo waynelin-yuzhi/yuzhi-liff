@@ -1755,6 +1755,8 @@ body.ns-open{overflow:hidden}
       var qid = /^\d+$/.test(String(m.id == null ? '' : m.id)) ? String(m.id) : '';   /* 沒有 id 的泡泡（舊快取）不給問 AI：後端要靠這個 id 找到那一則 */
       var askB = qid ? '<button type="button" class="q-btn oc-only askQ" data-mid="' + qid + '">問 AI</button>' : '';
       return '<div class="msg ' + look.cls + '" data-who="' + look.who + '"' + (qid ? ' data-mid="' + qid + '"' : '') + '><div class="who">' + look.label + '</div>' + body + '<div class="ts">' + esc(m.ts) + fwd + askB + '</div></div>';
+    }).join('') + (t.hostCards || []).filter(function (c) { return c && /^AP-\d+$/.test(String(c.apId || '')); }).map(function (c) {   /* 主系統針對這位開著的待辦卡（引擎開關 hostCards.on；關的時候後端不帶這個欄位） */
+      return '<div class="msg event">系統已出卡 ' + esc(c.apId) + '：' + esc(String(c.title || '').slice(0, 80)) + '，等你核可</div>';
     }).join('');
     chat.scrollTop = chat.scrollHeight;
     var cidP = t.contactId;
