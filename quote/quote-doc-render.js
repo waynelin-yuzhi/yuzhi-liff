@@ -58,7 +58,15 @@ function _quoteDocHtml_(data, opts) {
       opts.validUntil = Utilities.formatDate(_vd, 'Asia/Taipei', 'yyyy/M/d');
     }
   }
-  var items = Array.isArray(data.items) ? data.items : [];
+  var allItems = Array.isArray(data.items) ? data.items : [];
+  // Wayne 2026-12-01：單價負數的品項＝整單折扣，不排進明細也不佔編號，改在合計區「原價合計」下逐筆列出；只改呈現，金額照舊由全部品項算
+  var discItems = allItems.filter(function (it) { return it && Number(it.price) < 0; });
+  var items = discItems.length ? allItems.filter(function (it) { return !(it && Number(it.price) < 0); }) : allItems;
+  var discSum = discItems.reduce(function (s, it) { return s + (Number(it.total != null ? it.total : (Number(it.qty) || 0) * (Number(it.price) || 0)) || 0); }, 0);
+  var discRows = discItems.map(function (it) {
+    var a = Number(it.total != null ? it.total : (Number(it.qty) || 0) * (Number(it.price) || 0)) || 0;
+    return '<div class="row" style="color:#B85A3D"><div class="k" style="color:#B85A3D">' + esc(it.name || '折扣') + '</div><div class="v">' + (a < 0 ? '−' + money(-a) : money(a)) + '</div></div>';
+  }).join('');
   var fees = Array.isArray(data.fees) ? data.fees : [];
 
   // ── 金額計算（與編輯器同律：items+fees=小計、5% 稅、grandTotal 以檔內為準） ──
@@ -72,7 +80,7 @@ function _quoteDocHtml_(data, opts) {
   var p1 = Number(pt.p1) || 0, p2 = Number(pt.p2) || 0;
   var paySection = '';
   // 訂閱式：每月＝品項＋每月折扣（負項費用）；首期畸零 firstPeriod {from,to,days,monthDays,amount(含稅)}——起始日非 1 號時用、不再用負項費用硬湊
-  var subItemsSum = items.reduce(function (s, it) { return s + (Number(it.total) || 0); }, 0);
+  var subItemsSum = allItems.reduce(function (s, it) { return s + (Number(it.total) || 0); }, 0);
   var subNegFees = fees.reduce(function (s, f) {
     var amt = Number(f.total != null ? f.total : (f.amount != null ? f.amount : f.price)) || 0;
     return s + Math.min(0, amt);
@@ -115,7 +123,7 @@ function _quoteDocHtml_(data, opts) {
     }
     paySection = (_fr && _fr.rows.length > 1 ? '<div class="pay-amt" style="padding-bottom:0">首期款明細</div>' : '') + _frHtml
       + '<div class="pay-amt">次月起每月　<b style="color:#B85A3D">' + money(subMonthly) + '</b>'
-      + '<span style="font-size:10px;color:#6B675E">　（' + _taxTxt + (subNegFees < 0 ? '、已含每月折扣' : '') + '）</span></div>'
+      + '<span style="font-size:10px;color:#6B675E">　（' + _taxTxt + (subNegFees < 0 || discSum < 0 ? '、已含每月折扣' : '') + '）</span></div>'
       + payNote((subFP
           ? '首期畸零期間養護費＝每月月費 ÷ 當月天數 × 實際服務天數；自次月起依上列月費按月收取。'
           : '首月月費、一次性費用及押金合計為首期款；次月起僅收每月月費。')
@@ -402,7 +410,9 @@ function _quoteDocHtml_(data, opts) {
     + '<tbody>' + itemRows + feeRows + '</tbody></table></div>'
     + '<div class="sums"><div class="box">'
     + (subFP
-        ? '<div class="row"><div class="k">每月品項小計</div><div class="v">' + money(subItemsSum) + '</div></div>'
+        ? (discRows
+            ? '<div class="row"><div class="k">每月品項原價合計</div><div class="v">' + money(subItemsSum - discSum) + '</div></div>' + discRows
+            : '<div class="row"><div class="k">每月品項小計</div><div class="v">' + money(subItemsSum) + '</div></div>')
           + (subNegFees < 0 ? '<div class="row"><div class="k">每月折扣</div><div class="v">' + money(subNegFees) + '</div></div>' : '')
           + (data.isTaxEnabled ? '<div class="row"><div class="k">營業稅 5%</div><div class="v">' + money(subMonthly - subItemsSum - subNegFees) + '</div></div>' : '')
           + '<div class="row"><div class="k">每月月費（' + (data.isTaxEnabled ? '含稅' : '未稅') + '）</div><div class="v">' + money(subMonthly) + '</div></div>'
@@ -411,14 +421,18 @@ function _quoteDocHtml_(data, opts) {
           + (docDepositSum > 0 ? '<div class="row" style="color:#8a8275"><div class="k">＋押金（不計稅・退租退還）</div><div class="v">' + money(docDepositSum) + '</div></div>' : '')
           + '<div class="row grand"><div class="k">首期應付總計</div><div class="v">' + money(grand) + '</div></div>'
         : docDepositSum > 0
-        ? '<div class="row"><div class="k">小計（應稅項目）</div><div class="v">' + money(taxableSub) + '</div></div>'
+        ? (discRows
+            ? '<div class="row"><div class="k">原價合計（應稅項目）</div><div class="v">' + money(taxableSub - discSum) + '</div></div>' + discRows
+            : '<div class="row"><div class="k">小計（應稅項目）</div><div class="v">' + money(taxableSub) + '</div></div>')
           + (data.isTaxEnabled
               ? '<div class="row"><div class="k">營業稅 5%</div><div class="v">' + money(tax) + '</div></div>'
                 + '<div class="row"><div class="k">含稅合計</div><div class="v">' + money(taxableSub + tax) + '</div></div>'
               : '')
           + '<div class="row" style="color:#8a8275"><div class="k">＋押金（不計稅・退租退還）</div><div class="v">' + money(docDepositSum) + '</div></div>'
           + '<div class="row grand"><div class="k">應付總計</div><div class="v">' + money(grand) + '</div></div>'
-        : '<div class="row"><div class="k">小計</div><div class="v">' + money(subtotal) + '</div></div>'
+        : (discRows
+            ? '<div class="row"><div class="k">原價合計</div><div class="v">' + money(subtotal - discSum) + '</div></div>' + discRows
+            : '<div class="row"><div class="k">小計</div><div class="v">' + money(subtotal) + '</div></div>')
           + (data.isTaxEnabled ? '<div class="row"><div class="k">營業稅 5%</div><div class="v">' + money(tax) + '</div></div>' : '')
           + '<div class="row grand"><div class="k">' + (isStatement ? '應付總計' : '總計') + '</div><div class="v">' + money(grand) + '</div></div>')
     + (docCredits.total > 0

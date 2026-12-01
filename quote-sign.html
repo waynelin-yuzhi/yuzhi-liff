@@ -103,7 +103,7 @@ function officialLoad() {
 function loadRenderer() {
   return new Promise(function (res) {
     var s = document.createElement('script');
-    s.src = 'quote/quote-doc-render.js?v=15';
+    s.src = 'quote/quote-doc-render.js?v=16';
     s.onload = function () { res(typeof _quoteDocHtml_ === 'function'); };
     s.onerror = function () { res(false); };
     document.head.appendChild(s);
