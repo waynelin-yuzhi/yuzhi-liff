@@ -17,7 +17,8 @@ const grab = (name) => {
 };
 const ctx = { LIST: [], cur: 'Uother' };
 vm.createContext(ctx);
-vm.runInContext(['esc', 'empOf', 'dispName', 'empPill', 'isEmpThread', 'empMarkHtml', 'empOptLabel', 'empOptsHtml', 'empMarkApply'].map(grab).join('\n'), ctx);
+ctx.friendlyErr = (m) => String(m || '');
+vm.runInContext(['esc', 'empOf', 'dispName', 'empPill', 'isEmpThread', 'empMarkHtml', 'empOptLabel', 'empOptsHtml', 'empMarkApply', 'empMarkFailText'].map(grab).join('\n'), ctx);
 
 const emp = (o) => Object.assign({ id: 'E-1', nick: '', name: '', left: false, label: '' }, o);
 ok(ctx.empMarkHtml({ contactId: 'U1', name: '黑' }) === '', '舊引擎（沒有 empMark 欄）：不顯示入口');
@@ -47,5 +48,11 @@ ok(ctx.dispName(ctx.LIST[0]) === '阿甲頭（黑）', '清單顯示名立刻變
 ctx.LIST[0].role = '員工';
 ctx.empMarkApply(t, 'U1', { ok: true, isEmp: false, manual: false });
 ok(!t.isEmp && !('emp' in t) && !t.empMark.manual && !ctx.LIST[0].isEmp && !('emp' in ctx.LIST[0]) && ctx.LIST[0].role === '' && ctx.dispName(ctx.LIST[0]) === '黑', '取消後：回到 LINE 名、沒有員工標記');
+// 審查補件：退回也失敗＝講狀態不確定；一般失敗照舊顯示原因
+ok(ctx.empMarkFailText({ ok: false, error: 'empmark_failed', rollbackFailed: true }) === '狀態不確定，請重新整理確認', '退回失敗：顯示「狀態不確定，請重新整理確認」');
+ok(ctx.empMarkFailText({ ok: false, error: 'employee_not_found', message: '找不到這位員工' }) === '失敗：找不到這位員工', '一般失敗：顯示引擎給的說明');
+const bindSrc = html.slice(html.indexOf('\n  function bindEmpMark('), html.indexOf('\n  function dossierHtml('));
+ok(/r\.error === 'employee_taken' && !force/.test(bindSrc) && /confirm\(/.test(bindSrc) && /force: true/.test(bindSrc), '員工已綁別人：先確認，確認後才帶 force 重送');
+ok(/op: 'empMark'[^)]*\}, true\)/.test(bindSrc) && /op: 'empUnmark'[^)]*\}, true\)/.test(bindSrc), '標示與取消的錯誤由這一區自己講（狀態列不寫錯誤代碼）');
 console.log(fail ? '\n' + fail + ' 項失敗' : '\n全部通過');
 process.exit(fail ? 1 : 0);

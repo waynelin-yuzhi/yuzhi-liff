@@ -1483,6 +1483,10 @@ body.ns-open{overflow:hidden}
     forcePaint(['dossier']); renderThread(t); var d = document.querySelector('#dossier details'); if (d) d.open = true; renderList(); loadList(null, true);
   }
   var EMPMARK = { busy: false, list: null };
+  function empMarkFailText(r) {   /* 退回也失敗＝標記與聯絡人可能對不上：不講「失敗」，請他重新整理確認 */
+    if (r && r.rollbackFailed) return '狀態不確定，請重新整理確認';
+    return '失敗：' + friendlyErr((r && (r.message || r.error)) || '?');
+  }
   function bindEmpMark(t) {
     var pick = document.getElementById('empMarkPick'), sel = document.getElementById('empMarkSel'), un = document.getElementById('empUnmark');
     if (!pick || !sel) return;
@@ -1503,20 +1507,27 @@ body.ns-open{overflow:hidden}
       var id = sel.value; if (!id) { say('請先選一位員工'); return; }
       var op0 = sel.options[sel.selectedIndex];
       if (op0 && op0.getAttribute('data-left') === '1' && !confirm('這位已離職，仍要把這個對話標成這位嗎？')) return;
-      EMPMARK.busy = true; busy(pick, true, '儲存中'); sel.disabled = true;
-      api({ inbox: { op: 'empMark', contactId: cidE, employeeId: id } }).then(function (r) {
-        EMPMARK.busy = false; busy(pick, false); sel.disabled = false;
-        if (!r || r.ok === false) { say('失敗：' + friendlyErr((r && (r.message || r.error)) || '?')); return; }
-        empMarkApply(t, cidE, r);
-      }).catch(function (e) { EMPMARK.busy = false; busy(pick, false); sel.disabled = false; say('失敗：' + friendlyErr(e.message)); });
+      var send = function (force) {
+        EMPMARK.busy = true; busy(pick, true, '儲存中'); sel.disabled = true;
+        api({ inbox: force ? { op: 'empMark', contactId: cidE, employeeId: id, force: true } : { op: 'empMark', contactId: cidE, employeeId: id } }, true).then(function (r) {
+          EMPMARK.busy = false; busy(pick, false); sel.disabled = false;
+          if (r && r.ok === false && r.error === 'employee_taken' && !force) {   /* 這位員工已綁在別的對話：再確認一次才放行 */
+            if (confirm('這位員工已經綁在「' + (Array.isArray(r.takenBy) ? r.takenBy.join('、') : '別的對話') + '」，確定還要標在這個對話嗎？')) send(true); else say('沒有標示');
+            return;
+          }
+          if (!r || r.ok === false) { say(empMarkFailText(r)); return; }
+          empMarkApply(t, cidE, r);
+        }).catch(function (e) { EMPMARK.busy = false; busy(pick, false); sel.disabled = false; say('失敗：' + friendlyErr(e.message)); });
+      };
+      send(false);
     };
     if (un) un.onclick = function () {
       if (EMPMARK.busy) return;
       if (!confirm('取消這位的員工標示？會回到系統原本的身分（多半是客戶），AI 客服之後會照那個身分處理。')) return;
       EMPMARK.busy = true; busy(un, true, '取消中');
-      api({ inbox: { op: 'empUnmark', contactId: cidE } }).then(function (r) {
+      api({ inbox: { op: 'empUnmark', contactId: cidE } }, true).then(function (r) {
         EMPMARK.busy = false; busy(un, false);
-        if (!r || r.ok === false) { say('失敗：' + friendlyErr((r && (r.message || r.error)) || '?')); return; }
+        if (!r || r.ok === false) { say(empMarkFailText(r)); return; }
         empMarkApply(t, cidE, r);
       }).catch(function (e) { EMPMARK.busy = false; busy(un, false); say('失敗：' + friendlyErr(e.message)); });
     };
