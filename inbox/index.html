@@ -2226,12 +2226,13 @@ body.ns-open{overflow:hidden}
   /* 同一位聯絡人綁了好幾家客戶時，搜尋結果只列一顆（點進去都是同一串對話） */
   function findMerge(list) { var seen = {}, out = []; (list || []).forEach(function (c) { var id = String((c && c.contactId) || ''); if (!id) return; var m = seen[id]; if (!m) { m = seen[id] = { contactId: id, name: c.name || '', type: c.type || '', clients: [] }; out.push(m); } if (!m.emp && empOf(c)) m.emp = c.emp; var cl = String(c.clientId || ''); if (cl && m.clients.indexOf(cl) < 0) m.clients.push(cl); }); return out; }
   function findKind(c) { var k = String(c.contactId || '').charAt(0); return k === 'U' ? '個人' : (k === 'C' || k === 'R') ? '群組' : String(c.type || ''); }
+  /* 有結果但引擎說只查到一部分（partial／note，引擎 1.119.0 起）：結果下方多一行小字；舊引擎沒有這兩欄畫面不變 */
+  function findResHtml(r) { var cs = findMerge(r.candidates || []); if (!cs.length) return '<div class="small muted">' + esc(r.note || '查無') + '</div>'; return cs.map(function (c) { return '<button class="btn ghost small" style="margin:0 4px 6px 0" data-find="' + esc(c.contactId) + '">' + esc(dispName(c)) + '（' + esc(findKind(c)) + (empOf(c) ? '・員工' + (c.emp.left ? '・離職' : '') : '') + (c.clients.length > 1 ? '・' + c.clients.length + ' 家客戶' : c.clients.length ? '・' + esc(c.clients[0]) : '') + '）</button>'; }).join('') + (r.partial || r.note ? '<div class="small muted">' + esc(r.note || '結果可能不完整，請稍後再搜一次') + '</div>' : ''); }
   document.getElementById('findBtn').onclick = function () {
     var q = document.getElementById('findQ').value.trim(); if (!q) return;
     document.getElementById('findRes').innerHTML = '<div class="small muted">找中…</div>';
     run('csInboxFind', [q], function (r) {
-      var cs = findMerge(r.candidates || []);
-      document.getElementById('findRes').innerHTML = cs.length ? cs.map(function (c) { return '<button class="btn ghost small" style="margin:0 4px 6px 0" data-find="' + esc(c.contactId) + '">' + esc(dispName(c)) + '（' + esc(findKind(c)) + (empOf(c) ? '・員工' + (c.emp.left ? '・離職' : '') : '') + (c.clients.length > 1 ? '・' + c.clients.length + ' 家客戶' : c.clients.length ? '・' + esc(c.clients[0]) : '') + '）</button>'; }).join('') : '<div class="small muted">' + esc(r.note || '查無') + '</div>';
+      document.getElementById('findRes').innerHTML = findResHtml(r);
       document.querySelectorAll('#findRes [data-find]').forEach(function (b) { b.onclick = function () { document.getElementById('findRes').innerHTML = ''; openThread(b.getAttribute('data-find')); }; });
     });
   };

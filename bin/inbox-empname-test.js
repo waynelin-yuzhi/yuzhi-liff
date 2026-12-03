@@ -10,7 +10,7 @@ scripts.forEach((s, i) => { try { new vm.Script(s); ok(true, 'script #' + i + ' 
 const grab = (name) => { const m = html.match(new RegExp('\\n  function ' + name + '\\([^\\n]*')); if (!m) throw new Error('找不到 ' + name); return m[0]; };
 const ctx = { LIST: [] };
 vm.createContext(ctx);
-vm.runInContext(['empOf', 'dispName', 'empPill', 'cname', 'findMerge'].map(grab).join('\n'), ctx);
+vm.runInContext(['esc', 'empOf', 'dispName', 'empPill', 'cname', 'findMerge', 'findKind', 'findResHtml'].map(grab).join('\n'), ctx);
 const emp = (o) => Object.assign({ id: 'E-1', nick: '', name: '', left: false, label: '' }, o);
 const nickC = { contactId: 'U1', name: '黑', emp: emp({ nick: '阿甲頭', name: '陳甲', label: '阿甲頭（黑）' }) };
 const nameC = { contactId: 'U2', name: '🌿', emp: emp({ name: '林乙', label: '林乙（🌿）' }) };
@@ -25,5 +25,14 @@ ctx.LIST = [nickC, plainC];
 ok(ctx.cname('U1') === '阿甲頭（黑）' && ctx.cname('U3') === '王小姐' && ctx.cname('U9abcdefgh') === 'U9abcdef', 'cname 用顯示名');
 const fm = ctx.findMerge([{ contactId: 'U1', name: '黑', clientId: '', emp: nickC.emp }, { contactId: 'U1', name: '黑', clientId: 'C1' }, { contactId: 'U3', name: '王小姐', clientId: 'C2' }]);
 ok(fm.length === 2 && fm[0].emp && fm[0].emp.label === '阿甲頭（黑）' && fm[0].clients.join() === 'C1' && !fm[1].emp, '搜尋結果合併保留員工資料');
+// 搜尋部分失敗（審查補件）：有結果又帶 partial 或 note＝結果下方多一行小字；舊引擎沒有這兩欄＝畫面不變
+const cand = [{ contactId: 'U1', name: '黑', type: 'user', clientId: '', emp: nickC.emp }];
+const hOld = ctx.findResHtml({ ok: true, candidates: cand });
+ok(!/class="small muted"/.test(hOld) && hOld.includes('阿甲頭（黑）（個人・員工）'), '兩邊都正常（沒有 partial、note）：只有結果按鈕');
+const hPart = ctx.findResHtml({ ok: true, partial: true, note: '客戶名單這次沒查到，只列出員工，請稍後再搜一次', candidates: cand });
+ok(hPart.indexOf('data-find') < hPart.indexOf('客戶名單這次沒查到') && /<div class="small muted">客戶名單這次沒查到/.test(hPart), '部分結果：結果下方多一行提示');
+ok(ctx.findResHtml({ ok: true, partial: true, candidates: cand }).includes('結果可能不完整'), '只有 partial 沒有 note：給預設提示');
+ok(ctx.findResHtml({ ok: true, note: '<b>x</b>', candidates: cand }).includes('&lt;b&gt;x&lt;/b&gt;'), '提示字串經過 esc');
+ok(ctx.findResHtml({ ok: true, candidates: [], note: '登錄檔查無' }) === '<div class="small muted">登錄檔查無</div>' && ctx.findResHtml({ ok: true, candidates: [] }) === '<div class="small muted">查無</div>', '沒結果：照舊顯示查無或提示');
 console.log(fail ? '\n' + fail + ' 項失敗' : '\n全部通過');
 process.exit(fail ? 1 : 0);
