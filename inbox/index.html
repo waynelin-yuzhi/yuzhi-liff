@@ -1463,6 +1463,64 @@ body.ns-open{overflow:hidden}
   }
   function isEmpThread(t) { if (t.isEmp) return true; var c = LIST.filter(function (x) { return x.contactId === t.contactId; })[0]; return !!(c && c.isEmp); }
   function editTags(t) { var cur0 = (t.tags || []).join('、'); var v = prompt('標籤（用、分開，最多 8 個，每個 12 字內；清空＝全部移除）', cur0); if (v === null) return; var tags = v.split(/[、,，\s]+/).map(function (x) { return x.trim(); }).filter(Boolean); var cidT = cur; api({ inbox: { op: 'tags', contactId: cidT, tags: tags } }).then(function (r) { if (!r || r.ok === false) { stat('失敗：' + ((r && r.error) || 'tags')); return; } if (cur === cidT) { t.tags = r.tags || []; forcePaint(['dossier']); openThread(cidT, true); } loadList(null, true); }).catch(function (e) { stat('失敗：' + e.message); }); }
+  function empMarkHtml(t) {   /* 手動標員工：引擎開關開著、核可人、個人對話才會帶 empMark；沒帶（舊引擎或開關關著）＝不顯示 */
+    var m = t && t.empMark; if (!m || typeof m !== 'object' || m.on !== true) return '';
+    var e = empOf(t), isE = isEmpThread(t), man = !!m.manual;
+    var now = isE ? (e ? esc(e.label) + ' ' + empPill(t) : '<span class="pill">員工</span><span class="small muted">（員工名單裡查不到這位）</span>') + '<span class="small muted">' + (man ? '（你手動標的）' : '（系統同步）') + '</span>' : '<span class="muted">（不是員工）</span>';
+    return '<h4 id="empMarkBox">員工身分</h4><div class="row" style="margin-top:0;gap:4px">' + now + '</div>'
+      + '<div class="row"><select id="empMarkSel" style="display:none;max-width:220px"></select><button class="btn ghost small" id="empMarkPick">' + (isE ? '改成別位員工' : '標成員工') + '</button>' + (man ? '<button class="btn ghost small" id="empUnmark">取消員工標示</button>' : '') + '<span class="small muted" id="empMarkMsg"></span></div>';
+  }
+  function empOptLabel(x) { var nk = String(x.nick || '').trim(), nm = String(x.name || '').trim(); return (nk || nm || x.id) + (nk && nm && nk !== nm ? '（' + nm + '）' : '') + '・' + x.id; }
+  function empOptsHtml(list) {
+    var act = list.filter(function (x) { return !x.left; }), left = list.filter(function (x) { return x.left; });
+    var o = function (x) { return '<option value="' + esc(x.id) + '"' + (x.left ? ' data-left="1"' : '') + '>' + esc(empOptLabel(x)) + '</option>'; };
+    return '<option value="">選員工</option>' + act.map(o).join('') + (left.length ? '<optgroup label="已離職">' + left.map(o).join('') + '</optgroup>' : '');
+  }
+  function empMarkApply(t, cid, r) {   /* 寫入後畫面與清單同步：不用重新整理就看到標記 */
+    t.isEmp = !!r.isEmp; if (r.emp) t.emp = r.emp; else delete t.emp; t.empMark = { on: true, manual: !!r.manual };
+    (LIST || []).forEach(function (x) { if (x.contactId === cid) { x.isEmp = !!r.isEmp; if (r.emp) x.emp = r.emp; else delete x.emp; if (!r.isEmp && x.role === '員工') x.role = ''; } });
+    if (cur !== cid) return;
+    forcePaint(['dossier']); renderThread(t); var d = document.querySelector('#dossier details'); if (d) d.open = true; renderList(); loadList(null, true);
+  }
+  var EMPMARK = { busy: false, list: null };
+  function bindEmpMark(t) {
+    var pick = document.getElementById('empMarkPick'), sel = document.getElementById('empMarkSel'), un = document.getElementById('empUnmark');
+    if (!pick || !sel) return;
+    var say = function (m) { var e = document.getElementById('empMarkMsg'); if (e) e.textContent = m; };
+    var cidE = t.contactId;
+    pick.onclick = function () {
+      if (EMPMARK.busy) return;
+      if (sel.style.display === 'none') {   /* 第一下：抓這家的員工名單、展開選單 */
+        EMPMARK.busy = true; busy(pick, true, '讀取名單');
+        api({ inbox: { op: 'empList' } }).then(function (r) {
+          EMPMARK.busy = false; busy(pick, false);
+          if (!r || r.ok === false || !Array.isArray(r.employees)) { say('失敗：' + friendlyErr((r && (r.message || r.error)) || '?')); return; }
+          if (!r.employees.length) { say('這家還沒有員工資料'); return; }
+          EMPMARK.list = r.employees; sel.innerHTML = empOptsHtml(r.employees); sel.style.display = ''; pick.textContent = '儲存'; say('');
+        }).catch(function (e) { EMPMARK.busy = false; busy(pick, false); say('失敗：' + friendlyErr(e.message)); });
+        return;
+      }
+      var id = sel.value; if (!id) { say('請先選一位員工'); return; }
+      var op0 = sel.options[sel.selectedIndex];
+      if (op0 && op0.getAttribute('data-left') === '1' && !confirm('這位已離職，仍要把這個對話標成這位嗎？')) return;
+      EMPMARK.busy = true; busy(pick, true, '儲存中'); sel.disabled = true;
+      api({ inbox: { op: 'empMark', contactId: cidE, employeeId: id } }).then(function (r) {
+        EMPMARK.busy = false; busy(pick, false); sel.disabled = false;
+        if (!r || r.ok === false) { say('失敗：' + friendlyErr((r && (r.message || r.error)) || '?')); return; }
+        empMarkApply(t, cidE, r);
+      }).catch(function (e) { EMPMARK.busy = false; busy(pick, false); sel.disabled = false; say('失敗：' + friendlyErr(e.message)); });
+    };
+    if (un) un.onclick = function () {
+      if (EMPMARK.busy) return;
+      if (!confirm('取消這位的員工標示？會回到系統原本的身分（多半是客戶），AI 客服之後會照那個身分處理。')) return;
+      EMPMARK.busy = true; busy(un, true, '取消中');
+      api({ inbox: { op: 'empUnmark', contactId: cidE } }).then(function (r) {
+        EMPMARK.busy = false; busy(un, false);
+        if (!r || r.ok === false) { say('失敗：' + friendlyErr((r && (r.message || r.error)) || '?')); return; }
+        empMarkApply(t, cidE, r);
+      }).catch(function (e) { EMPMARK.busy = false; busy(un, false); say('失敗：' + friendlyErr(e.message)); });
+    };
+  }
   function dossierHtml(t) {
     var d = t.dossier || {}; var memo = d.memory || {};
     var facts = (d.facts || []).map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('');
@@ -1476,6 +1534,7 @@ body.ns-open{overflow:hidden}
       + (t.clientId ? '' : '<h4>這位是哪個客戶？</h4><div class="row"><input type="text" id="bindQ" placeholder="簡稱、抬頭或統編" style="flex:1;min-width:160px"><button class="btn ghost small" id="bindSearch">搜尋</button><span class="small muted" id="bindMsg"></span></div><div id="bindCands"></div>')
       + (function () { var fu = t.followup; if (!fu) return ''; var lbl = { on: '跟進中', off: '已關閉（你設的）', done: '這一輪跟完了', declined: '客戶已婉拒', booked: '已約好下次', waiting_us: '等我們回客戶', na: '目前不跟' }[fu.state] || fu.state; var extra = fu.state === 'on' ? ('已跟 ' + fu.round + ' 次，' + (fu.nextDays > 0 ? '再 ' + fu.nextDays + ' 天' : '今天就符合') + '；已安靜 ' + fu.quietDays + ' 天') : ''; return '<h4 id="fuBox">跟進</h4><div class="small" style="margin-bottom:6px"><b>' + esc(lbl) + '</b>　' + esc(fu.reason) + (extra ? '<br>' + esc(extra) : '') + '</div>' + '<div class="row"><button class="btn ghost small" data-fu="auto">交給系統判斷</button><button class="btn ghost small" data-fu="force">一定要跟</button><button class="btn ghost small" data-fu="off">不要跟這位</button><span class="small muted" id="fuMsg"></span></div>'; })()
       + '<h4>對象類型</h4><div class="row">' + roleSel + '<input type="text" id="roleNote" placeholder="備註（例：群智會計 Phoebe）" value="' + esc(t.roleNote || '') + '" style="flex:1;min-width:140px"><button class="btn ghost small" id="roleSave">儲存</button><span class="small muted" id="roleMsg"></span></div>'
+      + empMarkHtml(t)
       + (mem ? '<h4>群組成員</h4>' + mem : '')
       + docStripHtml(t)
       + '<h4>檔案（引擎擬稿看的同一份）</h4>' + (d.loading ? '<span class="muted"><span class="spin"></span>客戶資料載入中</span>' : (d.error ? '<span class="muted">客戶資料讀取失敗</span>' : (facts ? '<ul>' + facts + '</ul>' : '<span class="muted">（沒有資料）</span>')))
@@ -1796,6 +1855,7 @@ body.ns-open{overflow:hidden}
       var cidD = cur; run('csInboxDocSend', [{ contactId: cidD, kind: kind, no: no }], function (r) { busy(b, false); var dmT = r.ok ? (r.attached ? ('已附掛到待核可稿 ' + r.id) : ('已投核可：' + r.id + '，稿會出現在上面')) : (definiteFail(r, DOC_DEFINITE) ? ('失敗：' + String(r.detail || r.error) + '，' + label + '沒有投進核可') : (label + '：沒有收到確定結果，還不確定有沒有投進核可，請重新整理看待核可有沒有出現')); if (cur === cidD) { if (dm) dm.textContent = dmT; } else if (!r.ok) noteAway(cidD, 'pend', dmT); if (r.ok) { OV.at = 0; loadList(null, true); if (cur === cidD) { forcePaint(['pend', 'dossier']); openThread(cidD, true); } } }, function () { busy(b, false); if (cur === cidD) { if (dm) dm.textContent = '後台回應太慢，稍後重新整理看有沒有投進去'; } else noteAway(cidD, 'pend', label + '：後台回應太慢，還不確定有沒有投進核可，回來後重新整理看看。'); });
     }; });
     document.querySelectorAll('[data-fu]').forEach(function (b) { b.onclick = function () { var mode = b.getAttribute('data-fu'), cidF = cur; if (mode === 'off' && !confirm('這位以後都不自動跟進？（你還是可以手動主動聯繫）')) return; busy(b, true, '設定中'); var say = function (m) { var e = document.getElementById('fuMsg'); if (e) e.textContent = m; }; api({ inbox: { op: 'followupSet', contactId: cidF, mode: mode } }).then(function (r) { busy(b, false); if (!r || r.ok === false) { say('失敗：' + friendlyErr((r && r.error) || '?')); return; } if (cur !== cidF) return; t.followup = r.followup; t.tags = r.tags || []; forcePaint(['dossier']); renderThread(t); var d = document.querySelector('#dossier details'); if (d) d.open = true; loadList(null, true); }).catch(function (e) { busy(b, false); say('失敗：' + friendlyErr(e.message)); }); }; });
+    bindEmpMark(t);
     document.getElementById('roleSave').onclick = function () { busy(this, true, '儲存中'); run('csInboxRole', [{ contactId: cur, role: document.getElementById('roleSel').value, note: document.getElementById('roleNote').value }], function (r) { document.getElementById('roleMsg').textContent = r.ok ? '已設為 ' + r.role : ('失敗：' + (r.detail || r.error)); if (r.ok) setTimeout(function () { refreshAll(true, ['dossier']); }, 600); }); };
     document.getElementById('memSave').onclick = function () { busy(this, true, '存'); run('csInboxMemoryNote', [{ contactId: cur, note: document.getElementById('memNote').value }], function (r) { if (r.ok) { forcePaint(['dossier']); openThread(cur, true); } }); };
     document.querySelectorAll('#dossier [data-uid]').forEach(function (row) { row.querySelector('.mSave').onclick = function () { busy(this, true, '存'); run('csInboxMember', [{ contactId: cur, userId: row.getAttribute('data-uid'), name: row.querySelector('.mName').value, role: row.querySelector('.mRole').value }], function (r) { if (r.ok) { forcePaint(['dossier']); openThread(cur, true); } }); }; });
