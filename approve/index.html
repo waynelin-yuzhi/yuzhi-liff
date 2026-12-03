@@ -23,6 +23,7 @@ body{margin:0;background:#F2EDE3;font-family:-apple-system,BlinkMacSystemFont,"N
 .plats{margin:4px 0 2px;}
 .plats span{display:inline-block;font-size:12px;color:#5F6E58;border:1px solid #C9D2C5;border-radius:999px;padding:2px 10px;margin-right:6px;}
 .btn-main{display:block;width:100%;box-sizing:border-box;background:#5F6E58;color:#fff;border:0;border-radius:10px;padding:14px 0;font-size:16px;font-weight:600;letter-spacing:2px;margin:16px 0 10px;cursor:pointer;font-family:inherit;}
+.btn-main[disabled]{opacity:.55;cursor:default;}
 .btn-ghost{display:block;width:100%;box-sizing:border-box;background:transparent;color:#A5524A;border:1px solid #D9C4C0;border-radius:10px;padding:12px 0;font-size:14.5px;letter-spacing:2px;cursor:pointer;font-family:inherit;}
 details{margin-top:14px;}summary{font-size:13.5px;color:#8A8F86;cursor:pointer;padding:4px 0;}
 textarea{width:100%;box-sizing:border-box;border:1px solid #E3DCCB;border-radius:10px;padding:10px;font-size:14px;font-family:inherit;min-height:72px;margin:8px 0 2px;background:#FAF7F0;}
@@ -82,8 +83,29 @@ select{font-family:inherit;font-size:14px;padding:8px;border:1px solid #E3DCCB;b
 .ft a{color:#A9AC9F;}
 .ph{min-height:0;}
 .ph.loading{position:relative;color:#B4B8AD;font-size:12px;padding:6px 0;}
-.pimg{display:inline-block;vertical-align:top;width:104px;margin:0 6px 8px 0;font-size:12px;color:#4A4A4A;}
-.pimg img,.pimg i{width:104px;height:104px;border-radius:8px;display:block;object-fit:cover;background:#EEF1EA;}
+.pvgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0;}
+.pimg{min-width:0;font-size:12px;color:#4A4A4A;cursor:zoom-in;-webkit-tap-highlight-color:transparent;}
+.pimg .pbox{position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;height:150px;border-radius:8px;background:#EEF1EA;overflow:hidden;color:#8A8F86;font-size:12px;text-align:center;}
+.pimg .pbox img{width:100%;height:100%;object-fit:contain;display:block;}
+.pimg .pbox.bad{background:#FBEDE8;color:#8A3B24;}
+.pimg .plab{display:block;margin-top:4px;line-height:1.4;word-break:break-word;}
+.pimg .pzoom{position:absolute;right:6px;bottom:6px;font-size:11px;color:#FFFCF5;background:rgba(46,51,44,.62);border-radius:999px;padding:2px 8px;}
+.pv-retry,.ex-retry{font-family:inherit;font-size:12.5px;background:#FFFFFF;border:1px solid #C9A49A;color:#8A3B24;border-radius:6px;padding:4px 12px;cursor:pointer;}
+.ex-retry{font-size:13.5px;padding:7px 16px;margin-top:8px;border-color:#C9D2C5;color:#5F6E58;}
+label img.zoomable{cursor:zoom-in;}
+.vw{position:fixed;left:0;top:0;right:0;bottom:0;z-index:50;background:#14160F;display:flex;flex-direction:column;}
+.vw[hidden]{display:none;}
+.vw-top{display:flex;align-items:center;gap:10px;padding:10px 12px;color:#F2EDE3;font-size:13.5px;}
+.vw-cap{flex:1;min-width:0;line-height:1.4;word-break:break-word;}
+.vw-x{flex:none;font-family:inherit;font-size:16px;font-weight:600;letter-spacing:2px;background:#F2EDE3;color:#2E332C;border:0;border-radius:10px;padding:10px 18px;cursor:pointer;}
+.vw-stage{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-x pan-y pinch-zoom;display:flex;}
+.vw-stage img{display:block;margin:auto;max-width:100%;max-height:100%;object-fit:contain;}
+.vw-stage.zoom img{max-width:none;max-height:none;width:240%;margin:0;}
+.vw-msg{text-align:center;color:#D8D2C2;font-size:13px;min-height:20px;padding:4px 12px;}
+.vw-msg button{margin-left:8px;}
+.vw-bar{display:flex;gap:8px;padding:8px 12px 14px;}
+.vw-bar button{flex:1;font-family:inherit;font-size:15px;background:transparent;color:#F2EDE3;border:1px solid #6E7568;border-radius:10px;padding:11px 0;cursor:pointer;}
+.vw-bar button[disabled]{opacity:.35;}
 form.busy button{opacity:.5;pointer-events:none;}
 .decide{border-radius:12px;padding:14px;margin:0 0 14px;border:1px solid #D9D2C2;background:#FFFCF5;}
 .decide .dtitle{font-size:17px;font-weight:700;margin-bottom:4px;}
@@ -161,6 +183,12 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
   <div id="sentBar" class="sbar" style="display:none"></div>
   <div id="app" class="card"><div class="note">載入中…</div></div>
   <div class="ft">YUZHI PLANT DESIGN · <span id="ver">Pages</span> · <a id="gasLink" href="#" target="_top">備用頁面</a></div>
+</div>
+<div id="viewer" class="vw" hidden role="dialog" aria-modal="true" aria-label="看大圖">
+  <div class="vw-top"><span class="vw-cap" id="vwCap"></span><button type="button" class="vw-x" id="vwClose">關閉</button></div>
+  <div class="vw-stage" id="vwStage"><img id="vwImg" alt=""></div>
+  <div class="vw-msg" id="vwMsg"></div>
+  <div class="vw-bar"><button type="button" id="vwPrev">上一張</button><button type="button" id="vwZoom">放大</button><button type="button" id="vwNext">下一張</button></div>
 </div>
 <script>
 (function () {
@@ -385,7 +413,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
   function detailFallback(why) {
     put('ph-detail', '<div class="rc-note">' + esc(why ? '明細暫時讀不到（' + String(why).slice(0, 80) + '），先顯示投稿時的原始文字。' : '主系統還沒更新到表格版，先顯示投稿時的原始文字。') + '這段文字只供閱讀，改了也不會改到入庫的資料。</div>');
     var rt = document.getElementById('rawtxt'); if (rt) rt.open = true;
-    var pv = document.getElementById('ph-preview'); if (pv) pv.style.display = '';
+    var pv = document.getElementById('ph-preview'); if (pv) { pv.style.display = ''; pvMerge([]); }
   }
 
   var RC = { d: null, open: -1, thumbs: {}, flash: null, saving: false };
@@ -606,7 +634,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     if (pl.context) html += '<div class="ctx"><b>客戶脈絡</b>：' + esc(pl.context) + '</div>';
     (Array.isArray(pl.alertLines) ? pl.alertLines : []).forEach(function (al) { al = String(al == null ? '' : al).trim(); if (al) html += '<div class="alert-line">' + esc(al) + '</div>'; });
     if (pl.brief) html += '<div class="brief">' + esc(pl.brief) + '</div>';
-    if (pl.previewImages && pl.previewImages.length) html += '<div id="ph-preview" style="margin:8px 0;' + (DK ? 'display:none;' : '') + '">' + pl.previewImages.map(function (pi) { return '<span class="pimg"><i></i>' + esc(pi.label) + '</span>'; }).join('') + '</div>';
+    if (pl.previewImages && pl.previewImages.length) { pvInit(pl.previewImages); html += '<div id="ph-preview" class="pvgrid"' + (DK ? ' style="display:none;"' : '') + '>' + pvTilesHtml() + '</div>'; }
     if (pl.lineReplyTo && status === '待核可') html += '<div class="note" style="margin:6px 0 10px;"><a style="color:#5F6E58;font-size:14px;" href="' + esc(INBOX + '?cid=' + pl.lineReplyTo + '&t=' + Date.now() + '&openExternalBrowser=1') + '" target="_top">到對話收件匣處理這位（看整段對話、改稿、給意見、排程）</a></div>';
     html += '<div id="ph-conv" class="ph' + (status === '待核可' && pl.lineReplyTo ? ' loading' : '') + '">' + (status === '待核可' && pl.lineReplyTo ? '最近對話載入中…' : '') + '</div>';
     html += '<div id="ph-media" class="ph"></div>';
@@ -825,30 +853,193 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
   }
 
   function put(id, html) { var el = document.getElementById(id); if (!el) return; el.classList.remove('loading'); el.innerHTML = html || ''; }
+
+  // 預覽圖：不在指紋與表單裡、純顯示，核可鈕不等它；逐張背景載入卡上小圖（720 寬），點開才載大圖（1600 寬）
+  // 圖檔是私有的，只能經主系統帶授權取（respond=json&img=），不用 Drive thumbnail 網址（沒登入的瀏覽器會破圖）
+  var PV = [], IMG = {}, IMG_Q = [], IMG_RUN = 0, IMG_MAX = 2, IMG_TTL = 1800000;
+  var FID_OK = /^[A-Za-z0-9_-]{20,80}$/;
+  function pvInit(list) {
+    PV = (list || []).map(function (pi) { var f = String((pi && pi.fileId) || ''); return { label: String((pi && pi.label) || ''), fid: FID_OK.test(f) ? f : '', src: '', st: 'wait' }; });
+  }
+  function pvTileInner(p, i) {
+    if (p.src) return '<span class="pbox"><img alt="" src="' + esc(p.src) + '"><span class="pzoom">點開看大圖</span></span>';
+    if (p.st === 'fail') return '<span class="pbox bad">縮圖載入失敗' + (p.fid ? '<button type="button" class="pv-retry" data-pv-retry="' + i + '">重試</button><span>或點這格看大圖</span>' : '') + '</span>';
+    if (p.st === 'none') return '<span class="pbox">沒有圖檔代號</span>';
+    return '<span class="pbox">縮圖載入中…</span>';
+  }
+  function pvTilesHtml() {
+    return PV.map(function (p, i) { return '<div class="pimg" data-pv="' + i + '" role="button" tabindex="0">' + pvTileInner(p, i) + '<span class="plab">' + esc(p.label) + '</span></div>'; }).join('');
+  }
+  function pvDraw(i) {
+    var el = document.querySelector('#ph-preview [data-pv="' + i + '"]'); if (!el || !PV[i]) return;
+    var box = el.querySelector('.pbox'), tmp = document.createElement('div'); tmp.innerHTML = pvTileInner(PV[i], i);
+    if (box) el.replaceChild(tmp.firstChild, box);
+  }
+  function imgKey(fid, w) { return 'yzimg:' + fid + ':' + w; }
+  function imgPeek(fid, w) {
+    var k = imgKey(fid, w); if (IMG[k] && IMG[k].src) return IMG[k].src;
+    try { var o = JSON.parse(sessionStorage.getItem(k) || 'null'); if (o && o.s && Date.now() - o.t < IMG_TTL) { IMG[k] = { src: o.s }; return o.s; } } catch (eS) {}
+    return '';
+  }
+  function imgGet(fid, w) {
+    var k = imgKey(fid, w), hit = imgPeek(fid, w);
+    if (hit) return Promise.resolve(hit);
+    if (IMG[k] && IMG[k].p) return IMG[k].p;
+    var p = new Promise(function (resolve, reject) { IMG_Q.push({ fid: fid, w: w, ok: resolve, no: reject }); imgPump(); });
+    IMG[k] = { p: p };
+    p.then(function (src) { IMG[k] = { src: src }; try { sessionStorage.setItem(k, JSON.stringify({ t: Date.now(), s: src })); } catch (eW) {} }, function () { delete IMG[k]; });
+    return p;
+  }
+  function imgPump() {
+    while (IMG_RUN < IMG_MAX && IMG_Q.length) {
+      var job = IMG_Q.shift(); IMG_RUN++;
+      (function (job) {
+        var ac = window.AbortController ? new AbortController() : null, tm = ac ? setTimeout(function () { ac.abort(); }, 45000) : null;
+        fetch(GAS + '?page=approve&h=' + encodeURIComponent(h) + '&respond=json&img=' + encodeURIComponent(job.fid) + '&w=' + job.w, { method: 'GET', redirect: 'follow', signal: ac ? ac.signal : undefined })
+          .then(function (r) { return r.json(); })
+          .then(function (j) { if (j && j.ok && /^data:image\//.test(String(j.src || ''))) job.ok(String(j.src)); else job.no(new Error((j && j.error) || 'bad')); })
+          .catch(function (e) { job.no(e); })
+          .then(function () { if (tm) clearTimeout(tm); IMG_RUN--; imgPump(); });
+      })(job);
+    }
+  }
+  function pvLoad(i) {
+    var p = PV[i]; if (!p) return;
+    if (!p.fid) { if (!p.src) { p.st = 'none'; pvDraw(i); } return; }
+    p.st = 'wait'; pvDraw(i);
+    imgGet(p.fid, 720).then(function (src) { p.src = src; p.st = 'ok'; pvDraw(i); if (VW.open && VW.list === PV && VW.i === i) vwShow(); }, function () { if (!p.src) { p.st = 'fail'; pvDraw(i); } });
+  }
+  function pvMerge(list) {
+    if (!PV.length && list && list.length) { pvInit(list); var box = document.getElementById('ph-preview'); if (box) box.innerHTML = pvTilesHtml(); }
+    (list || []).forEach(function (pi, i) {
+      var p = PV[i]; if (!p || !pi) return;
+      if (!p.fid && FID_OK.test(String(pi.fileId || ''))) p.fid = String(pi.fileId);
+      if (pi.src && !p.src) { p.src = String(pi.src); p.st = 'ok'; pvDraw(i); }
+    });
+    var box2 = document.getElementById('ph-preview');
+    if (box2 && box2.style.display === 'none') return;
+    PV.forEach(function (p, i) { if (!p.src && p.st !== 'ok') pvLoad(i); });
+  }
+  function pvFailAll() { PV.forEach(function (p, i) { if (!p.src) { p.st = p.fid ? 'fail' : 'none'; pvDraw(i); } }); }
+
+  var VW = { open: false, list: [], i: 0, pushed: false, seq: 0 };
+  var vwEl = document.getElementById('viewer'), vwImg = document.getElementById('vwImg'), vwStage = document.getElementById('vwStage');
+  function vwMsg(t, retry) { var m = document.getElementById('vwMsg'); m.textContent = t || ''; if (retry) { var b = document.createElement('button'); b.type = 'button'; b.className = 'pv-retry'; b.textContent = '重試'; b.setAttribute('data-vw-retry', '1'); m.appendChild(b); } }
+  function vwShow() {
+    var it = VW.list[VW.i]; if (!it) return;
+    var n = VW.list.length, seq = ++VW.seq;
+    document.getElementById('vwCap').textContent = (n > 1 ? (VW.i + 1) + '／' + n + '　' : '') + it.label;
+    document.getElementById('vwPrev').disabled = VW.i <= 0;
+    document.getElementById('vwNext').disabled = VW.i >= n - 1;
+    var big = it.fid ? imgPeek(it.fid, 1600) : '';
+    var small = it.src || (it.fid ? imgPeek(it.fid, 720) : '');
+    if (big || small) vwImg.src = big || small; else vwImg.removeAttribute('src');
+    if (big) { vwMsg(''); return; }
+    if (!it.fid) { vwMsg(small ? '' : '這張沒有圖檔代號，無法顯示'); return; }
+    vwMsg(small ? '大圖載入中…（先顯示小圖）' : '大圖載入中…');
+    imgGet(it.fid, 1600).then(function (src) { if (seq !== VW.seq || !VW.open) return; vwImg.src = src; vwMsg(''); },
+      function () { if (seq !== VW.seq || !VW.open) return; vwMsg(small ? '大圖載入失敗，目前是小圖' : '大圖載入失敗', true); });
+  }
+  function vwZoom(on) { if (on) vwStage.classList.add('zoom'); else vwStage.classList.remove('zoom'); document.getElementById('vwZoom').textContent = on ? '縮回' : '放大'; }
+  function vwOpen(list, i) {
+    VW.list = list; VW.i = i; VW.open = true; vwZoom(false);
+    vwEl.hidden = false; document.body.style.overflow = 'hidden';
+    if (!VW.pushed && window.history && history.pushState) { try { history.pushState({ yzViewer: 1 }, ''); VW.pushed = true; } catch (eH) { VW.pushed = false; } }
+    vwShow();
+    try { document.getElementById('vwClose').focus(); } catch (eF) {}
+  }
+  function vwHide() { VW.open = false; VW.seq++; vwEl.hidden = true; document.body.style.overflow = ''; vwImg.removeAttribute('src'); }
+  function vwClose() { if (!VW.open) return; vwHide(); if (VW.pushed) { VW.pushed = false; try { history.back(); } catch (eB) {} } }
+  function vwGo(d) { var j = VW.i + d; if (j < 0 || j >= VW.list.length) return; VW.i = j; vwZoom(false); vwStage.scrollTop = 0; vwStage.scrollLeft = 0; vwShow(); }
+  window.addEventListener('popstate', function () { if (VW.open) { VW.pushed = false; vwHide(); } });
+  document.getElementById('vwClose').addEventListener('click', vwClose);
+  document.getElementById('vwPrev').addEventListener('click', function () { vwGo(-1); });
+  document.getElementById('vwNext').addEventListener('click', function () { vwGo(1); });
+  document.getElementById('vwZoom').addEventListener('click', function () { vwZoom(!vwStage.classList.contains('zoom')); });
+  vwImg.addEventListener('click', function () { vwZoom(!vwStage.classList.contains('zoom')); });
+  document.getElementById('vwMsg').addEventListener('click', function (ev) { if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-vw-retry')) vwShow(); });
+  document.addEventListener('keydown', function (ev) { if (!VW.open) return; if (ev.key === 'Escape') vwClose(); else if (ev.key === 'ArrowLeft') vwGo(-1); else if (ev.key === 'ArrowRight') vwGo(1); });
+  (function () {
+    var x0 = null, y0 = 0, multi = false;
+    vwStage.addEventListener('touchstart', function (ev) { multi = ev.touches.length > 1; if (!multi) { x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; } }, { passive: true });
+    vwStage.addEventListener('touchmove', function (ev) { if (ev.touches.length > 1) multi = true; }, { passive: true });
+    vwStage.addEventListener('touchend', function (ev) {
+      if (x0 === null || multi || vwStage.classList.contains('zoom') || (window.visualViewport && window.visualViewport.scale > 1.05)) { x0 = null; return; }
+      var t = ev.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) vwGo(dx < 0 ? 1 : -1);
+    }, { passive: true });
+  })();
+  function chipList() {
+    var out = [];
+    Array.prototype.forEach.call(document.querySelectorAll('#ph-attach input[name=imageSel]'), function (inp) {
+      var lb = inp.closest ? inp.closest('label') : null, im = lb ? lb.querySelector('img') : null, f = String(inp.value || '');
+      if (!lb || !FID_OK.test(f)) return;
+      if (im) im.classList.add('zoomable');
+      out.push({ label: String((lb.querySelector('span') || {}).textContent || ''), fid: f, src: im ? String(im.getAttribute('src') || '') : '', el: lb });
+    });
+    return out;
+  }
+  app.addEventListener('click', function (ev) {
+    var t = ev.target; if (!t || !t.closest) return;
+    var rb = t.closest('[data-pv-retry]');
+    if (rb) { ev.preventDefault(); pvLoad(Number(rb.getAttribute('data-pv-retry'))); return; }
+    var tile = t.closest('#ph-preview [data-pv]');
+    if (tile) { vwOpen(PV, Number(tile.getAttribute('data-pv'))); return; }
+    if (t.tagName === 'IMG' && t.closest('#ph-attach label')) {
+      var lb = t.closest('label'), list = chipList(), k = -1;
+      list.forEach(function (c, i) { if (c.el === lb) k = i; });
+      if (k >= 0) { ev.preventDefault(); vwOpen(list, k); }
+      return;
+    }
+    var xr = t.closest('[data-extras-retry]');
+    if (xr) { ev.preventDefault(); retryExtras(); }
+  });
+  app.addEventListener('keydown', function (ev) { var t = ev.target; if ((ev.key === 'Enter' || ev.key === ' ') && t && t.getAttribute && t.getAttribute('data-pv') !== null && t.closest('#ph-preview')) { ev.preventDefault(); vwOpen(PV, Number(t.getAttribute('data-pv'))); } });
+
+  // 指紋與附掛片段是刻意的核可前置條件（開頁後附件、收件人、卡片被改要擋；附掛勾選欄位要在表單裡），所以核可鈕仍等這一個請求；
+  // 這個請求在開頁當下就跟引擎平行發出，不等引擎回來才發；預覽圖改 lite 模式，不在這個請求裡抓
+  function fetchExtras() {
+    return fetch(GAS + '?page=approve&h=' + encodeURIComponent(h) + '&respond=json&lite=1', { method: 'GET', redirect: 'follow' })
+      .then(function (r) { return r.json(); });
+  }
+  var EXTRAS_FIRST = null, EXTRAS_STATUS = '', EXTRAS_FAILED = [];
+  function retryExtras() {
+    EXTRAS_FAILED.forEach(function (id) { var el = document.getElementById(id); if (el) { el.classList.add('loading'); el.textContent = id === 'ph-conv' ? '最近對話載入中…' : '附掛項目載入中…'; } });
+    EXTRAS_FAILED = [];
+    var bh = document.getElementById('approveHint'); if (bh) bh.textContent = '附掛項目載入後才能核可';
+    loadExtras(EXTRAS_STATUS);
+  }
   function loadExtras(status) {
-    fetch(GAS + '?page=approve&h=' + encodeURIComponent(h) + '&respond=json', { method: 'GET', redirect: 'follow' })
-      .then(function (r) { return r.json(); })
+    EXTRAS_STATUS = status;
+    var req = EXTRAS_FIRST || fetchExtras(); EXTRAS_FIRST = null;
+    req
       .then(function (j) {
         if (!j || !j.ok) throw new Error((j && j.error) || 'bad');
         var fr = j.fragments || {};
         put('ph-stage', fr.stage); put('ph-conv', fr.conv); put('ph-media', fr.media); put('ph-attach', fr.attach); put('ph-cal', fr.calendar);
-        if (fr.previewImages && fr.previewImages.length) put('ph-preview', fr.previewImages.map(function (pi) { return '<span class="pimg">' + (pi.src ? '<img src="' + esc(pi.src) + '">' : '<i></i>') + esc(pi.label) + '</span>'; }).join(''));
+        pvMerge(fr.previewImages || []);
+        chipList();
         var fp = document.getElementById('fp'); if (fp && j.fp) fp.value = j.fp;
         if (DETAIL) mountDetail(j.detail);
         EXTRAS_OK = true; syncApprove();
-        if (j.status && j.status !== status) { var n = document.createElement('div'); n.className = 'stale-banner'; n.innerHTML = '<span>這件的狀態剛變成「' + esc(j.status) + '」</span><span class="stale-hint">重新整理看最新內容。</span>'; app.insertBefore(n, app.firstChild); }
+        if (j.status && j.status !== status && !document.getElementById('staleBanner')) { var n = document.createElement('div'); n.id = 'staleBanner'; n.className = 'stale-banner'; n.innerHTML = '<span>這件的狀態剛變成「' + esc(j.status) + '」</span><span class="stale-hint">重新整理看最新內容。</span>'; app.insertBefore(n, app.firstChild); }
         var ver = document.getElementById('ver'); if (ver && j.serverVersion) ver.textContent = 'Pages · ' + j.serverVersion;
       })
       .catch(function () {
         // 帶推定選項的對帳卡在舊版頁面會被擋（舊版頁不送選項）：只請他重新整理，不指去舊版頁
         var failNote = HAS_PRESELECT
-          ? '附掛項目這次沒載到，核可鈕先鎖住；這張對帳卡的選項只能在這頁核可，請重新整理再試。退回與略過仍可在這裡按。'
+          ? '附掛項目這次沒載到，核可鈕先鎖住；這張對帳卡的選項只能在這頁核可，請按重試或重新整理。退回與略過仍可在這裡按。'
           : '';
-        ['ph-conv', 'ph-attach'].forEach(function (id) { var el = document.getElementById(id); if (el && el.classList.contains('loading')) { el.classList.remove('loading'); el.innerHTML = failNote ? '<div class="note">' + esc(failNote) + '</div>' : '<div class="note">附掛項目這次沒載到，為了不發出你沒看過的內容，核可鈕保持鎖住；請用<a href="' + esc(gasPage) + '" target="_top">備用頁面</a>核可，或重新整理再試。退回與略過仍可在這裡按。</div>'; } });
+        var retryBtn = '<button type="button" class="ex-retry" data-extras-retry="1">重試載入附掛項目</button>';
+        ['ph-conv', 'ph-attach'].forEach(function (id) { var el = document.getElementById(id); if (el && el.classList.contains('loading')) { EXTRAS_FAILED.push(id); el.classList.remove('loading'); el.innerHTML = '<div class="alert-line">附掛項目載入失敗</div>' + (failNote ? '<div class="note">' + esc(failNote) + '</div>' : '<div class="note">為了不發出你沒看過的內容，核可鈕保持鎖住；請按重試，或用<a href="' + esc(gasPage) + '" target="_top">備用頁面</a>核可。退回與略過仍可在這裡按。</div>') + retryBtn; } });
         var bh = document.getElementById('approveHint'); if (bh) bh.textContent = '附掛項目沒載到、這裡不能核可';
+        pvFailAll();
         if (DETAIL) detailFallback('連線失敗');
       });
   }
+
+  EXTRAS_FIRST = fetchExtras();
+  EXTRAS_FIRST.catch(function () {});
 
   fetch(GW + '?action=approvalView&h=' + encodeURIComponent(h), { method: 'GET' })
     .then(function (r) { return r.json(); })
