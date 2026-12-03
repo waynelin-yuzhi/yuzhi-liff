@@ -897,7 +897,7 @@ body.ns-open{overflow:hidden}
       var badges = (c.pending ? '<span class="pill ap">待核可</span>' : '') + (c.awaitingReply && !c.pending ? '<span class="pill wait">待回</span>' : '') + (c.scheduled ? '<span class="pill ap">排程 ' + c.scheduled + '</span>' : '') + (c.manual ? '<span class="pill man">手動</span>' : '') + (c.role && c.role !== '員工' ? '<span class="pill">' + esc(c.role) + '</span>' : '') + (c.tags || []).filter(function (g) { return g !== '不跟進' && g !== '要跟進'; }).map(function (g) { return '<span class="pill tag">' + esc(g) + '</span>'; }).join('');
       var pv0 = c.pending ? ((OV.pending || []).filter(function (p) { return p.id === c.pending.id; })[0] || {}) : {};
       var snip = (c.pending && pv0.payNotice) ? '客戶說已匯款' + esc(payNum(pv0.payNotice.amount) ? ' ' + payNum(pv0.payNotice.amount) : '') + '，待你選回覆' : c.pending ? '稿：' + esc(pv0.snippet || String(pv0.text || '').substring(0, 160) || c.pending.title) : esc(c.lastText || '');
-      return '<div class="ct' + (cur === c.contactId ? ' on' : '') + (c.pending ? ' hot' : '') + '" data-cid="' + esc(c.contactId) + '"><span class="t">' + esc((c.lastTs || '').slice(5, 16)) + '</span><div class="n">' + kindTag(c.contactId) + esc((clientShort(c.clientId) ? clientShort(c.clientId) + '｜' : '') + c.name) + payTag(pv0) + badges + '</div><div class="m">' + snip + '</div></div>';
+      return '<div class="ct' + (cur === c.contactId ? ' on' : '') + (c.pending ? ' hot' : '') + '" data-cid="' + esc(c.contactId) + '"><span class="t">' + esc((c.lastTs || '').slice(5, 16)) + '</span><div class="n">' + kindTag(c.contactId) + esc((clientShort(c.clientId) ? clientShort(c.clientId) + '｜' : '') + dispName(c)) + payTag(pv0) + empPill(c) + badges + '</div><div class="m">' + snip + '</div></div>';
     }).join('') : '<div class="small muted" style="padding:8px">（這一頁沒有東西）</div>';
     box.querySelectorAll('.ct').forEach(function (el) { el.onclick = function () { openThread(el.getAttribute('data-cid')); }; });
   }
@@ -1079,7 +1079,11 @@ body.ns-open{overflow:hidden}
   function noSession(e) { return /請先進入/.test(String((e && e.message) || '')); }   // 沒有登入、請求根本沒送出：只解開按鈕，框與稿原樣留著
   function asResp(r) { return (r && typeof r === 'object') ? r : { ok: false, error: '' }; }   // 回應不是物件＝結果不明
   function gateOn() { var g = document.getElementById('gate'); return !!(g && g.style.display === 'block'); }
-  function cname(cid) { var c = (LIST || []).filter(function (x) { return x.contactId === cid; })[0]; return (c && c.name) || String(cid || '').substring(0, 8); }
+  // 綁了員工的聯絡人：引擎回 emp（暱稱，沒有用姓名；label＝暱稱（LINE 名））；舊版引擎沒有這欄就照舊用 LINE 名
+  function empOf(x) { return x && x.emp && typeof x.emp === 'object' && String(x.emp.label || '').trim() ? x.emp : null; }
+  function dispName(x) { var e = empOf(x); return e ? String(e.label) : String((x && x.name) || ''); }
+  function empPill(x) { var e = empOf(x); return e ? '<span class="pill">員工</span>' + (e.left ? '<span class="pill">離職</span>' : '') : ''; }
+  function cname(cid) { var c = (LIST || []).filter(function (x) { return x.contactId === cid; })[0]; return (c && dispName(c)) || String(cid || '').substring(0, 8); }
   function toast(text) {
     if (gateOn()) return;   // 登入失效後不再蓋在登入門上
     var el = document.getElementById('yzToast');
@@ -1710,7 +1714,7 @@ body.ns-open{overflow:hidden}
     var subH = [t.clientId ? '<span class="lk" id="pillBind" title="點一下看客戶檔案">' + esc(clientShort(t.clientId) || (dcH && dcH.clientId === t.clientId && dcH.short) || t.clientId) + '</span>' : (emp ? '' : '<span class="lk warn" id="pillBind" title="點一下綁客戶">還沒綁定客戶</span>'), '<span class="lk" id="pillRole" title="點一下改對象類型">' + esc(t.role || '客戶') + '</span>', t.type === 'user' ? '' : typeLabel].filter(Boolean).join('<span class="hd-dot">・</span>');
     var fuH = (function () { var fu = t.followup; if (!fu) return ''; var lbl = { on: '跟進中', off: '不跟進', done: '跟進結束', declined: '客戶已婉拒', booked: '已約好' }[fu.state]; if (!lbl) return ''; var cls = fu.state === 'on' ? 'pill tag' : 'pill'; return '<span class="' + cls + '" id="pillFu" title="點一下設定跟進">' + esc(lbl) + (fu.state === 'on' && fu.round ? ' ' + fu.round : '') + '</span>'; })();
     var st0 = headStateFor(t);
-    document.getElementById('head').innerHTML = '<div class="hd"><div class="hd-top"><div class="hd-id"><b class="hd-name">' + esc(t.name || t.contactId.substring(0, 8)) + '</b><div class="hd-sub">' + subH + '</div></div>'
+    document.getElementById('head').innerHTML = '<div class="hd"><div class="hd-top"><div class="hd-id"><b class="hd-name">' + esc(dispName(empOf(t) ? t : ((LIST || []).filter(function (x) { return x.contactId === t.contactId && empOf(x); })[0] || t)) || t.contactId.substring(0, 8)) + '</b><div class="hd-sub">' + subH + '</div></div>'
       + '<div class="hd-act"><button class="btn ghost small" id="redraftBtn">重擬回覆</button></div></div>'
       + '<div class="hd-row"><div class="hd-state ' + st0[1] + '" id="headState"><i></i><span>' + esc(st0[0]) + '</span></div>'
       + '<button class="hd-re" id="threadReload" title="重新抓這位的對話、稿和客戶檔案"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5l2-2v6h-6l3-3"></path><path d="M20 12a8 8 0 0 1-14 5l-2 2v-6h6l-3 3"></path></svg>重新整理</button></div>'
@@ -2220,14 +2224,14 @@ body.ns-open{overflow:hidden}
   })();
   document.querySelectorAll('.tabs button').forEach(function (b) { b.onclick = function () { TAB = b.getAttribute('data-tab'); renderList(); }; });
   /* 同一位聯絡人綁了好幾家客戶時，搜尋結果只列一顆（點進去都是同一串對話） */
-  function findMerge(list) { var seen = {}, out = []; (list || []).forEach(function (c) { var id = String((c && c.contactId) || ''); if (!id) return; var m = seen[id]; if (!m) { m = seen[id] = { contactId: id, name: c.name || '', type: c.type || '', clients: [] }; out.push(m); } var cl = String(c.clientId || ''); if (cl && m.clients.indexOf(cl) < 0) m.clients.push(cl); }); return out; }
+  function findMerge(list) { var seen = {}, out = []; (list || []).forEach(function (c) { var id = String((c && c.contactId) || ''); if (!id) return; var m = seen[id]; if (!m) { m = seen[id] = { contactId: id, name: c.name || '', type: c.type || '', clients: [] }; out.push(m); } if (!m.emp && empOf(c)) m.emp = c.emp; var cl = String(c.clientId || ''); if (cl && m.clients.indexOf(cl) < 0) m.clients.push(cl); }); return out; }
   function findKind(c) { var k = String(c.contactId || '').charAt(0); return k === 'U' ? '個人' : (k === 'C' || k === 'R') ? '群組' : String(c.type || ''); }
   document.getElementById('findBtn').onclick = function () {
     var q = document.getElementById('findQ').value.trim(); if (!q) return;
     document.getElementById('findRes').innerHTML = '<div class="small muted">找中…</div>';
     run('csInboxFind', [q], function (r) {
       var cs = findMerge(r.candidates || []);
-      document.getElementById('findRes').innerHTML = cs.length ? cs.map(function (c) { return '<button class="btn ghost small" style="margin:0 4px 6px 0" data-find="' + esc(c.contactId) + '">' + esc(c.name) + '（' + esc(findKind(c)) + (c.clients.length > 1 ? '・' + c.clients.length + ' 家客戶' : c.clients.length ? '・' + esc(c.clients[0]) : '') + '）</button>'; }).join('') : '<div class="small muted">' + esc(r.note || '查無') + '</div>';
+      document.getElementById('findRes').innerHTML = cs.length ? cs.map(function (c) { return '<button class="btn ghost small" style="margin:0 4px 6px 0" data-find="' + esc(c.contactId) + '">' + esc(dispName(c)) + '（' + esc(findKind(c)) + (empOf(c) ? '・員工' + (c.emp.left ? '・離職' : '') : '') + (c.clients.length > 1 ? '・' + c.clients.length + ' 家客戶' : c.clients.length ? '・' + esc(c.clients[0]) : '') + '）</button>'; }).join('') : '<div class="small muted">' + esc(r.note || '查無') + '</div>';
       document.querySelectorAll('#findRes [data-find]').forEach(function (b) { b.onclick = function () { document.getElementById('findRes').innerHTML = ''; openThread(b.getAttribute('data-find')); }; });
     });
   };
