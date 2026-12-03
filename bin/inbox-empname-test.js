@@ -32,6 +32,9 @@ ok(!/class="small muted"/.test(hOld) && hOld.includes('阿甲頭（黑）（個�
 const hPart = ctx.findResHtml({ ok: true, partial: true, note: '客戶名單這次沒查到，只列出員工，請稍後再搜一次', candidates: cand });
 ok(hPart.indexOf('data-find') < hPart.indexOf('客戶名單這次沒查到') && /<div class="small muted">客戶名單這次沒查到/.test(hPart), '部分結果：結果下方多一行提示');
 ok(ctx.findResHtml({ ok: true, partial: true, candidates: cand }).includes('結果可能不完整'), '只有 partial 沒有 note：給預設提示');
+const hEmpOnly = ctx.findResHtml({ ok: true, candidates: cand });   // 引擎 1.119.0：員工命中加後台零筆＝回應不帶 partial、note
+ok(!/small muted/.test(hEmpOnly) && !hEmpOnly.includes('查無') && hEmpOnly.includes('阿甲頭（黑）'), '員工命中加後台零筆：只有員工結果，沒有查無或提示');
+ok(ctx.findResHtml({ ok: true, note: '多筆命中：請自己選', candidates: cand.concat([{ contactId: 'U3', name: '王小姐', type: 'user', clientId: 'C2' }]) }).includes('<div class="small muted">多筆命中：請自己選</div>'), '後台有回候選又自帶提示：照留');
 ok(ctx.findResHtml({ ok: true, note: '<b>x</b>', candidates: cand }).includes('&lt;b&gt;x&lt;/b&gt;'), '提示字串經過 esc');
 ok(ctx.findResHtml({ ok: true, candidates: [], note: '登錄檔查無' }) === '<div class="small muted">登錄檔查無</div>' && ctx.findResHtml({ ok: true, candidates: [] }) === '<div class="small muted">查無</div>', '沒結果：照舊顯示查無或提示');
 console.log(fail ? '\n' + fail + ' 項失敗' : '\n全部通過');
