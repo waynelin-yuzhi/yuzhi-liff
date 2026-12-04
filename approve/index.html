@@ -228,6 +228,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
       if (action === 'ecpayIssue') return !/^(已開立|已發「發票資料確認卡」|夜間核可：發票資料確認卡|這筆 10 分鐘內剛開過)/.test(t);
       if (action === 'invoiceNotify') return /^(失敗|部分沒發)|：沒發/.test(t);
       if (action === 'ecpayVoid') return !/^(已作廢|已照綠界作廢狀態回寫)/.test(t);
+      if (action === 'invoiceChaseIssue') return !/^開票(完成|進行中)：/.test(t);
       if (/^沒有要銷的帳/.test(t)) return /失敗|沒寫成|沒完成|沒成功|沒送出|送不出去/.test(t);
       return /沒開|沒寫回|沒完成|沒寫成|沒成功|沒發|沒送出|送不出去|沒有銷帳|未更新|失敗|查無|^缺 |^例外|^未知的執行動作|^參數不全|^沒/.test(t);
     }
@@ -852,6 +853,20 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     });
   }
 
+  // 開票催辦卡的勾選區（主系統附掛片段帶來）：勾選一變就重算張數與合計，寫進確認視窗的字與 chaseAck；主系統只收數字對得上的核可
+  function wireChase() {
+    var box = document.getElementById('chaseBox'), ba = document.getElementById('btnApprove');
+    if (!box || !ba) return;
+    var upd = function () {
+      var n = 0, t = 0;
+      Array.prototype.forEach.call(box.querySelectorAll('input[name=chaseSel]'), function (c) { if (c.checked) { n++; t += Number(c.getAttribute('data-amt')) || 0; } });
+      var ack = box.querySelector('input[name=chaseAck]');
+      if (ack) ack.value = n ? n + '|' + t : '';
+      ba.setAttribute('data-confirm', n ? '將開立 ' + n + ' 張發票，合計 NT$ ' + t.toLocaleString() + '。開出去就收不回，確定開立？' : '還沒勾任何一筆，按核可不會開任何發票（系統會擋下）。要繼續嗎？');
+    };
+    box.addEventListener('change', upd);
+    upd();
+  }
   function put(id, html) { var el = document.getElementById(id); if (!el) return; el.classList.remove('loading'); el.innerHTML = html || ''; }
 
   // 預覽圖：不在指紋與表單裡、純顯示，核可鈕不等它；逐張背景載入卡上小圖（720 寬），點開才載大圖（1600 寬）
@@ -1017,6 +1032,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
         if (!j || !j.ok) throw new Error((j && j.error) || 'bad');
         var fr = j.fragments || {};
         put('ph-stage', fr.stage); put('ph-conv', fr.conv); put('ph-media', fr.media); put('ph-attach', fr.attach); put('ph-cal', fr.calendar);
+        wireChase();
         pvMerge(fr.previewImages || []);
         chipList();
         var fp = document.getElementById('fp'); if (fp && j.fp) fp.value = j.fp;
