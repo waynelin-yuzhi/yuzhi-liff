@@ -64,6 +64,8 @@ function _quoteDocHtml_(data, opts) {
   var discItems = items.filter(function (it) { return it && Number(it.price) < 0; });
   var listItems = discItems.length ? items.filter(function (it) { return !(it && Number(it.price) < 0); }) : items;
   var discSum = discItems.reduce(function (s, it) { return s + (Number(it.total != null ? it.total : (Number(it.qty) || 0) * (Number(it.price) || 0)) || 0); }, 0);
+  // 訂閱畸零區的品項小計 subItemsSum 只加 it.total：原價合計要用同一把尺扣，沒有 total 的折扣列才不會多算
+  var discSumSub = discItems.reduce(function (s, it) { return s + (Number(it.total) || 0); }, 0);
   var discRows = discItems.map(function (it) {
     var a = Number(it.total != null ? it.total : (Number(it.qty) || 0) * (Number(it.price) || 0)) || 0;
     return '<div class="row" style="color:#B85A3D"><div class="k" style="color:#B85A3D">' + esc(it.name || '折扣') + '</div><div class="v">' + (a < 0 ? '−' + money(-a) : money(a)) + '</div></div>';
@@ -412,7 +414,7 @@ function _quoteDocHtml_(data, opts) {
     + '<div class="sums"><div class="box">'
     + (subFP
         ? (discRows
-            ? '<div class="row"><div class="k">每月品項原價合計</div><div class="v">' + money(subItemsSum - discSum) + '</div></div>' + discRows
+            ? '<div class="row"><div class="k">每月品項原價合計</div><div class="v">' + money(subItemsSum - discSumSub) + '</div></div>' + discRows
             : '<div class="row"><div class="k">每月品項小計</div><div class="v">' + money(subItemsSum) + '</div></div>')
           + (subNegFees < 0 ? '<div class="row"><div class="k">每月折扣</div><div class="v">' + money(subNegFees) + '</div></div>' : '')
           + (data.isTaxEnabled ? '<div class="row"><div class="k">營業稅 5%</div><div class="v">' + money(subMonthly - subItemsSum - subNegFees) + '</div></div>' : '')
