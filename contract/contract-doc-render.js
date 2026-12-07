@@ -288,11 +288,17 @@ function _contractRenderHtml_(p, stampUri, opts) {
   }
   if (noDeposit) appendix += _contractCompAppendixHtml_(p);
 
+  // 留空底線：全形「＿」字型左右有空隙，連打會斷成一段一段；連續的換成帶底線的全形空白，PDF 與轉 Word 都是一條連續線（只動標籤外的文字）
+  const blankLine = function(h) {
+    return String(h).split(/(<[^>]*>)/).map(function(t) {
+      return t.charAt(0) === '<' ? t : t.replace(/＿+/g, function(m) { return '<u style="white-space:nowrap">' + '&emsp;'.repeat(m.length) + '</u>&#8288;'; });
+    }).join('');
+  };
   return '<!DOCTYPE html><html lang="zh-TW"><head><meta charset="UTF-8"><title>'
     + (opts.draft ? '【未定版預覽】' : '') + v(p.客戶名稱) + ' 訂閱式養護合約</title><style>' + _contractCss_() + '</style></head><body>'
-    + cover
+    + blankLine(cover
     + '<div class="doc"><h1 class="h1">訂閱式植栽與養護合約</h1>' + b + sig + '</div>'
-    + appendix
+    + appendix)
     + '<div style="margin:26px auto 12px;text-align:center;font-size:10.5px;color:#A09A8C;line-height:1.8;">此頁面由植間設計 Workspace 系統發出<br>植間設計股份有限公司｜統編 90877240</div>' + '</body></html>';
 }
 
@@ -589,10 +595,16 @@ function _contractRenderOutsourcingHtml_(p, stampUri, opts) {
     + versionStamp
     + '</div>';   // named page（coverpg→預設）切換自帶分頁；再放 page-break div 會夾出整張空白頁（2026-08-28 實案）
 
+  // 留空底線：全形「＿」字型左右有空隙，連打會斷成一段一段；連續的換成帶底線的全形空白，PDF 與轉 Word 都是一條連續線（只動標籤外的文字）
+  const blankLine = function(h) {
+    return String(h).split(/(<[^>]*>)/).map(function(t) {
+      return t.charAt(0) === '<' ? t : t.replace(/＿+/g, function(m) { return '<u style="white-space:nowrap">' + '&emsp;'.repeat(m.length) + '</u>&#8288;'; });
+    }).join('');
+  };
   return '<!DOCTYPE html><html lang="zh-TW"><head><meta charset="UTF-8"><title>'
     + (opts.draft ? '【未定版預覽】' : '') + v(p.專案名稱) + ' 案子承攬合約</title><style>' + _contractCss_() + '</style></head><body>'
-    + cover
-    + '<div class="doc"><h1 class="h1">案子承攬合約</h1>' + b + sig + '</div>'
+    + blankLine(cover
+    + '<div class="doc"><h1 class="h1">案子承攬合約</h1>' + b + sig + '</div>')
     + '</body></html>';
 }
 
