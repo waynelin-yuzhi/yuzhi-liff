@@ -20,7 +20,11 @@
 <div id="app"></div>
 <div class="ft">此頁面由植間設計 Workspace 系統發出<br>植間設計股份有限公司｜統編 90877240<br><span style="opacity:.55">doc-view v1</span></div>
 <script>
-var raw = new URLSearchParams(location.search).get('id') || '';
+var qs = new URLSearchParams(location.search);
+var raw = qs.get('id') || '';
+// k=word：下載的是 Word 檔（合約編輯用 docx）；白名單比對，其餘一律照舊顯示「下載 PDF」
+var DL_LABELS = { word: '下載 Word 檔' };
+var dlLabel = Object.prototype.hasOwnProperty.call(DL_LABELS, qs.get('k')) ? DL_LABELS[qs.get('k')] : '下載 PDF';
 var id = raw.replace(/[^A-Za-z0-9_-]/g, '');
 var app = document.getElementById('app');
 if (!id) {
@@ -28,7 +32,7 @@ if (!id) {
 } else {
   var dl = 'https://drive.usercontent.google.com/download?id=' + id + '&export=download';
   app.innerHTML = '<div class="bar"><span class="brand">YUZHI PLANT DESIGN</span>'
-    + '<a class="dl" href="' + dl + '">下載 PDF</a></div>'
+    + '<a class="dl" href="' + dl + '">' + dlLabel + '</a></div>'
     + '<iframe src="https://drive.google.com/file/d/' + id + '/preview" allow="autoplay"></iframe>';
 }
 </script>
