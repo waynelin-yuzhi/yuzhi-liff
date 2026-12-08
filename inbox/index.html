@@ -55,6 +55,7 @@
   .payBtns button{flex:1;padding:12px 8px;font-size:16px;font-weight:700;border-radius:8px;border:1px solid #C9C2B0;background:#fff;color:#3d3a33;cursor:pointer}
   .payBtns button.on{background:#5F6E58;border-color:#5F6E58;color:#fff}
   .payHint{font-size:13px;color:#8C3B25;margin:4px 0}
+  .pill.att{background:#fff;border-color:#C9C2B0;color:#5F6E58}.pill.att svg{width:11px;height:11px;margin-right:3px;vertical-align:-1px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
   .pill.tag{background:#EEF2E6;border-color:#C9D3B8;color:#4B5A42}.pill.wait{background:#F7E4DC;border-color:#E4B9A8;color:var(--brick)}
   .sched{padding:8px;border-bottom:1px solid var(--line);font-size:13px}
   .sched.coach{border-left:3px solid #8A9A7B;background:#FBF9F3}
@@ -865,7 +866,7 @@ body.ns-open{overflow:hidden}
       box.querySelectorAll('.cancel').forEach(function (b) { b.onclick = function () { if (!confirm('取消這則排程？')) return; busy(b, true, '取消中'); run('csInboxCancelScheduled', [{ kind: b.getAttribute('data-kind'), id: b.getAttribute('data-id'), row: Number(b.getAttribute('data-row')) || 0, contactId: b.getAttribute('data-cid') }], function (r) { if (r && r.ok) { var k0 = b.getAttribute('data-kind'), id0 = b.getAttribute('data-id') || '', row0 = b.getAttribute('data-row') || ''; SCHED_GONE[k0 + ':' + (id0 || row0)] = Date.now(); OV.scheduled = (OV.scheduled || []).filter(function (x) { return !(x.kind === k0 && (id0 ? String(x.id || '') === id0 : String(x.row || '') === row0)); }); mergeOverview(); renderList(); } refreshAll(true); }); }; });
       return;
     }
-    var rows = LIST.filter(function (c) { return TAB === 'staff' ? c.isEmp : (TAB === 'all' ? !c.isEmp : (!c.isEmp && (c.pending || c.awaitingReply || c.manual))); });
+    var rows = LIST.filter(function (c) { return TAB === 'staff' ? c.isEmp : (TAB === 'all' ? !c.isEmp : (c.pending || (!c.isEmp && (c.awaitingReply || c.manual)))); });   // 員工對象的待核可稿也進待處理（2026-12-08 老闆定案給員工的稿走 App；角標 pushq.ts todoGroups 同一套）
     if (TAB === 'todo') rows.sort(function (a, b) { return (b.pending ? 1 : 0) - (a.pending ? 1 : 0) || String(b.lastTs || '').localeCompare(String(a.lastTs || '')); });
     if (TAB === 'todo' && (OV.other || []).length) {   // 非客服的待核可（銀行對帳、守望者提醒…）不在這個清單裡，至少讓他知道有
       batch.innerHTML += '<details class="small" style="margin:0 0 8px;padding:6px 10px;border:1px solid #E5E0D3;border-radius:8px;background:#FBF9F3"><summary style="cursor:pointer;color:#8a8275">另有 ' + OV.other.length + ' 件非客服的待核可（LINE 核可卡處理）</summary><div style="margin-top:6px">' + OV.other.slice(0, 8).map(function (o) { return '・' + esc(o.id) + ' ' + esc(o.title) + '（' + esc(String(o.ts).substring(5, 16)) + '）'; }).join('<br>') + '</div></details>';   // 收合成一行，點開才列（Wayne 2026-10-07：黃色區塊太佔空間）
@@ -896,6 +897,7 @@ body.ns-open{overflow:hidden}
     box.innerHTML = rows.length ? rows.map(function (c) {
       var badges = (c.pending ? '<span class="pill ap">待核可</span>' : '') + (c.awaitingReply && !c.pending ? '<span class="pill wait">待回</span>' : '') + (c.scheduled ? '<span class="pill ap">排程 ' + c.scheduled + '</span>' : '') + (c.manual ? '<span class="pill man">手動</span>' : '') + (c.role && c.role !== '員工' ? '<span class="pill">' + esc(c.role) + '</span>' : '') + (c.tags || []).filter(function (g) { return g !== '不跟進' && g !== '要跟進'; }).map(function (g) { return '<span class="pill tag">' + esc(g) + '</span>'; }).join('');
       var pv0 = c.pending ? ((OV.pending || []).filter(function (p) { return p.id === c.pending.id; })[0] || {}) : {};
+      var attN = Number(pv0.attach || pv0.cards || 0); if (attN > 0) badges += '<span class="pill att"><svg><use href="#icon-folder"/></svg>附件 ' + attN + '</span>';   // 有附件的稿：清單上看得出來，核可前記得點進去看
       var snip = (c.pending && pv0.payNotice) ? '客戶說已匯款' + esc(payNum(pv0.payNotice.amount) ? ' ' + payNum(pv0.payNotice.amount) : '') + '，待你選回覆' : c.pending ? '稿：' + esc(pv0.snippet || String(pv0.text || '').substring(0, 160) || c.pending.title) : esc(c.lastText || '');
       return '<div class="ct' + (cur === c.contactId ? ' on' : '') + (c.pending ? ' hot' : '') + '" data-cid="' + esc(c.contactId) + '"><span class="t">' + esc((c.lastTs || '').slice(5, 16)) + '</span><div class="n">' + kindTag(c.contactId) + esc((clientShort(c.clientId) ? clientShort(c.clientId) + '｜' : '') + dispName(c)) + payTag(pv0) + empPill(c) + badges + '</div><div class="m">' + snip + '</div></div>';
     }).join('') : '<div class="small muted" style="padding:8px">（這一頁沒有東西）</div>';
@@ -921,11 +923,20 @@ body.ns-open{overflow:hidden}
   function apNum(id) { return Number(String(id || '').replace(/\D/g, '')) || 0; }
   // 同一位有多則待核可（例：一人管四家、各發一張卡）：照件號由小到大排、先出最早那則，核可完下一則才接著出現
   function ovPendingAll(cid) { return (OV.pending || []).filter(function (p) { return p.contactId === cid && !apHidden(p.id); }).sort(function (a, b) { return apNum(a.id) - apNum(b.id); }); }
+  // 附掛的「開啟」連結：連結小卡用卡上的網址、提案卡用引擎總覽補的 proposalLinks（補件版的稿沒帶時從總覽同一張稿拿）；只收 https
+  function modOpenLinks(p, cid) {
+    var src = (OV.pending || []).filter(function (x) { return x.id === p.id && x.contactId === cid; })[0] || {}, out = {};
+    var lc = (p.linkCard && p.linkCard.uri) ? p.linkCard : src.linkCard;
+    if (lc && /^https:\/\//.test(String(lc.uri || ''))) out.link = { url: String(lc.uri), label: '開啟連結', show: String(lc.uri).substring(0, 120) };
+    var pls = (p.proposalLinks && p.proposalLinks.length) ? p.proposalLinks : (src.proposalLinks || []);
+    pls.forEach(function (x) { if (x && x.id && /^https:\/\//.test(String(x.url || ''))) out['proposal:' + x.id] = { url: String(x.url), label: '開啟提案', show: '' }; });
+    return out;
+  }
   function ovPendingFor(cid) {   // 總覽裡就有稿的內容，不必等後台補件
     if (OV.stale) return null;
     var mine = ovPendingAll(cid), ovp = mine[0];
     if (!ovp || !ovp.text) return null;
-    return { id: ovp.id, ts: ovp.ts, from: ovp.from, title: ovp.title, text: ovp.text, context: ovp.context || '', brief: ovp.brief || '', confidence: ovp.confidence, cards: [], mods: ovp.mods || [], queued: mine.length - 1, attach: Number(ovp.attach || ovp.cards || 0), publishAt: ovp.publishAt || '', suggestAt: ovp.suggestAt || '', images: ovp.images || [], fileLines: ovp.fileLines || [], quickReplies: ovp.quickReplies || [], ownerQuestions: ovp.ownerQuestions || [], alertLines: ovp.alertLines || [], payNotice: ovp.payNotice || null, attachWarnings: ovp.attachWarnings, inheritedFrom: ovp.inheritedFrom };
+    return { id: ovp.id, ts: ovp.ts, from: ovp.from, title: ovp.title, text: ovp.text, context: ovp.context || '', brief: ovp.brief || '', confidence: ovp.confidence, cards: [], mods: ovp.mods || [], queued: mine.length - 1, attach: Number(ovp.attach || ovp.cards || 0), publishAt: ovp.publishAt || '', suggestAt: ovp.suggestAt || '', images: ovp.images || [], fileLines: ovp.fileLines || [], quickReplies: ovp.quickReplies || [], ownerQuestions: ovp.ownerQuestions || [], alertLines: ovp.alertLines || [], payNotice: ovp.payNotice || null, attachWarnings: ovp.attachWarnings, inheritedFrom: ovp.inheritedFrom, linkCard: ovp.linkCard || null, proposalLinks: ovp.proposalLinks || [] };
   }
   // 「正在編輯」一律掃描畫面上的輸入元件，不靠寫死的 id 清單：新加的欄位才不會漏（2026-11-18 Wayne 回報改到一半被重畫）
   var REGION_BOX = { dossier: 'dossier', pend: 'pendBox', compose: 'manualBox' };
@@ -1938,7 +1949,8 @@ body.ns-open{overflow:hidden}
     if (!p) { pb.innerHTML = (t.awaitingReply && !t.manual) ? '<div class="small muted" style="margin-top:8px">客戶在等回覆。引擎' + (t.dossier && t.dossier.skip ? '目前不擬稿（' + esc(skipWhy(t.dossier.skipReason)[0]) + '）' : '擬稿中或尚未觸發') + '，你也可以直接在下面回。</div>' : ''; return; }
     var isPay = !!(p.payNotice && typeof p.payNotice === 'object');   // 匯款通知卡：沒有預設稿，選了或打字才送得出
     var nCards = (p.cards || []).length || Number(p.attach) || 0;
-    var modsHtml = (p.mods || []).length ? '<div class="small" id="modsBox" style="margin:8px 0 2px"><div style="display:flex;justify-content:space-between;align-items:center"><b>會一起發的附掛 ' + p.mods.length + ' 項</b><a href="#" id="modsNone" class="muted">這次全部不附</a></div>' + p.mods.map(function (m) { return '<label style="display:block;margin:3px 0"><input type="checkbox" class="modChk" value="' + esc(m.key) + '" checked> ' + esc(m.title || m.key) + '</label>' + (m.url && /^https:\/\//.test(m.url) ? '<a href="#" class="qView" data-url="' + esc(m.url) + '" style="color:#5F6E58;font-weight:600;margin-left:22px">看內容</a><div class="qFrame"></div>' : ''); }).join('') + '<div class="muted" style="font-size:11px">沒勾的不會發給客戶；只發文字就全部取消。</div></div>' : '';
+    var modLinks = modOpenLinks(p, t.contactId);
+    var modsHtml = (p.mods || []).length ? '<div class="small" id="modsBox" style="margin:8px 0 2px"><div style="display:flex;justify-content:space-between;align-items:center"><b>會一起發的附掛 ' + p.mods.length + ' 項</b><a href="#" id="modsNone" class="muted">這次全部不附</a></div>' + p.mods.map(function (m) { var ol = modLinks[m.key]; return '<label style="display:block;margin:3px 0"><input type="checkbox" class="modChk" value="' + esc(m.key) + '" checked> ' + esc(m.title || m.key) + '</label>' + (m.url && /^https:\/\//.test(m.url) ? '<a href="#" class="qView" data-url="' + esc(m.url) + '" style="color:#5F6E58;font-weight:600;margin-left:22px">看內容</a><div class="qFrame"></div>' : (ol ? '<a href="' + esc(ol.url) + '" target="_blank" rel="noopener" style="color:#5F6E58;font-weight:600;margin-left:22px">' + esc(ol.label) + '</a>' + (ol.show ? '<div class="muted" style="margin-left:22px;font-size:11px;word-break:break-all">' + esc(ol.show) + '</div>' : '') : '')); }).join('') + '<div class="muted" style="font-size:11px">沒勾的不會發給客戶；只發文字就全部取消。</div></div>' : '';
     var cards = (p.cards || []).length ? '<details><summary>會一起發的小卡 ' + p.cards.length + ' 張</summary>' + p.cards.map(function (cd) { return '<div class="small muted" style="margin-top:6px">' + esc(cd.title || '') + '</div>' + (cd.img && String(cd.img).indexOf('data:image/') === 0 ? '<img src="' + esc(cd.img) + '" style="max-width:240px;border:1px solid #E5E0D3;border-radius:6px">' : (cd.html ? '<div style="border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff;max-width:330px">' + cd.html + '</div>' : '')); }).join('') + '</details>' : (nCards ? '<details id="cardsLazy"><summary>小卡預覽（點開載入）</summary><div id="cardsBox" class="small muted">點開預覽</div></details>' : '');
     var queuedN = Number(p.queued) || (ovPendingAll(t.contactId).length - 1); if (queuedN < 0) queuedN = 0;
     pb.innerHTML = (queuedN > 0 ? '<div class="small" style="margin-top:8px;padding:6px 10px;border:1px dashed #C9C2B0;border-radius:6px;color:#8a8275">這位還有 ' + queuedN + ' 則待核可排在後面，這則處理完會接著出現（要一次看全部請開核可中心）</div>' : '')
