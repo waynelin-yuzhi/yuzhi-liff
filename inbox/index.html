@@ -202,7 +202,7 @@
   }
   /* App 殼（智能客服）只留客服自己的東西（2026-11-20）：拿掉有植主系統沿用來的首頁、各模組分頁、設定中心、☰ 全部工具；
      通知設定與登出收進收件匣自己的「設定」（#stBox）。一般瀏覽器照舊。 */
-  html.yz-native .yz-tab-home,html.yz-native .yz-tab[data-page],html.yz-native #nsOpen,html.yz-native #leave,html.yz-native #yz-home,html.yz-native #yz-more{display:none !important}
+  html.yz-native .yz-tab-home,html.yz-native .yz-tab[data-page],html.yz-native #nsOpen,html.yz-native #gkOpen,html.yz-native #leave,html.yz-native #yz-home,html.yz-native #yz-more{display:none !important}
   html:not(.yz-native) .yz-native-only{display:none !important}
 
 /* 收件匣設定（App 殼）：可再加項目的清單；外框沿用通知設定的 .ns-bar／.ns-in */
@@ -444,6 +444,54 @@ body.ns-open{overflow:hidden}
 #imgZoomBox .bar a{color:rgba(255,255,255,.75);font-size:13px;text-decoration:underline}
 #imgZoomBox .pic{flex:1;min-height:0;overflow:auto;display:flex;align-items:center;justify-content:center;touch-action:pinch-zoom pan-x pan-y}
 #imgZoomBox .pic img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+/* 用 Google 登入、Google 連動、排進行事曆（2026-12-08）：米紙底、苔綠主色、細邊框不用陰影；外框沿用 .ns-bar／.ns-in／.ns-sec */
+.g-or{display:flex;align-items:center;gap:8px;margin:14px 0 4px;font-size:12px;color:var(--muted)}
+.g-or::before,.g-or::after{content:'';flex:1;border-top:1px solid var(--line)}
+#gGoogle{width:100%;margin-top:6px}
+#gGoogle:disabled{border-color:var(--line);color:var(--muted);cursor:default}
+.g-err{color:var(--brick)}
+.g-copy{display:flex;gap:6px;margin-top:8px}
+.g-copy input{flex:1;min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:4px;font-family:inherit;font-size:12px;background:#FBF9F3;color:var(--body)}
+#gkBox{display:none;position:fixed;inset:0;z-index:81;background:var(--paper);overflow-y:auto;overscroll-behavior:contain}
+#gkBox.on{display:block}
+body.gk-open{overflow:hidden}
+.gk-items{margin:6px 0 0;padding:0;list-style:none}
+.gk-items li{display:flex;justify-content:space-between;gap:8px;font-size:12px;line-height:1.6;color:var(--body);padding:2px 0}
+.gk-why{margin-top:6px;font-size:12px;line-height:1.6;color:#8C3B25}
+.gk-ask{margin-top:8px;padding:10px;border:1px solid var(--line);border-left:3px solid var(--brick);border-radius:6px;background:#FFFCF5;font-size:13px;line-height:1.6;color:var(--ink)}
+.gk-ask.go{border-left-color:var(--moss)}
+.gk-ask .row{margin-top:8px}
+.gk-pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;font-size:13px;color:var(--body)}
+.gk-pick select{flex:1;min-width:160px;font-size:14px;padding:7px 8px;border-radius:4px}
+.cal-tag{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;max-width:84%;margin:-4px 0 8px;padding:4px 8px;border:1px solid var(--line);border-left:3px solid var(--moss);border-radius:6px;background:var(--tint);font-size:12px;line-height:1.6;color:#41513C}
+.cal-tag.out{margin-left:auto}
+.cal-tag.top{max-width:100%;margin:4px 0 8px}
+.cal-tag svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.cal-tag .cal-t{color:var(--body)}
+.cal-tag.gone{border-left-color:var(--line);background:#FBF9F3;color:var(--muted)}
+.cal-tag.gone .cal-w{text-decoration:line-through}
+.cal-tag a,.cal-tag button.q-btn{margin-left:0;color:var(--moss)}
+.cal-tag .gk-ask{flex-basis:100%;margin-top:4px}
+#calBox{position:fixed;inset:0;z-index:82;background:rgba(27,26,23,.45);display:flex;align-items:flex-end;justify-content:center}
+#calBox .cal-in{background:#FFFCF5;width:100%;max-width:560px;max-height:90vh;overflow:auto;overscroll-behavior:contain;border-radius:14px 14px 0 0;padding:16px 16px calc(22px + env(safe-area-inset-bottom))}
+.cal-hd{display:flex;justify-content:space-between;align-items:center}
+.cal-warn{margin-top:8px;padding:8px 10px;border:1px solid #E8D9B8;border-radius:6px;background:var(--amber);font-size:12.5px;line-height:1.6;color:#6B5420}
+.cal-heard{margin-top:6px;font-size:12px;color:var(--muted)}
+.cal-f{margin-top:10px}
+.cal-f>label,.cal-l{display:block;font-size:12px;color:var(--body);margin-bottom:3px}
+.cal-f input[type=text],.cal-f input[type=date],.cal-f select,.cal-f textarea{width:100%;box-sizing:border-box;font-size:15px;padding:8px 9px;border:1px solid var(--line);border-radius:4px;font-family:inherit;background:#fff;color:var(--ink)}
+.cal-two{display:flex;gap:8px}
+.cal-two>*{flex:1;min-width:0}
+.cal-f .cal-need{border-color:#B8893E;background:#FFFBF0}
+.cal-hint{font-size:11.5px;color:#8A6A2A;margin-top:3px}
+.cal-hint:empty,.cal-ferr:empty{display:none}
+.cal-ferr{font-size:12px;color:var(--brick);margin-top:3px}
+.cal-title{margin-top:10px;padding:8px 10px;border:1px dashed var(--line);border-radius:6px;background:#fff;font-size:13px;line-height:1.6;color:var(--ink);overflow-wrap:anywhere}
+.cal-all{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:14px;color:var(--ink)}
+.cal-all input{width:18px;height:18px;accent-color:var(--moss)}
+.cal-dest{margin-top:10px;font-size:12px;line-height:1.6;color:var(--body)}
+.cal-done{margin-top:10px;padding:12px;border:1px solid var(--line);border-left:3px solid var(--moss);border-radius:6px;background:#fff;font-size:14px;line-height:1.7;color:var(--ink)}
+.cal-done .actions .btn{flex:1 1 140px}
 </style>
 </head>
 <body>
@@ -453,6 +501,10 @@ body.ns-open{overflow:hidden}
   <div class="row"><input type="email" id="gateEmail" placeholder="waynelin@yuzhiplant.com" style="flex:1;min-width:200px;padding:8px 10px;border:1px solid var(--line);font-family:inherit;font-size:14px"><button class="btn" id="gateSend">寄驗證碼</button></div>
   <div class="row" id="otpRow" style="display:none"><input type="text" id="gateCode" placeholder="信裡的 8 碼" inputmode="numeric" style="flex:1;min-width:120px;padding:8px 10px;border:1px solid var(--line);font-family:inherit;font-size:14px"><button class="btn" id="gateVerify">進入</button></div>
   <div class="small muted" id="gateMsg" style="margin-top:8px"></div>
+  <div class="g-or">或</div>
+  <button type="button" class="btn ghost" id="gGoogle">用 Google 登入</button>
+  <div class="small muted" id="gGateNote" style="margin-top:6px"></div>
+  <div class="small muted" id="gGateMsg" style="margin-top:6px"></div>
 </div>
 <div id="app" style="display:none">
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -576,7 +628,7 @@ body.ns-open{overflow:hidden}
   <a class="yz-tab" data-page="employees" href="https://script.google.com/macros/s/AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo/exec?page=employees"><svg><use href="#icon-calendar"/></svg><span class="yz-tab-label">人事</span></a>
   <a class="yz-tab" data-page="payroll" href="https://script.google.com/macros/s/AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo/exec?page=payroll"><svg><use href="#icon-bank"/></svg><span class="yz-tab-label">薪資</span></a>
   <a class="yz-tab" data-page="materials" href="https://script.google.com/macros/s/AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo/exec?page=materials"><svg><use href="#icon-plant"/></svg><span class="yz-tab-label">材料</span></a>
-  <span class="yz-tab-end"><button type="button" class="yz-tab oc-only" id="ocOpen" title="跟 AI 討論"><svg style="stroke:currentColor;fill:none;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round"><use href="#yzs-chat"/></svg><span class="yz-tab-label">AI 討論</span></button><button type="button" class="yz-tab yz-native-only" id="stOpen" title="設定"><svg><use href="#icon-settings"/></svg><span class="yz-tab-label">設定</span></button><button type="button" class="yz-tab" id="nsOpen" title="通知設定"><svg><use href="#icon-bell"/></svg><span class="yz-tab-label">通知設定</span></button><a class="yz-tab yz-tab-settings" data-page="settings" href="https://script.google.com/macros/s/AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo/exec?page=settings" title="設定中心"><svg><use href="#icon-settings"/></svg></a><button type="button" class="yz-tab yz-tab-out" id="leave" title="登出這台裝置">登出</button></span>
+  <span class="yz-tab-end"><button type="button" class="yz-tab oc-only" id="ocOpen" title="跟 AI 討論"><svg style="stroke:currentColor;fill:none;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round"><use href="#yzs-chat"/></svg><span class="yz-tab-label">AI 討論</span></button><button type="button" class="yz-tab yz-native-only" id="stOpen" title="設定"><svg><use href="#icon-settings"/></svg><span class="yz-tab-label">設定</span></button><button type="button" class="yz-tab" id="nsOpen" title="通知設定"><svg><use href="#icon-bell"/></svg><span class="yz-tab-label">通知設定</span></button><button type="button" class="yz-tab" id="gkOpen" title="Google 連動"><svg><use href="#icon-client"/></svg><span class="yz-tab-label">Google 連動</span></button><a class="yz-tab yz-tab-settings" data-page="settings" href="https://script.google.com/macros/s/AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo/exec?page=settings" title="設定中心"><svg><use href="#icon-settings"/></svg></a><button type="button" class="yz-tab yz-tab-out" id="leave" title="登出這台裝置">登出</button></span>
 </nav>
 <nav class="yz-bottomnav" id="yz-bottomnav">
   <button type="button" data-tab="todo" class="on"><svg><use href="#yzs-tray"/></svg>待處理</button>
@@ -587,9 +639,10 @@ body.ns-open{overflow:hidden}
   <button type="button" class="yz-native-only" id="stOpen2"><svg><use href="#icon-settings"/></svg>設定</button>
 </nav>
 <div class="yz-sheet-mask" id="yz-sheet-mask"></div>
-<div class="yz-sheet" id="yz-sheet"><h3>全部工具<button type="button" id="yz-sheet-close">關閉</button></h3><button type="button" class="btn ghost ns-entry" id="nsOpen2"><svg><use href="#icon-bell"/></svg>通知設定</button><div class="yz-sheet-grid" id="yz-sheet-grid"></div><div class="yz-sheet-foot"><span class="small muted">Workspace 工具會另開瀏覽器（需要 Google 登入）</span><button type="button" class="btn link" id="leave2">登出這台裝置</button></div></div>
+<div class="yz-sheet" id="yz-sheet"><h3>全部工具<button type="button" id="yz-sheet-close">關閉</button></h3><button type="button" class="btn ghost ns-entry" id="nsOpen2"><svg><use href="#icon-bell"/></svg>通知設定</button><button type="button" class="btn ghost ns-entry" id="gkOpen2"><svg><use href="#icon-client"/></svg>Google 連動</button><div class="yz-sheet-grid" id="yz-sheet-grid"></div><div class="yz-sheet-foot"><span class="small muted">Workspace 工具會另開瀏覽器（需要 Google 登入）</span><button type="button" class="btn link" id="leave2">登出這台裝置</button></div></div>
 <div id="stBox" role="dialog" aria-label="設定"><div class="ns-bar"><button type="button" id="stClose">關閉</button><h2>設定</h2><span class="ns-sp"></span></div><div class="ns-in">
   <div class="st-list"><button type="button" class="st-go" id="stNs"><svg><use href="#icon-bell"/></svg><span>通知設定</span><i>›</i></button></div>
+  <div class="st-list"><button type="button" class="st-go" id="stGk"><svg><use href="#icon-client"/></svg><span>Google 連動</span><i>›</i></button></div>
   <div class="st-list"><button type="button" class="st-go" id="stDv"><svg><use href="#icon-folder"/></svg><span>客服資料（客服用了哪些資料）</span><i>›</i></button></div>
   <div class="st-list oc-only"><button type="button" class="st-go" id="stHb"><svg><use href="#yzs-chat"/></svg><span>我的習慣（AI 記下的規矩）</span><i>›</i></button><div class="oc-usage" id="stOcUsage"></div></div>
   <div class="st-list"><div class="st-info">登入信箱<b id="stEmail">讀取中</b></div><div class="st-info">App 版本<b id="stVer">讀取中</b></div></div>
@@ -610,6 +663,7 @@ body.ns-open{overflow:hidden}
 <div id="qMenu" role="menu"><button type="button" id="qMenuGo"></button><button type="button" id="qMenuNo">取消</button></div>
 <div id="hbBox" role="dialog" aria-label="我的習慣"><div class="ns-bar"><button type="button" id="hbClose">關閉</button><h2>我的習慣</h2><span class="ns-sp"></span></div><div class="ns-in" id="hbBody"></div></div>
 <div id="dvBox" role="dialog" aria-label="客服資料"><div class="ns-bar"><button type="button" id="dvBack">關閉</button><h2 id="dvTitle">客服資料</h2><button type="button" id="dvReload">重新整理</button></div><div class="ns-in" id="dvBody"></div></div>
+<div id="gkBox" role="dialog" aria-label="Google 連動"><div class="ns-bar"><button type="button" id="gkClose">關閉</button><h2>Google 連動</h2><button type="button" id="gkReload">重新整理</button></div><div class="ns-in" id="gkBody"></div></div>
 <div id="nsBox" role="dialog" aria-label="通知設定"><div class="ns-bar"><button type="button" id="nsClose">關閉</button><h2>通知設定</h2><span class="ns-sp"></span></div><div class="ns-in" id="nsBody"></div></div>
 <div class="page">
 <h1>對話收件匣</h1>
@@ -1843,6 +1897,7 @@ body.ns-open{overflow:hidden}
     }).join('') + (t.hostCards || []).filter(function (c) { return c && /^AP-\d+$/.test(String(c.apId || '')); }).map(function (c) {   /* 主系統針對這位開著的待辦卡（引擎開關 hostCards.on；關的時候後端不帶這個欄位） */
       return '<div class="msg event">系統已出卡 ' + esc(c.apId) + '：' + esc(String(c.title || '').slice(0, 80)) + '，等你核可</div>';
     }).join('');
+    if (window.yzCal) yzCal.paint(t);   // 排進行事曆：訊息旁的按鈕與「已排進行事曆」小標（公司沒開就什麼都不加）
     chat.scrollTop = chat.scrollHeight;
     var cidP = t.contactId;
     var loadPhoto = function (btn, auto) { var midT = btn.getAttribute('data-mid'); if (auto && PHOTO_TRIED[midT]) return; PHOTO_TRIED[midT] = 1; var mid = btn.getAttribute('data-mid'), i = Number(btn.getAttribute('data-i')); btn.textContent = auto ? '載入中' : '載入中…'; btn.disabled = true; api({ media: { op: 'fetch', contactId: cidP, msgId: mid } }).then(function (r) { if (cur !== cidP) return; if (!r || !r.ok || !r.url || !STORAGE_OK.test(r.url)) { btn.textContent = r && r.error === 'too_large' ? '照片太大' : '照片已無法取得'; btn.disabled = false; return; } var m = (THREAD.messages || [])[i]; if (m) m.img = r.url; var wrap = btn.parentNode; if (wrap) wrap.innerHTML = '<a class="imgZoom" href="' + esc(r.url) + '" target="_blank"><img src="' + esc(r.preview || r.url) + '" style="max-width:220px;border-radius:6px;display:block"></a>'; }).catch(function () { btn.textContent = '載入失敗'; btn.disabled = false; }); };
@@ -2819,7 +2874,7 @@ var yzSt = (function () {
     hide();
   }
   window.addEventListener('popstate', function (ev) { if (isOpen && !(ev.state && ev.state.yzSt)) { pushed = false; hide(); } });   // 從通知設定返回時回到設定這一層（state 仍是 yzSt），不跟著關
-  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && isOpen && !(window.yzNs && yzNs.isOpen()) && !(window.yzDv && yzDv.isOpen())) close(); });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && isOpen && !(window.yzNs && yzNs.isOpen()) && !(window.yzDv && yzDv.isOpen()) && !(window.yzGk && yzGk.isOpen())) close(); });
   ['stOpen', 'stOpen2'].forEach(function (id) { var el = document.getElementById(id); if (el) el.onclick = open; });
   document.getElementById('stClose').onclick = close;
   document.getElementById('stNs').onclick = function () { yzNs.open(); };
@@ -4131,6 +4186,616 @@ var yzHb = (function () {
   }
   return { open: open, close: close, hide: hide, isOpen: function () { return H.open; } };
 })();
+</script>
+
+<script>
+/* 用 Google 登入、Google 連動、排進行事曆（2026-12-08，對齊 cs-run 分支 calendar-connect-v1：links.ts、calendar.ts）。
+   綁定發起端（不輪詢）：本機產生驗證值，網頁版只放 sessionStorage，只把雜湊送後端；Google 回來網址帶 gp、gcode 或 gerr，
+   一讀到就先清掉網址參數，再用「兌換碼＋本機驗證值」兌換，不論成敗都刪掉本機驗證值。
+   兌換碼、驗證值、權杖不寫 console、不留在網址或 localStorage；後端回的網址只收 https，文字一律 esc()。
+   App 殼（Capacitor）裡 Google 不允許內嵌畫面登入，殼也還沒接自訂協定返回頁，所以殼內不發起授權，只說明改用網頁版。 */
+var yzG = (function () {
+  var VKEY = 'yz_g_verifier', OFF_KEY = 'yz_g_signin_off', OFF_MS = 6 * 3600000;
+  var WEB_URL = 'https://waynelin-yuzhi.github.io/yuzhi-liff/inbox/';
+  var NATIVE = document.documentElement.classList.contains('yz-native');
+  var GERR = {
+    denied: '你在 Google 畫面取消了。',
+    email_unverified: '這個 Google 帳號的信箱還沒驗證，無法用來登入。',
+    email_not_authoritative: '這個 Google 帳號是用其他公司的信箱註冊的，請改用驗證碼登入。',
+    id_token_invalid: 'Google 驗證沒有完成，請重新試一次。',
+    exchange_failed: 'Google 驗證沒有完成，請重新試一次。',
+    not_configured: 'Google 連動還沒設定好，請找系統管理員。',
+    store_failed: '存放授權失敗，請重試。'
+  };
+  var EXPIRED = '這次的 Google 驗證已失效，請重新按一次。';
+  var STRANGER = '這個帳號沒有使用權限，請聯絡貴公司的管理員。';   // 後端 not_registered 的原句；不說明是哪一關沒過
+  function gerrText(c) { return GERR[c] || 'Google 驗證沒有完成，請重新試一次。'; }
+
+  function b64url(bytes) { var s = ''; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function newVerifier(gp) {   // 32 個隨機位元組 base64url（43 字）；回傳 base64url(SHA-256)，同 PKCE S256
+    var v = b64url(crypto.getRandomValues(new Uint8Array(32)));
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)).then(function (h) {
+      sessionStorage.setItem(VKEY, JSON.stringify({ v: v, gp: gp, at: Date.now() }));
+      return b64url(new Uint8Array(h));
+    });
+  }
+  function dropVerifier() { try { sessionStorage.removeItem(VKEY); } catch (e) {} }
+  function takeVerifier(gp) {
+    var o = null; try { o = JSON.parse(sessionStorage.getItem(VKEY) || 'null'); } catch (e) {}
+    dropVerifier();
+    return (o && o.gp === gp && /^[A-Za-z0-9_-]{43}$/.test(String(o.v || '')) && Date.now() - Number(o.at || 0) < 15 * 60000) ? String(o.v) : '';
+  }
+  function httpsUrl(u) { try { var x = new URL(String(u || '')); return x.protocol === 'https:' ? x.href : ''; } catch (e) { return ''; } }
+  function go(u) { location.href = u; }   // 同一個分頁前往：sessionStorage 在同分頁跳轉後還在
+  function copyRow(id) {
+    return '<div class="g-copy"><input type="text" readonly id="' + id + 'In" value="' + esc(WEB_URL) + '" aria-label="網頁版網址"><button type="button" class="btn ghost small" data-gcopy="' + id + 'In">複製網址</button></div>';
+  }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('[data-gcopy]') : null; if (!b) return;
+    var inp = document.getElementById(b.getAttribute('data-gcopy')); if (!inp) return;
+    var done = function () { b.textContent = '已複製'; setTimeout(function () { b.textContent = '複製網址'; }, 2000); };
+    var fallback = function () { try { inp.focus(); inp.select(); if (document.execCommand('copy')) done(); else b.textContent = '請長按網址複製'; } catch (e) { b.textContent = '請長按網址複製'; } };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(WEB_URL).then(done, fallback); else fallback();
+  });
+
+  // 登入前的公開入口：body 只能有 googleSignIn 一個欄位，不帶 Authorization
+  function pub(gs) {
+    var ac = (typeof AbortController !== 'undefined') ? new AbortController() : null; if (ac) setTimeout(function () { ac.abort(); }, 20000);
+    return fetch(CFG.engine, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ googleSignIn: gs }), signal: ac ? ac.signal : undefined })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'http_' + r.status }; }); });
+  }
+
+  // 返回頁：載入當下就讀網址並清掉，之後才做任何網路請求
+  var RET = (function () {
+    var q = new URLSearchParams(location.search), gp = q.get('gp');
+    if (gp !== 'signin' && gp !== 'link') return null;
+    var r = { gp: gp, code: String(q.get('gcode') || ''), err: String(q.get('gerr') || '') };
+    ['gp', 'gcode', 'gerr'].forEach(function (k) { q.delete(k); });
+    try { var qs = q.toString(); history.replaceState(history.state, '', location.pathname + (qs ? '?' + qs : '') + location.hash); } catch (e) {}
+    return r;
+  })();
+
+  // ── 登入頁「用 Google 登入」
+  var btn = document.getElementById('gGoogle');
+  function gateSay(t, isErr) { var e = document.getElementById('gGateMsg'); if (e) { e.textContent = t || ''; e.className = 'small ' + (isErr ? 'g-err' : 'muted'); } }
+  function offRecent() { try { return Date.now() - Number(localStorage.getItem(OFF_KEY) || 0) < OFF_MS; } catch (e) { return false; } }
+  function paintGate() {
+    var note = document.getElementById('gGateNote'); if (!btn || !note) return;
+    if (NATIVE) {
+      btn.disabled = true;
+      note.innerHTML = esc('App 裡暫時不能用 Google 登入（Google 不允許在 App 內的畫面登入）。請用上面的信箱驗證碼登入；或用手機瀏覽器開啟網頁版，再用 Google 登入。') + copyRow('gGate');
+      return;
+    }
+    if (offRecent()) { btn.disabled = true; note.textContent = '目前還沒開放用 Google 登入，請用上面的信箱驗證碼登入。'; return; }
+    btn.disabled = false; note.textContent = '';
+  }
+  function startSignin() {
+    if (NATIVE || btn.disabled || btn.classList.contains('busy')) return;
+    gateSay(''); busy(btn, true, '前往 Google');
+    newVerifier('signin').then(function (h) { return pub({ op: 'start', verifierHash: h, client: 'web' }); }).then(function (d) {
+      var u = d && d.ok ? httpsUrl(d.authUrl) : '';
+      if (u) { go(u); return; }
+      dropVerifier(); busy(btn, false);
+      if (d && (d.error === 'signin_off' || d.error === 'not_configured')) { try { localStorage.setItem(OFF_KEY, String(Date.now())); } catch (e) {} paintGate(); return; }
+      gateSay(d && d.error === 'busy' ? '登入的人太多，請稍後再試。' : '暫時沒辦法用 Google 登入，請稍後再試，或改用驗證碼登入。', true);
+    }).catch(function () { dropVerifier(); busy(btn, false); gateSay('網路連線失敗，確認網路後再試。', true); });
+  }
+  if (btn) btn.onclick = startSignin;
+  window.addEventListener('pageshow', function (ev) { if (ev.persisted && btn && btn.classList.contains('busy')) { busy(btn, false); dropVerifier(); } });   // 從 Google 按返回回來：按鈕不卡在轉圈
+  paintGate();
+
+  function signinReturn(r) {
+    var v = takeVerifier('signin');
+    if (r.err || !r.code) { gateSay(gerrText(r.err), true); return; }
+    if (!v) { gateSay(EXPIRED, true); return; }
+    gateSay('正在用 Google 登入'); if (btn) busy(btn, true, '登入中');
+    pub({ op: 'exchange', code: r.code, verifier: v }).then(function (d) {
+      var s = d && d.ok && d.session;
+      if (!s || !s.access_token || !s.refresh_token) {
+        if (btn) busy(btn, false);
+        var e = d && d.error;
+        gateSay(e === 'not_registered' ? STRANGER : e === 'exchange_invalid' ? EXPIRED : e === 'session_failed' ? '登入服務暫時有問題，請改用驗證碼登入。' : '登入沒有完成，請再按一次「用 Google 登入」。', true);
+        return;
+      }
+      return sb.auth.setSession({ access_token: s.access_token, refresh_token: s.refresh_token }).then(function (x) {
+        if (btn) busy(btn, false);
+        if (x && x.error) { gateSay('登入服務暫時有問題，請改用驗證碼登入。', true); return; }
+        gateSay(''); showApp(); boot();
+      });
+    }).catch(function () { if (btn) busy(btn, false); gateSay('網路連線失敗，確認網路後再按一次「用 Google 登入」。', true); });
+  }
+  function start() {
+    if (!RET) return;
+    if (RET.gp === 'signin') signinReturn(RET);
+    else if (window.yzGk) yzGk.linkReturn(RET);
+    RET = null;
+  }
+  return { start: start, newVerifier: newVerifier, takeVerifier: takeVerifier, dropVerifier: dropVerifier, httpsUrl: httpsUrl, go: go, copyRow: copyRow, gerrText: gerrText, EXPIRED: EXPIRED, NATIVE: NATIVE };
+})();
+
+/* 設定頁「Google 連動」：狀態、功能開關（依後端 features 陣列畫，之後多 Email、雲端硬碟不用改版面）、漸進式授權、關閉與解除先確認、行事曆寫入哪一本。
+   後端 links.ts：googleLinkStatus／googleFeatureOn／googleLinkExchange／googleFeatureOff／googleLinkDisconnect；calendar.ts：calendarList／calendarSelect。 */
+var yzGk = (function () {
+  var box = document.getElementById('gkBox'), body = document.getElementById('gkBody');
+  var S = { open: false, pushed: false, data: null, err: '', msg: null, ask: null, go: null, busy: '', cals: null };
+  var NATIVE = yzG.NATIVE;
+  function call(app) { return api({ app: app }, true).then(function (d) { return (d && typeof d === 'object') ? d : {}; }); }
+  function errText(d, fb) {
+    if (d && d.message) return String(d.message);
+    var e = d && d.error;
+    if (e === 'not_configured') return 'Google 連動還沒設定好，請找系統管理員。';
+    if (e === 'feature_disabled') return '公司還沒開放這個功能。';
+    if (e === 'feature_unavailable') return '這個功能還沒推出。';
+    if (e === 'too_many') return '授權視窗開太多次了，請等幾分鐘再試。';
+    if (e === 'exchange_invalid') return yzG.EXPIRED;
+    return fb || '沒有成功，請稍後再試。';
+  }
+  function exErr(e) { return /連線已失效|請先進入/.test(String((e && e.message) || '')) ? '登入已失效，請重新進入。' : '網路連線失敗或等太久，請再試一次。'; }
+  function setMsg(t, cls) { S.msg = t ? { t: t, cls: cls || '' } : null; }
+  var TIER = { basic: '一般', sensitive: '敏感', restricted: '受限' };
+
+  function featRow(f) {
+    var key = String(f.feature || ''), on = f.status === 'on', re = f.status === 'reauth';
+    var canOn = !!f.available && !!f.allowed && !NATIVE && !!(S.data && S.data.configured);
+    var dis = !(on || re) && !canOn;
+    var sub = !f.available ? '即將推出' : (!f.allowed ? '公司還沒開放' : (re ? '需要重新授權' : (on ? '已開啟' : '未開啟')));
+    var h = '<div class="ns-row" data-gkf="' + esc(key) + '"><span class="ns-t">' + esc(f.label || key) + '<div class="ns-d">' + esc(sub) + '</div></span>'
+      + '<input type="checkbox" class="ns-sw" data-gksw="' + esc(key) + '"' + (on || re ? ' checked' : '') + (dis ? ' disabled' : '') + ' aria-label="' + esc(f.label || key) + '"></div>';
+    var items = Array.isArray(f.items) ? f.items : [];
+    if (items.length) h += '<ul class="gk-items">' + items.map(function (i) {
+      var tag = !i.available ? '即將推出' : (!i.allowed ? (i.tier === 'restricted' ? '需由平台方開通' : '公司未開放') : (TIER[i.tier] ? TIER[i.tier] + '權限' : ''));
+      return '<li><span>' + esc(i.label || i.key) + '</span><span class="muted">' + esc(tag) + '</span></li>';
+    }).join('') + '</ul>';
+    if (re && canOn) h += '<div class="row"><button type="button" class="btn small" data-gkon="' + esc(key) + '">重新授權</button></div>';
+    if (f.lastResult === 'scope_denied' && !on) h += '<div class="gk-why">這一項沒有開成：上次在 Google 畫面沒有勾選需要的權限。要用的話請再開一次，並勾選全部權限。</div>';
+    if (S.go && S.go.f === key) h += '<div class="gk-ask go">接下來會打開 Google 的授權畫面，請選擇 <b>' + esc(S.go.same) + '</b> 這個帳號。<div class="row"><button type="button" class="btn small" data-gkgo="1">前往 Google</button><button type="button" class="btn ghost small" data-gkno="1">取消</button></div></div>';
+    if (S.ask === key) h += '<div class="gk-ask">確定要關閉「' + esc(f.label || key) + '」嗎？關閉後 App 不會再用這一項，已經排好的事不受影響。<div class="row"><button type="button" class="btn small" data-gkoff="' + esc(key) + '">確定關閉</button><button type="button" class="btn ghost small" data-gkno="1">不要關</button></div></div>';
+    if (key === 'calendar' && on) h += calPick();
+    if (S.busy === key) h += '<div class="loading" style="padding:8px 0"><span class="spin"></span>處理中</div>';
+    return h;
+  }
+  function calPick() {
+    var c = S.cals;
+    if (!c) { loadCals(); return '<div class="gk-pick"><span class="spin"></span>讀取行事曆清單</div>'; }
+    if (c.loading) return '<div class="gk-pick"><span class="spin"></span>讀取行事曆清單</div>';
+    if (c.err) return '<div class="gk-pick"><span class="g-err">' + esc(c.err) + '</span><button type="button" class="btn ghost small" data-gkcal="retry">再試一次</button></div>';
+    if (c.mode === 'app') {
+      var a = (c.calendars || [])[0];
+      return '<div class="gk-pick">' + (a ? '寫進 App 專用的行事曆「' + esc(a.name || '') + '」' : '第一次排進行事曆時，會在你的 Google 日曆建立一本 App 專用的行事曆') + '</div>';
+    }
+    var sel = String(c.selected || 'primary'), opts = (c.calendars || []).map(function (x) {
+      var v = x.primary ? 'primary' : String(x.id || ''), on = v === sel || (sel !== 'primary' && String(x.id) === sel);
+      return '<option value="' + esc(v) + '"' + (on ? ' selected' : '') + '>' + esc(x.name || x.id) + (x.primary ? '（主要）' : '') + '</option>';
+    }).join('');
+    return '<div class="gk-pick"><span>寫進哪一本</span><select data-gkcal="pick" aria-label="寫進哪一本行事曆">' + opts + '</select></div>';
+  }
+  function render() {
+    if (!body) return;
+    var d = S.data, h = '';
+    if (S.msg) h += '<div class="ns-sec"><div class="ns-msg ' + esc(S.msg.cls) + '" style="margin-top:0">' + (S.msg.cls === 'busy' ? '<span class="spin"></span>' : '') + esc(S.msg.t) + '</div></div>';
+    if (!d) {
+      h += S.err ? '<div class="ns-sec"><div class="ns-msg err">讀不到 Google 連動狀態（' + esc(S.err) + '）。</div><div class="row"><button type="button" class="btn small" data-gkre="1">再試一次</button></div></div>'
+        : '<div class="loading"><span class="spin"></span>讀取 Google 連動狀態</div>';
+      body.innerHTML = h; return;
+    }
+    var l = d.link, now;
+    if (!d.configured) now = 'Google 連動還沒設定好，請找系統管理員。';
+    else if (!l) now = '還沒連結 Google 帳號。打開下面任一項功能，就會帶你到 Google 連結。';
+    else if (l.status === 'reauth' || l.needsReauth) now = '已連結 <b>' + esc(l.accountEmail) + '</b>，但授權失效了，需要重新授權。';
+    else if (l.status === 'signin') now = '你用 Google 帳號 <b>' + esc(l.accountEmail) + '</b> 登入，還沒開任何功能。';
+    else now = '已連結 <b>' + esc(l.accountEmail) + '</b>';
+    h += '<div class="ns-sec"><h3>Google 帳號</h3><div class="ns-now">' + now + '</div>';
+    if (NATIVE) h += '<div class="ns-d" style="margin-top:8px">App 裡不能打開 Google 的授權畫面。要開啟功能或重新授權，請用手機瀏覽器開網頁版的「Google 連動」設定；設定好之後 App 這邊也會生效。</div>' + yzG.copyRow('gkWeb');
+    h += '</div>';
+    var fs = Array.isArray(d.features) ? d.features : [];
+    h += '<div class="ns-sec"><h3>讓 App 用 Google 做哪些事</h3><div class="ns-d">每一項分開開關；打開時才會向 Google 要那一項需要的權限。</div>' + (fs.length ? fs.map(featRow).join('') : '<div class="ns-d">目前沒有可以開的功能。</div>') + '</div>';
+    if (l) {
+      h += '<div class="ns-sec"><h3>解除 Google 連動</h3><div class="ns-d">收回 App 對這個 Google 帳號的所有權限，上面的功能會一起關掉。之後可以再重新連結。</div>';
+      h += S.ask === '_disconnect'
+        ? '<div class="gk-ask">確定要解除 Google 連動嗎？所有功能會一起關掉，已經排進行事曆的事不會被刪。<div class="row"><button type="button" class="btn small" data-gkdis="1">確定解除</button><button type="button" class="btn ghost small" data-gkno="1">不要解除</button></div></div>'
+        : '<div class="row"><button type="button" class="btn ghost small st-out" data-gkask="_disconnect"' + (S.busy ? ' disabled' : '') + '>解除 Google 連動</button></div>';
+      if (S.busy === '_disconnect') h += '<div class="loading" style="padding:8px 0"><span class="spin"></span>處理中</div>';
+      h += '</div>';
+    }
+    body.innerHTML = h;
+  }
+  function load(keepMsg) {
+    if (!keepMsg) setMsg('');
+    S.err = ''; if (!S.data) render();
+    return call({ op: 'googleLinkStatus' }).then(function (d) {
+      if (d.ok) { S.data = d; S.cals = null; } else { S.data = null; S.err = errText(d, '後台沒有回明確結果'); }
+      render();
+    }, function (e) { S.data = null; S.err = exErr(e); render(); });
+  }
+  function loadCals() {
+    S.cals = { loading: true };
+    call({ op: 'calendarList' }).then(function (d) {
+      if (d.ok) S.cals = { mode: d.mode, calendars: Array.isArray(d.calendars) ? d.calendars : [], selected: d.selected };
+      else S.cals = { err: d.error === 'reauth_required' ? 'Google 授權失效了，請按「重新授權」。' : errText(d, '讀不到行事曆清單。') };
+      if (S.open) render();
+    }, function (e) { S.cals = { err: exErr(e) }; if (S.open) render(); });
+  }
+  function featureOn(f) {
+    if (NATIVE || S.busy) return;
+    S.busy = f; S.ask = null; S.go = null; setMsg(''); render();
+    yzG.newVerifier('link').then(function (h) { return call({ op: 'googleFeatureOn', feature: f, verifierHash: h, client: 'web' }); }).then(function (d) {
+      S.busy = '';
+      if (d.ok && d.needAuth === false) { yzG.dropVerifier(); setMsg('已開啟。', 'ok'); return load(true); }
+      var u = d.ok && d.needAuth ? yzG.httpsUrl(d.authUrl) : '';
+      if (u) {
+        if (d.sameAccount) { S.go = { f: f, url: u, same: String(d.sameAccount) }; render(); return; }
+        yzG.go(u); return;
+      }
+      yzG.dropVerifier(); setMsg(errText(d), 'err'); render();
+    }).catch(function (e) { S.busy = ''; yzG.dropVerifier(); setMsg(exErr(e), 'err'); render(); });
+  }
+  function featureOff(f) {
+    S.busy = f; S.ask = null; render();
+    call({ op: 'googleFeatureOff', feature: f }).then(function (d) {
+      S.busy = '';
+      if (!d.ok) { setMsg(errText(d), 'err'); render(); return; }
+      if (d.revokedAll) setMsg('已關閉。這是最後一項，所以整個 Google 連動也一起解除了。' + (d.revoked === false ? '不過 Google 那邊沒有確認收回，可以到 Google 帳戶的「第三方存取權」自行移除。' : ''), 'ok');
+      else setMsg('已關閉。' + (d.note ? String(d.note) : ''), 'ok');
+      load(true);
+    }, function (e) { S.busy = ''; setMsg(exErr(e), 'err'); render(); });
+  }
+  function disconnect() {
+    S.busy = '_disconnect'; S.ask = null; render();
+    call({ op: 'googleLinkDisconnect' }).then(function (d) {
+      S.busy = '';
+      if (!d.ok) { setMsg(errText(d), 'err'); render(); return; }
+      setMsg(d.revoked === false && d.note ? '已解除。' + String(d.note) : '已解除 Google 連動。', 'ok');
+      load(true);
+    }, function (e) { S.busy = ''; setMsg(exErr(e), 'err'); render(); });
+  }
+  function pickCal(sel) {
+    var v = sel.value, prev = S.cals && S.cals.selected; sel.disabled = true;
+    call({ op: 'calendarSelect', calendarId: v }).then(function (d) {
+      if (d.ok) { S.cals.selected = d.selected; setMsg('之後會寫進「' + String(d.calendarName || '') + '」。', 'ok'); }
+      else { S.cals.selected = prev; setMsg(errText(d, '這本行事曆不能寫入，請選別本。'), 'err'); }
+      render();
+    }, function (e) { S.cals.selected = prev; setMsg(exErr(e), 'err'); render(); });
+  }
+  if (body) {
+    body.addEventListener('change', function (ev) {
+      var t = ev.target; if (!t || !t.getAttribute) return;
+      var f = t.getAttribute('data-gksw');
+      if (f) {
+        var want = t.checked; t.checked = !want;   // 先還原，等後台確認或使用者確認後重畫
+        if (want) featureOn(f); else { S.ask = f; S.go = null; render(); }
+        return;
+      }
+      if (t.getAttribute('data-gkcal') === 'pick') pickCal(t);
+    });
+    body.addEventListener('click', function (ev) {
+      var t = ev.target && ev.target.closest ? ev.target.closest('button') : null; if (!t) return;
+      if (t.hasAttribute('data-gkon')) featureOn(t.getAttribute('data-gkon'));
+      else if (t.hasAttribute('data-gkoff')) featureOff(t.getAttribute('data-gkoff'));
+      else if (t.hasAttribute('data-gkask')) { S.ask = t.getAttribute('data-gkask'); render(); }
+      else if (t.hasAttribute('data-gkdis')) disconnect();
+      else if (t.hasAttribute('data-gkno')) { if (S.go) yzG.dropVerifier(); S.ask = null; S.go = null; render(); }
+      else if (t.hasAttribute('data-gkgo')) { if (S.go) yzG.go(S.go.url); }
+      else if (t.getAttribute('data-gkcal') === 'retry') { S.cals = null; render(); }
+      else if (t.hasAttribute('data-gkre')) load();
+    });
+  }
+  function hide() { S.open = false; S.ask = null; if (S.go) yzG.dropVerifier(); S.go = null; if (box) box.classList.remove('on'); document.body.classList.remove('gk-open'); }
+  function open() {
+    if (!box) return;
+    var sh = document.getElementById('yz-sheet'), mk = document.getElementById('yz-sheet-mask');
+    if (sh) sh.classList.remove('on'); if (mk) mk.classList.remove('on');
+    if (!S.open) { S.open = true; box.classList.add('on'); document.body.classList.add('gk-open'); box.scrollTop = 0; try { history.pushState({ yzGk: 1 }, ''); S.pushed = true; } catch (e) { S.pushed = false; } }
+  }
+  function openLoad() { open(); load(); }
+  function close() {
+    if (!S.open) return;
+    if (S.pushed) { S.pushed = false; try { history.back(); return; } catch (e) {} }
+    hide();
+  }
+  // 從 Google 回來（gp=link）：要有登入狀態才兌換；兌換完重畫狀態
+  function linkReturn(r) {
+    var v = yzG.takeVerifier('link');
+    sb.auth.getSession().then(function (x) {
+      var ss = x && x.data && x.data.session;
+      if (!ss) { var gm = document.getElementById('gGateMsg'); if (gm) { gm.textContent = '請先登入，再到「Google 連動」重新開一次。'; gm.className = 'small g-err'; } return; }
+      open();
+      if (r.err || !r.code) { setMsg('這一項沒有開成：' + yzG.gerrText(r.err), 'err'); load(true); return; }
+      if (!v) { setMsg(yzG.EXPIRED, 'err'); load(true); return; }
+      setMsg('正在完成 Google 授權', 'busy'); render();
+      call({ op: 'googleLinkExchange', code: r.code, verifier: v }).then(function (d) {
+        if (!d.ok) setMsg(errText(d), 'err');
+        else if (Array.isArray(d.denied) && d.denied.length) setMsg('這一項沒有開成：' + (d.message ? String(d.message) : '你在 Google 畫面沒有勾選需要的權限。'), 'err');
+        else setMsg('已開啟' + (Array.isArray(d.on) && d.on.length ? '：' + d.on.map(labelOf).join('、') : '') + '。', 'ok');
+        load(true);
+      }, function (e) { setMsg(exErr(e), 'err'); load(true); });
+    });
+  }
+  var LABEL = { calendar: '行事曆', gmail: 'Email', drive: '雲端硬碟' };
+  function labelOf(f) { var x = S.data && (S.data.features || []).filter(function (y) { return y.feature === f; })[0]; return (x && x.label) || LABEL[f] || String(f); }
+  window.addEventListener('popstate', function (ev) { if (S.open && !(ev.state && ev.state.yzGk)) { S.pushed = false; hide(); } });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && S.open) close(); });
+  ['gkOpen', 'gkOpen2', 'stGk'].forEach(function (id) { var el = document.getElementById(id); if (el) el.onclick = openLoad; });
+  var cb = document.getElementById('gkClose'); if (cb) cb.onclick = close;
+  var rb = document.getElementById('gkReload'); if (rb) rb.onclick = function () { load(); };
+  return { open: openLoad, close: close, isOpen: function () { return S.open; }, linkReturn: linkReturn };
+})();
+
+/* 排進行事曆（cs-run calendar.ts）：訊息動作列加「排進行事曆」→ calendarDraft 預填確認卡 → 改欄位（標題由後端 calendarTitle 組）→ 按確定才 calendarCreate。
+   去重命中先問；沒連 Google 給 .ics 與「加入 Google 日曆」；建好後在那則訊息下方掛「已排進行事曆」，自己建的可以取消（再確認一次）。
+   公司層沒開（calendarStatus.enabled=false）就什麼都不加。時間一律照後端給的公司時區牆上時間，前端不換算。 */
+var yzCal = (function () {
+  var CID_RE = /^[UCR][0-9a-f]{32}$/;
+  var ST = { loaded: false, loading: false, failAt: 0, enabled: false, d: null };
+  var REC = { cid: '', list: [], loading: false, ask: '', note: {} };
+  var F = null;   // 確認卡的狀態
+  var WARN = { date_unparsed: '沒讀出日期，請自己填。', date_past: '對方講的日期已經過了，請確認日期。', time_unparsed: '沒讀出時間，請自己填。', not_event: '這則看起來不像要排時間的事，請確認。', ai_failed: 'AI 暫時沒回應，請直接填。' };
+  var FIELD = { start_date_invalid: 'startDate', start_past: 'startDate', start_time_invalid: 'startTime', end_invalid: 'endTime', end_before_start: 'endTime', too_long: 'endDate', subject_required: 'subject', kind_invalid: 'kind', reminder_invalid: 'reminder' };
+  var FIELD_MSG = { start_date_invalid: '請選開始日期。', start_time_invalid: '請填開始時間，或改成全天。', start_past: '開始時間已經過了。', end_invalid: '結束時間格式不對。', end_before_start: '結束要晚於開始。', too_long: '一次最多排 14 天。', subject_required: '請填事由。', kind_invalid: '請從清單選類型。', reminder_invalid: '提醒時間不正確，請重選。' };
+  function $(id) { return document.getElementById(id); }
+  function call(app) { return api({ app: app }, true).then(function (d) { return (d && typeof d === 'object') ? d : {}; }); }
+  function exErr(e) { return /連線已失效|請先進入/.test(String((e && e.message) || '')) ? '登入已失效，請重新進入。' : '網路連線失敗或等太久，沒有收到結果。請先看對話下方有沒有「已排進行事曆」，沒有再按一次。'; }
+  function wd(date) { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(date || '')); if (!m) return ''; return '日一二三四五六'.charAt(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()); }
+  function md(date) { var m = /^\d{4}-(\d\d)-(\d\d)$/.exec(String(date || '')); return m ? (+m[1]) + '/' + (+m[2]) + '（' + wd(date) + '）' : ''; }
+  function whenText(r) {
+    if (!r) return '';
+    if (r.allDay) return md(r.startDate) + (r.endDate && r.endDate !== r.startDate ? ' 到 ' + md(r.endDate) : '') + ' 全天';
+    return md(r.startDate) + ' ' + String(r.startTime || '') + (r.endTime ? ' 到 ' + (r.endDate && r.endDate !== r.startDate ? md(r.endDate) + ' ' : '') + String(r.endTime) : '');
+  }
+
+  // ── 公司開關（每次載入頁面查一次；失敗一分鐘後再試）
+  function ensureStatus() {
+    if (ST.loaded || ST.loading || Date.now() - ST.failAt < 60000) return;
+    ST.loading = true;
+    call({ op: 'calendarStatus' }).then(function (d) {
+      ST.loading = false;
+      if (d.ok) { ST.loaded = true; ST.enabled = !!d.enabled; ST.d = d; if (ST.enabled && typeof THREAD !== 'undefined' && THREAD && cur === THREAD.contactId) paint(THREAD); }
+      else ST.failAt = Date.now();
+    }, function () { ST.loading = false; ST.failAt = Date.now(); });
+  }
+  function dest() { return (ST.d && ST.d.destination) || { mode: 'ics' }; }
+
+  // ── 訊息旁的按鈕與小標：renderThread 每次重畫訊息串後呼叫
+  function paint(t) {
+    var chat = $('chat'); if (!chat || !t || !CID_RE.test(String(t.contactId || ''))) return;
+    ensureStatus(); if (!ST.enabled) return;
+    Array.prototype.forEach.call(chat.querySelectorAll('.msg[data-mid]'), function (el) {
+      var ts = el.querySelector('.ts'), mid = el.getAttribute('data-mid');
+      if (!ts || !/^\d+$/.test(mid) || ts.querySelector('.calQ')) return;
+      ts.insertAdjacentHTML('beforeend', '<button type="button" class="q-btn calQ" data-mid="' + mid + '">排進行事曆</button>');
+    });
+    if (REC.cid !== t.contactId) { REC = { cid: t.contactId, list: [], loading: false, ask: '', note: {} }; loadRecs(t.contactId); }
+    drawTags();
+  }
+  function loadRecs(cid) {
+    REC.loading = true;
+    call({ op: 'calendarRecords', contactId: cid }).then(function (d) {
+      if (REC.cid !== cid) return; REC.loading = false;
+      if (d.ok && Array.isArray(d.records)) { REC.list = d.records; drawTags(); }
+    }, function () { if (REC.cid === cid) REC.loading = false; });
+  }
+  function tagHtml(r, side) {
+    var gone = r.status === 'cancelled', link = r.mode === 'calendar' ? yzG.httpsUrl(r.htmlLink) : '';
+    var h = '<div class="cal-tag ' + side + (gone ? ' gone' : '') + '" data-rid="' + esc(r.id) + '"><svg aria-hidden="true"><use href="#icon-calendar"/></svg>'
+      + '<span class="cal-w">' + (gone ? '已取消' : (r.mode === 'ics' ? '已排進行事曆（行事曆檔）' : '已排進行事曆')) + ' ' + esc(whenText(r)) + '</span>'
+      + '<span class="cal-t">' + esc(r.title || '') + '</span>';
+    if (link && !gone) h += '<a href="' + esc(link) + '" target="_blank" rel="noopener">在 Google 日曆開啟</a>';
+    if (r.mine && !gone && REC.ask !== r.id) h += '<button type="button" class="q-btn calX" data-rid="' + esc(r.id) + '">取消</button>';
+    if (REC.ask === r.id) h += '<div class="gk-ask">確定要取消這筆嗎？' + (r.mode === 'calendar' ? '會從你的 Google 行事曆刪掉。' : '') + '<div class="row"><button type="button" class="btn small calXok" data-rid="' + esc(r.id) + '">確定取消</button><button type="button" class="btn ghost small calXno">不要</button></div></div>';
+    if (REC.note[r.id]) h += '<div class="small" style="flex-basis:100%">' + esc(REC.note[r.id]) + '</div>';
+    return h + '</div>';
+  }
+  function drawTags() {
+    var chat = $('chat'); if (!chat || cur !== REC.cid) return;
+    Array.prototype.forEach.call(chat.querySelectorAll('.cal-tag'), function (e) { e.remove(); });
+    var top = [];
+    REC.list.slice().reverse().forEach(function (r) {   // 後端新到舊；同一則底下照時間舊到新
+      if (!r || !r.id) return;
+      var el = r.messageId && /^\d+$/.test(String(r.messageId)) ? chat.querySelector('.msg[data-mid="' + r.messageId + '"]') : null;
+      if (!el) { top.push(r); return; }
+      var after = el; while (after.nextElementSibling && after.nextElementSibling.classList.contains('cal-tag')) after = after.nextElementSibling;
+      after.insertAdjacentHTML('afterend', tagHtml(r, el.classList.contains('out') ? 'out' : 'in'));
+    });
+    if (top.length) {   // 沒有對應訊息（或那則已不在畫面上的範圍）的掛在對話頂端
+      var first = chat.querySelector('.msg.event');
+      var html = top.map(function (r) { return tagHtml(r, 'top'); }).join('');
+      if (first) first.insertAdjacentHTML('afterend', html); else chat.insertAdjacentHTML('afterbegin', html);
+    }
+  }
+  function cancelRec(rid, btn) {
+    busy(btn, true, '取消中');
+    call({ op: 'calendarCancel', recordId: rid }).then(function (d) {
+      REC.ask = '';
+      if (d.ok) REC.note[rid] = d.removedFromCalendar === false && d.note ? String(d.note) : '';
+      else REC.note[rid] = d.message ? String(d.message) : '沒有取消成功，請稍後再試。';
+      loadRecs(REC.cid); drawTags();
+    }, function (e) { REC.ask = ''; REC.note[rid] = exErr(e); drawTags(); });
+  }
+
+  // ── 確認卡
+  function hmOptions(val, emptyLabel) {
+    val = String(val || ''); var ok = /^([01]\d|2[0-3]):[0-5]\d$/.test(val), seen = false, opts = [];
+    for (var m = 0; m < 1440; m += 15) { var v = ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2); if (v === val) seen = true; opts.push(v); }
+    if (ok && !seen) { opts.push(val); opts.sort(); }
+    return '<option value=""' + (ok ? '' : ' selected') + '>' + esc(emptyLabel) + '</option>' + opts.map(function (v) { return '<option value="' + v + '"' + (v === val ? ' selected' : '') + '>' + v + '</option>'; }).join('');
+  }
+  function remindOptions(val) {
+    var list = [[null, '照行事曆預設'], [0, '開始時'], [10, '10 分鐘前'], [30, '30 分鐘前'], [60, '1 小時前'], [1440, '1 天前']];
+    if (val !== null && val !== undefined && !list.some(function (x) { return x[0] === val; })) list.push([val, val + ' 分鐘前']);
+    return list.map(function (x) { var v = x[0] === null ? '' : String(x[0]); return '<option value="' + v + '"' + (x[0] === (val === undefined ? null : val) ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('');
+  }
+  function closeCard() { var b = $('calBox'); if (b) b.remove(); F = null; }
+  function shell(inner) {
+    var b = $('calBox');
+    if (!b) { b = document.createElement('div'); b.id = 'calBox'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', '排進行事曆'); document.body.appendChild(b); b.addEventListener('click', onClick); b.addEventListener('input', onInput); b.addEventListener('change', onInput); }
+    b.innerHTML = '<div class="cal-in"><div class="cal-hd"><b>排進行事曆</b><button type="button" class="btn link" data-c="close">關閉</button></div>' + inner + '</div>';
+  }
+  function openDraft(cid, mid) {
+    F = { cid: cid, mid: mid, stage: 'loading' };
+    shell('<div class="loading"><span class="spin"></span>AI 正在讀這則訊息，約 2 到 10 秒</div>');
+    call({ op: 'calendarDraft', contactId: cid, messageId: mid }).then(function (d) {
+      if (!F || F.cid !== cid || F.mid !== mid) return;
+      if (!d.ok || !d.draft) {
+        var why = d.error === 'contact_not_found' || d.error === 'message_not_found' ? '這則訊息找不到了，請關掉後按對話的「重新整理」再試。' : (d.message ? String(d.message) : '草擬沒有成功，請再試一次。');
+        shell('<div class="ns-msg err">' + esc(why) + '</div><div class="actions"><button type="button" class="btn" data-c="retry">再試一次</button><button type="button" class="btn ghost" data-c="close">關閉</button></div>');
+        return;
+      }
+      var x = d.draft;
+      F = { cid: cid, mid: String(x.messageId || mid), stage: 'edit', kinds: Array.isArray(x.kinds) ? x.kinds : [],
+        kind: String(x.kind || ''), target: String(x.target || ''), subject: String(x.subject || ''), title: String(x.title || ''),
+        allDay: !!x.allDay, startDate: String(x.startDate || ''), startTime: String(x.startTime || ''), endDate: String(x.endDate || ''), endTime: String(x.endTime || ''),
+        location: String(x.location || ''), locationSource: String(x.locationSource || ''), profileLocation: String(x.profileLocation || ''), notes: String(x.notes || ''),
+        reminder: x.reminderMinutes === null || x.reminderMinutes === undefined ? null : Number(x.reminderMinutes),
+        warnings: Array.isArray(x.warnings) ? x.warnings : [], timeHint: String(x.timeHint || ''), heard: x.heard || {},
+        dups: Array.isArray(d.duplicates) ? d.duplicates : [], dest: d.destination || dest(), errs: {}, msg: '', ask: null, titleSeq: 0 };
+      F.needDate = !F.startDate; F.needTime = !F.startTime;
+      drawCard();
+    }, function (e) {
+      if (!F || F.cid !== cid) return;
+      shell('<div class="ns-msg err">' + esc(/連線已失效|請先進入/.test(String(e && e.message)) ? '登入已失效，請重新進入。' : '網路連線失敗或等太久，請再試一次。') + '</div><div class="actions"><button type="button" class="btn" data-c="retry">再試一次</button><button type="button" class="btn ghost" data-c="close">關閉</button></div>');
+    });
+  }
+  function ferr(k) { return '<div class="cal-ferr" data-ferr="' + k + '">' + esc(F.errs[k] || '') + '</div>'; }
+  function drawCard() {
+    if (!F) return;
+    var h = '', w = F.warnings.map(function (k) { return k === 'time_vague' ? (F.timeHint ? '對方說「' + F.timeHint + '」，請填幾點。' : '對方講的時間不明確，請填幾點。') : WARN[k]; }).filter(Boolean);
+    if (w.length) h += '<div class="cal-warn">' + w.map(esc).join('<br>') + '</div>';
+    var hd = F.heard || {}, said = [hd.dateText, hd.startTimeText].filter(Boolean).join(' ') + (hd.endTimeText ? ' 到 ' + hd.endTimeText : '');
+    if (said.trim()) h += '<div class="cal-heard">對方說：' + esc(said) + '</div>';
+    if (F.dups.length) h += '<div class="cal-warn">這件事可能已經在行事曆。這位同一天已經有：<br>' + F.dups.map(function (r) { return esc((r.title || '') + '，' + whenText(r)); }).join('<br>') + '</div>';
+    if (F.kinds.length) h += '<div class="cal-f"><label for="calKind">類型</label><select id="calKind" data-k="kind">' + (F.kind && F.kinds.indexOf(F.kind) >= 0 ? '' : '<option value="" selected>請選類型</option>') + F.kinds.map(function (k) { return '<option value="' + esc(k) + '"' + (k === F.kind ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' + ferr('kind') + '</div>';
+    h += '<div class="cal-f cal-two"><div><label class="cal-l" for="calTarget">對象</label><input type="text" id="calTarget" data-k="target" maxlength="40" value="' + esc(F.target) + '"></div>'
+      + '<div><label class="cal-l" for="calSubject">事由</label><input type="text" id="calSubject" data-k="subject" maxlength="60" placeholder="例如：場勘" value="' + esc(F.subject) + '">' + ferr('subject') + '</div></div>';
+    h += '<div class="cal-title">標題：<b id="calTitle">' + esc(F.title || '（填好事由後自動產生）') + '</b><div class="ns-d">標題照公司的格式自動組，改上面三格就會跟著變。</div></div>';
+    h += '<label class="cal-all"><input type="checkbox" data-k="allDay"' + (F.allDay ? ' checked' : '') + '>全天</label>';
+    var needD = F.needDate && !F.startDate, needT = F.needTime && !F.startTime && !F.allDay;
+    h += '<div class="cal-f"><span class="cal-l">開始</span><div class="cal-two"><input type="date" data-k="startDate" aria-label="開始日期" value="' + esc(F.startDate) + '"' + (needD ? ' class="cal-need"' : '') + '>'
+      + (F.allDay ? '' : '<select data-k="startTime" aria-label="開始時間"' + (needT ? ' class="cal-need"' : '') + '>' + hmOptions(F.startTime, '請選時間') + '</select>') + '</div>'
+      + '<div class="cal-hint">' + (needD && needT ? '日期和時間換算不出來，請自己填。' : needD ? '日期換算不出來，請自己填。' : needT ? '時間換算不出來，請自己填。' : '') + '</div>' + ferr('startDate') + ferr('startTime') + '</div>';
+    var dm = Number(ST.d && ST.d.settings && ST.d.settings.defaultMinutes) || 60;
+    h += '<div class="cal-f"><span class="cal-l">結束</span><div class="cal-two"><input type="date" data-k="endDate" aria-label="結束日期" value="' + esc(F.endDate) + '">'
+      + (F.allDay ? '' : '<select data-k="endTime" aria-label="結束時間">' + hmOptions(F.endTime, '自動（開始後 ' + dm + ' 分鐘）') + '</select>') + '</div>' + ferr('endDate') + ferr('endTime') + '</div>';
+    var useProf = F.profileLocation && F.profileLocation !== F.location;
+    h += '<div class="cal-f"><label for="calLoc">地點</label><input type="text" id="calLoc" data-k="location" maxlength="300" value="' + esc(F.location) + '">'
+      + (useProf ? '<button type="button" class="btn link" data-c="prof" style="padding-left:0">改用客戶檔案地址：' + esc(F.profileLocation) + '</button>' : '') + '</div>';
+    h += '<div class="cal-f"><label for="calNotes">備註</label><textarea id="calNotes" data-k="notes" rows="2" maxlength="2000">' + esc(F.notes) + '</textarea></div>';
+    h += '<div class="cal-f"><label for="calRem">提醒</label><select id="calRem" data-k="reminder">' + remindOptions(F.reminder) + '</select>' + ferr('reminder') + '</div>';
+    var ds = F.dest || {};
+    if (ds.mode === 'calendar') h += '<div class="cal-dest">按確定會直接寫進「' + esc(ds.calendarName || '主要行事曆') + '」' + (ds.accountEmail ? '（' + esc(ds.accountEmail) + '）' : '') + '。</div>';
+    else h += '<div class="cal-dest">你還沒連結 Google 行事曆：按確定後會給你' + (yzG.NATIVE ? '「加入 Google 日曆」連結' : '行事曆檔下載與「加入 Google 日曆」連結') + '。<button type="button" class="btn link" data-c="gk" style="padding-left:2px">到設定頁連結 Google 行事曆</button></div>';
+    if (F.ask) h += '<div class="gk-ask">這件事可能已經在行事曆：<br>' + F.ask.map(function (r) { return esc((r.title || '') + '，' + whenText(r)); }).join('<br>') + '<br>仍要再建一筆嗎？<div class="row"><button type="button" class="btn small" data-c="force">仍要建立</button><button type="button" class="btn ghost small" data-c="close">不建了</button></div></div>';
+    h += '<div class="ns-msg err" id="calMsg">' + esc(F.msg || '') + '</div>' + (F.msgHtml || '');
+    if (!F.ask) h += '<div class="actions"><button type="button" class="btn main" data-c="ok">' + (ds.mode === 'calendar' ? '確定排進行事曆' : '確定，產生行事曆檔') + '</button><button type="button" class="btn ghost" data-c="close">取消</button></div>';
+    shell(h);
+  }
+  var titleTimer = null;
+  function onInput(ev) {
+    var t = ev.target, k = t && t.getAttribute && t.getAttribute('data-k'); if (!F || F.stage !== 'edit' || !k) return;
+    if (k === 'allDay') { F.allDay = t.checked; if (F.allDay && !F.endDate) F.endDate = F.startDate; drawCard(); return; }
+    if (k === 'reminder') F.reminder = t.value === '' ? null : Number(t.value);
+    else F[k] = t.value;
+    if (F.errs[k]) { F.errs[k] = ''; var fe = document.querySelector('#calBox [data-ferr="' + k + '"]'); if (fe) fe.textContent = ''; }
+    if (t.classList.contains('cal-need') && t.value) t.classList.remove('cal-need');
+    if (k === 'startDate' && (!F.endDate || F.endDate < F.startDate)) { F.endDate = F.startDate; var ed = document.querySelector('#calBox [data-k="endDate"]'); if (ed) ed.value = F.endDate; }
+    if (k === 'kind' || k === 'target' || k === 'subject') {
+      clearTimeout(titleTimer); var seq = ++F.titleSeq, f0 = F;
+      titleTimer = setTimeout(function () {
+        call({ op: 'calendarTitle', kind: f0.kind, target: f0.target, subject: f0.subject }).then(function (d) {
+          if (F !== f0 || seq !== f0.titleSeq || !d.ok) return;
+          f0.title = String(d.title || ''); var el = $('calTitle'); if (el) el.textContent = f0.title || '（填好事由後自動產生）';
+        }, function () {});
+      }, 300);
+    }
+  }
+  function localCheck() {
+    var e = {};
+    if (F.kinds.length && !F.kind) e.kind = '請選類型。';
+    if (!F.subject.trim()) e.subject = '請填事由。';
+    if (!F.startDate) e.startDate = '請選開始日期。';
+    if (!F.allDay && !F.startTime) e.startTime = '請選開始時間，或改成全天。';
+    if (F.endTime && !F.allDay && !F.endDate) F.endDate = F.startDate;
+    return e;
+  }
+  function payload(force, mode) {
+    var p = { op: 'calendarCreate', contactId: F.cid, messageId: F.mid, kind: F.kind, target: F.target.trim(), subject: F.subject.trim(), allDay: !!F.allDay, startDate: F.startDate,
+      location: F.location.trim(), notes: F.notes, reminderMinutes: F.reminder, force: !!force, mode: mode || 'auto' };
+    if (F.allDay) p.endDate = F.endDate || F.startDate;
+    else { p.startTime = F.startTime; p.endTime = F.endTime || ''; if (F.endTime) p.endDate = F.endDate || F.startDate; }
+    return p;
+  }
+  function icsButtons(d) {
+    var h = '', g = yzG.httpsUrl(d.googleUrl);
+    if (!yzG.NATIVE && d.ics) h += '<button type="button" class="btn" data-c="ics">下載 .ics（Apple、Outlook 等）</button>';
+    if (g) h += '<a class="btn ghost" href="' + esc(g) + '" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">加入 Google 日曆</a>';
+    return h ? '<div class="actions">' + h + '</div>' + (yzG.NATIVE && d.ics ? '<div class="ns-d">App 裡不能下載檔案，請用「加入 Google 日曆」，或改用網頁版下載行事曆檔。</div>' : '') : '';
+  }
+  function downloadIcs() {
+    var d = F && F.icsData; if (!d || !d.ics) return;
+    var name = /^[A-Za-z0-9._-]{1,80}\.ics$/.test(String(d.filename || '')) ? d.filename : 'event.ics';
+    var url = URL.createObjectURL(new Blob([String(d.ics)], { type: 'text/calendar;charset=utf-8' })), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+  function showDone(d) {
+    var r = d.record || {}, h = '<div class="cal-done">';
+    if (d.mode === 'calendar') {
+      var link = yzG.httpsUrl(d.htmlLink || r.htmlLink);
+      h += '<b>已排進行事曆</b><div>' + esc(r.title || '') + '</div><div class="small muted">' + esc(whenText(r)) + (r.calendarName ? '，' + esc(r.calendarName) : '') + '</div>'
+        + '<div class="actions">' + (link ? '<a class="btn ghost" href="' + esc(link) + '" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">在 Google 日曆開啟</a>' : '') + '<button type="button" class="btn" data-c="close">完成</button></div>';
+    } else {
+      F.icsData = d;
+      var why = d.reason === 'feature_off' ? '你的 Google 行事曆功能沒有開，' : d.reason === 'not_linked' ? '你還沒連結 Google 行事曆，' : '';
+      h += '<b>已記下這件事</b><div>' + esc(r.title || '') + '</div><div class="small muted">' + esc(whenText(r)) + '</div>'
+        + '<div class="small" style="margin-top:6px">' + esc(why + '請用下面的按鈕加進你的行事曆。') + '</div>' + icsButtons(d)
+        + '<div class="actions"><button type="button" class="btn ghost" data-c="close">完成</button></div>';
+    }
+    F.stage = 'done'; shell(h + '</div>');
+    loadRecs(F.cid);
+  }
+  function submit(force, mode) {
+    if (!F || F.stage !== 'edit') return;
+    F.errs = localCheck(); F.msg = ''; F.msgHtml = '';
+    if (Object.keys(F.errs).length) { F.ask = null; drawCard(); return; }
+    if (!force && F.dups.length && !F.askedDup) { F.ask = F.dups; F.askedDup = true; drawCard(); return; }
+    var b = document.querySelector('#calBox [data-c="ok"],#calBox [data-c="force"],#calBox [data-c="icsmode"]'); if (b) busy(b, true, '建立中');
+    F.stage = 'sending';
+    call(payload(force, mode)).then(function (d) {
+      if (!F) return; F.stage = 'edit'; F.ask = null;
+      if (d.ok) { showDone(d); return; }
+      var e = String(d.error || '');
+      if (e === 'duplicate') { F.ask = Array.isArray(d.existing) && d.existing.length ? d.existing : [{ title: d.message || '' }]; drawCard(); return; }
+      if (FIELD[e]) { F.errs[FIELD[e]] = d.message ? String(d.message) : FIELD_MSG[e]; drawCard(); return; }
+      if (e === 'reauth_required') {
+        F.msg = d.message ? String(d.message) : 'Google 授權失效了，請到設定頁重新開啟行事曆，或改下載 .ics。';
+        F.msgHtml = '<div class="actions"><button type="button" class="btn ghost" data-c="gk">到設定頁重新授權</button><button type="button" class="btn ghost" data-c="icsmode">改用行事曆檔</button></div>';
+        drawCard(); return;
+      }
+      if (d.ics || d.googleUrl) { F.icsData = d; F.msg = d.message ? String(d.message) : 'Google 行事曆暫時連不上。'; F.msgHtml = '<div class="small" style="margin-top:4px">可以先用下面的按鈕自己加：</div>' + icsButtons(d); drawCard(); return; }
+      if (e === 'contact_not_found' || e === 'message_not_found') { F.msg = '這則訊息找不到了，請關掉後按對話的「重新整理」再試。'; drawCard(); return; }
+      F.msg = d.message ? String(d.message) : '沒有建立成功，請稍後再試。'; drawCard();
+    }, function (err) { if (!F) return; F.stage = 'edit'; F.msg = exErr(err); drawCard(); });
+  }
+  function onClick(ev) {
+    var t = ev.target && ev.target.closest ? ev.target.closest('[data-c]') : null; if (!t) return;
+    var c = t.getAttribute('data-c');
+    if (c === 'close') closeCard();
+    else if (c === 'retry' && F) openDraft(F.cid, F.mid);
+    else if (c === 'ok') submit(false);
+    else if (c === 'force') { if (F) F.stage = 'edit'; submit(true); }
+    else if (c === 'icsmode') submit(true, 'ics');
+    else if (c === 'ics') downloadIcs();
+    else if (c === 'prof' && F) { F.location = F.profileLocation; drawCard(); }
+    else if (c === 'gk') { if (window.yzGk) yzGk.open(); }
+  }
+  document.addEventListener('click', function (ev) {
+    var t = ev.target && ev.target.closest ? ev.target.closest('.calQ,.calX,.calXok,.calXno') : null; if (!t) return;
+    ev.preventDefault();
+    if (t.classList.contains('calQ')) { if (cur && CID_RE.test(cur)) openDraft(cur, t.getAttribute('data-mid')); }
+    else if (t.classList.contains('calX')) { REC.ask = t.getAttribute('data-rid'); drawTags(); }
+    else if (t.classList.contains('calXno')) { REC.ask = ''; drawTags(); }
+    else cancelRec(t.getAttribute('data-rid'), t);
+  });
+  return { paint: paint, refresh: function () { if (REC.cid) loadRecs(REC.cid); } };
+})();
+yzG.start();
 </script>
 
 <div id="imgZoomBox" role="dialog" aria-label="照片檢視">
