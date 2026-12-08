@@ -4196,7 +4196,7 @@ var yzHb = (function () {
    兌換碼、驗證值、權杖不寫 console、不留在網址或 localStorage；後端回的網址只收 https，文字一律 esc()。
    App 殼（Capacitor）裡 Google 不允許內嵌畫面登入，殼也還沒接自訂協定返回頁，所以殼內不發起授權，只說明改用網頁版。 */
 var yzG = (function () {
-  var VKEY = 'yz_g_verifier', OFF_KEY = 'yz_g_signin_off', OFF_MS = 6 * 3600000;
+  var VKEY = 'yz_g_verifier', OFF_KEY = 'yz_g_signin_off', OFF_MS = 30 * 60000;
   var WEB_URL = 'https://waynelin-yuzhi.github.io/yuzhi-liff/inbox/';
   var NATIVE = document.documentElement.classList.contains('yz-native');
   var GERR = {
@@ -4245,7 +4245,7 @@ var yzG = (function () {
   function pub(gs) {
     var ac = (typeof AbortController !== 'undefined') ? new AbortController() : null; if (ac) setTimeout(function () { ac.abort(); }, 20000);
     return fetch(CFG.engine, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ googleSignIn: gs }), signal: ac ? ac.signal : undefined })
-      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'http_' + r.status }; }); });
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'http_' + r.status }; }).then(function (d) { d = (d && typeof d === 'object') ? d : { ok: false, error: 'http_' + r.status }; d.__status = r.status; return d; }); });
   }
 
   // 返回頁：載入當下就讀網址並清掉，之後才做任何網路請求
@@ -4269,9 +4269,11 @@ var yzG = (function () {
       note.innerHTML = esc('App 裡暫時不能用 Google 登入（Google 不允許在 App 內的畫面登入）。請用上面的信箱驗證碼登入；或用手機瀏覽器開啟網頁版，再用 Google 登入。') + copyRow('gGate');
       return;
     }
-    if (offRecent()) { btn.disabled = true; note.textContent = '目前還不能用 Google 登入，請用上面的信箱驗證碼登入。'; return; }
+    if (offRecent()) { btn.disabled = true; note.innerHTML = esc('目前還不能用 Google 登入，請用上面的信箱驗證碼登入。') + ' <button type="button" class="btn link" id="gRecheck" style="padding:0 2px">重新檢查</button>'; return; }
     btn.disabled = false; note.textContent = '';
   }
+  var OFF_CODES = { signin_off: 1, not_configured: 1, client_unavailable: 1 };
+  document.addEventListener('click', function (ev) { if (ev.target && ev.target.id === 'gRecheck') { try { localStorage.removeItem(OFF_KEY); } catch (e) {} paintGate(); startSignin(); } });
   function startSignin() {
     if (NATIVE || btn.disabled || btn.classList.contains('busy')) return;
     gateSay(''); busy(btn, true, '前往 Google');
@@ -4280,11 +4282,11 @@ var yzG = (function () {
       if (u) { go(u); return; }
       dropVerifier(); busy(btn, false);
       if (d && d.ok) { gateSay('後台給的登入網址不是 Google 的，已停止。請改用驗證碼登入，並告訴系統管理員。', true); return; }
-      var e = String((d && d.error) || '');
-      if (e === 'busy' || e === 'store_failed' || e === 'server_error') { gateSay(d.message ? String(d.message) : '登入服務暫時有問題，請稍後再試，或改用驗證碼登入。', true); return; }
-      // 沒開放、沒設定好、外殼不開放，或後端還不認得這個動作（401、不是 JSON、陌生代號）：這段時間都顯示成不可用，不讓人一直按一直失敗
-      try { localStorage.setItem(OFF_KEY, String(Date.now())); } catch (eS) {}
-      paintGate();
+      var e = String((d && d.error) || ''), st = Number((d && d.__status) || 0);
+      // 確定還沒開、或後端不認得這個動作（401、404、op_invalid）：記 30 分鐘旗標顯示成不可用，旁邊有「重新檢查」
+      if (OFF_CODES[e] || st === 401 || st === 404 || /op_invalid$/.test(e)) { try { localStorage.setItem(OFF_KEY, String(Date.now())); } catch (eS) {} paintGate(); return; }
+      // 其他（busy、store_failed、server_error、signin_failed、internal_error、5xx、429、陌生回應）都當暫時錯誤：只說稍後再試，不鎖按鈕
+      gateSay(d && d.message ? String(d.message) : '登入服務暫時有問題，請稍後再試，或改用驗證碼登入。', true);
     }).catch(function () { dropVerifier(); busy(btn, false); gateSay('網路連線失敗，確認網路後再試。', true); });
   }
   if (btn) btn.onclick = startSignin;
@@ -4643,7 +4645,7 @@ var yzCal = (function () {
   }
   function unlock(msg) {   // 那一筆已取消、已被刪、或不能沿用：解鎖讓使用者改內容後建新的一筆（不帶 recordId）
     if (F.retryRecordId) delete LASTPAY[F.retryRecordId];
-    F.retryRecordId = ''; F.unknown = false; F.lockedPay = null; F.unknownMsg = ''; F.cancelAsk = false; F.dest = dest(); F.msg = msg || ''; F.msgHtml = '';
+    F.retryRecordId = ''; F.unknown = false; F.lockedPay = null; F.unknownMsg = ''; F.cancelAsk = false; F.noRetry = false; F.dest = dest(); F.msg = msg || ''; F.msgHtml = '';
     if (!F.kinds.length) F.kinds = ((ST.d && ST.d.settings && ST.d.settings.kinds) || []).slice();
   }
   function cancelLocked(btn) {   // 鎖住的確認卡上「取消這筆」
@@ -4657,13 +4659,24 @@ var yzCal = (function () {
       drawCard();
     }, function (e) { if (F !== f0) return; F.stage = 'edit'; F.cancelAsk = false; F.msg = exErr(e); drawCard(); });
   }
+  function cancelPrev() {   // record_changed 後卡上的「先取消上一筆」
+    var f0 = F, rid = F.prevRid; if (!rid) return;
+    F.stage = 'sending'; F.prevCancelAsk = false; drawCard();
+    call({ op: 'calendarCancel', recordId: rid }).then(function (d) {
+      if (REC.cid === f0.cid) loadRecs(f0.cid);
+      if (F !== f0) return; F.stage = 'edit';
+      if (d.ok) { delete LASTPAY[rid]; F.prevRid = ''; F.prevAsk = false; F.msg = '上一筆已取消。' + (d.recordSync === 'failed' && d.message ? String(d.message) : '') + '可以按確定建新的一筆。'; }
+      else F.msg = d.error === 'event_conflict' ? '行事曆上那一筆不是上一筆紀錄建的，沒有刪除，請自己到行事曆處理。' : (d.message ? String(d.message) : '沒有取消成功，請稍後再試。');
+      drawCard();
+    }, function (e) { if (F !== f0) return; F.stage = 'edit'; F.msg = exErr(e); drawCard(); });
+  }
   function cancelDup(rid) {   // 去重提示裡「先去取消那一筆」
     var f0 = F; F.stage = 'sending'; F.dupAsk = ''; drawCard();
     call({ op: 'calendarCancel', recordId: rid }).then(function (d) {
       if (REC.cid === f0.cid) loadRecs(f0.cid);
       if (F !== f0) return; F.stage = 'edit';
       var drop = function (a) { return (a || []).filter(function (x) { return x.id !== rid; }); };
-      if (d.ok) { delete LASTPAY[rid]; F.dups = drop(F.dups); F.ask = F.ask ? drop(F.ask) : null; if (F.ask && !F.ask.length) F.ask = null; F.msg = '那一筆已取消。' + (d.recordSync === 'failed' && d.message ? String(d.message) : ''); }
+      if (d.ok) { delete LASTPAY[rid]; if (F.prevRid === rid) { F.prevRid = ''; F.prevAsk = false; } F.dups = drop(F.dups); F.ask = F.ask ? drop(F.ask) : null; if (F.ask && !F.ask.length) F.ask = null; F.msg = '那一筆已取消。' + (d.recordSync === 'failed' && d.message ? String(d.message) : ''); }
       else F.msg = d.error === 'event_conflict' ? '行事曆上那一筆不是那筆紀錄建的，沒有刪除，請自己到行事曆處理。' : (d.message ? String(d.message) : '沒有取消成功，請稍後再試。');
       drawCard();
     }, function (e) { if (F !== f0) return; F.stage = 'edit'; F.msg = exErr(e); drawCard(); });
@@ -4717,13 +4730,13 @@ var yzCal = (function () {
   // 結果不明：內容鎖住只顯示摘要，只給「再試一次（原樣重送、帶同一個 recordId）」與「取消這筆」
   function drawLocked() {
     var sending = F.stage === 'sending', h = '';
-    h += '<div class="cal-warn">' + esc(F.unknownMsg || '不確定有沒有寫進去。請先到 Google 行事曆確認，確認沒有再按「到行事曆確認後，沒有的話再試一次」；會沿用同一筆，不會重複建立。') + '</div>';
+    h += '<div class="cal-warn">' + esc(F.unknownMsg || '不確定有沒有寫進去。請先到 Google 行事曆確認有沒有這一筆；沒有的話請按「到行事曆確認後，沒有的話再試一次」。') + '</div>';
     h += '<div class="cal-done" style="border-left-color:#B8893E"><b>' + esc(F.title || F.subject) + '</b><div class="small muted">' + esc(whenText({ allDay: F.allDay, startDate: F.startDate, startTime: F.startTime, endDate: F.endDate || F.startDate, endTime: F.endTime })) + '</div>'
       + (F.location ? '<div class="small">地點：' + esc(F.location) + '</div>' : '') + (F.notes ? '<div class="small">備註：' + esc(F.notes) + '</div>' : '') + '</div>';
     h += '<div class="ns-d" style="margin-top:8px">這筆的內容先鎖住，重送時才會跟上一次完全一樣。要改內容，請先「取消這筆」，再重新排一次。</div>';
-    h += '<div class="ns-msg err" id="calMsg">' + esc(F.msg || '') + '</div>';
+    h += '<div class="ns-msg err" id="calMsg">' + esc(F.msg || '') + '</div>' + (F.msgHtml || '');
     if (F.cancelAsk) h += '<div class="gk-ask">確定要取消這筆嗎？如果已經寫進 Google 行事曆，會一起刪掉。<div class="row"><button type="button" class="btn small" data-c="cancelrecok"' + (sending ? ' disabled' : '') + '>' + (sending ? '<span class="spin"></span>取消中' : '確定取消') + '</button><button type="button" class="btn ghost small" data-c="cancelrecno">不要</button></div></div>';
-    else h += '<div class="actions"><button type="button" class="btn main" data-c="ok"' + (sending || !F.retryRecordId ? ' disabled' : '') + '>' + (sending ? '<span class="spin"></span>處理中' : '到行事曆確認後，沒有的話再試一次') + '</button><button type="button" class="btn ghost" data-c="cancelrec"' + (sending || !F.retryRecordId ? ' disabled' : '') + '>取消這筆</button></div>';
+    else h += '<div class="actions"><button type="button" class="btn main" data-c="ok"' + (sending || !F.retryRecordId || F.noRetry ? ' disabled' : '') + '>' + (sending ? '<span class="spin"></span>處理中' : '到行事曆確認後，沒有的話再試一次') + '</button><button type="button" class="btn ghost" data-c="cancelrec"' + (sending || !F.retryRecordId ? ' disabled' : '') + '>取消這筆</button></div>';
     shell(h);
   }
   function dupLine(r) {
@@ -4743,6 +4756,11 @@ var yzCal = (function () {
     var hd = F.heard || {}, said = [hd.dateText, hd.startTimeText].filter(Boolean).join(' ') + (hd.endTimeText ? ' 到 ' + hd.endTimeText : '');
     if (said.trim()) h += '<div class="cal-heard">對方說：' + esc(said) + '</div>';
     if (F.dups.length) h += '<div class="cal-warn">這件事可能已經在行事曆。這位同一天已經有：<br>' + F.dups.map(function (r) { return esc((r.title || '') + '，' + whenText(r)) + (r.status === 'unknown' || r.status === 'pending' ? '（這一筆不確定有沒有寫進去）' : ''); }).join('<br>') + '</div>';
+    if (F.prevRid) {
+      h += '<div class="cal-warn">' + esc(F.prevBuilt ? '上一筆已經建好在行事曆上。要改內容，建議先取消上一筆，再按確定建新的一筆。' : '上一筆還不確定有沒有寫進去。請先到行事曆確認；建議先取消上一筆，再按確定建新的一筆，以免變成兩筆。')
+        + (F.prevCancelAsk ? '<div class="row"><span>確定取消上一筆嗎？</span><button type="button" class="btn small" data-c="prevcancelok">確定取消</button><button type="button" class="btn ghost small" data-c="prevcancelno">不要</button></div>'
+          : ' <button type="button" class="btn link" data-c="prevcancel" style="padding:0 2px">先取消上一筆</button>') + '</div>';
+    }
     if (F.kinds.length) h += '<div class="cal-f"><label for="calKind">類型</label><select id="calKind" data-k="kind">' + (F.kind && F.kinds.indexOf(F.kind) >= 0 ? '' : '<option value="" selected>請選類型</option>') + F.kinds.map(function (k) { return '<option value="' + esc(k) + '"' + (k === F.kind ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' + ferr('kind') + '</div>';
     h += '<div class="cal-f cal-two"><div><label class="cal-l" for="calTarget">對象</label><input type="text" id="calTarget" data-k="target" maxlength="40" value="' + esc(F.target) + '"></div>'
       + '<div><label class="cal-l" for="calSubject">事由</label><input type="text" id="calSubject" data-k="subject" maxlength="60" placeholder="例如：場勘" value="' + esc(F.subject) + '">' + ferr('subject') + '</div></div>';
@@ -4766,7 +4784,8 @@ var yzCal = (function () {
     var sending = F.stage === 'sending', cool = F.coolUntil && Date.now() < F.coolUntil;
     if (F.ask) h += '<div class="gk-ask">這件事可能已經在行事曆：<br>' + F.ask.map(dupLine).join('<br>') + '<br>仍要再建新的一筆嗎？<div class="row"><button type="button" class="btn small" data-c="force"' + (sending ? ' disabled' : '') + '>' + (sending ? '<span class="spin"></span>建立中' : '仍要建立') + '</button><button type="button" class="btn ghost small" data-c="close">不建了</button></div></div>';
     h += '<div class="ns-msg err" id="calMsg">' + esc(F.msg || '') + '</div>' + (F.msgHtml || '');
-    if (!F.ask) {
+    if (F.prevAsk && !F.ask) h += '<div class="gk-ask">上一筆還沒取消。' + (F.prevBuilt ? '它已經在行事曆上，' : '如果它其實已經寫進行事曆，') + '再建會變成兩筆。仍要建立新的一筆嗎？<div class="row"><button type="button" class="btn small" data-c="prevforce"' + (sending ? ' disabled' : '') + '>仍要建立新的一筆</button><button type="button" class="btn ghost small" data-c="prevno">先不要</button></div></div>';
+    else if (!F.ask) {
       var lbl = sending ? '<span class="spin"></span>建立中' : cool ? '請稍後再試' : (ds.mode === 'calendar' ? '確定排進行事曆' : '確定，產生行事曆檔');
       h += '<div class="actions"><button type="button" class="btn main" data-c="ok"' + (sending || cool ? ' disabled' : '') + '>' + lbl + '</button><button type="button" class="btn ghost" data-c="close">取消</button></div>';
     }
@@ -4855,6 +4874,7 @@ var yzCal = (function () {
       F.errs = localCheck();
       if (Object.keys(F.errs).length) { F.ask = null; drawCard(); return; }
       if (!force && F.dups.length && !F.askedDup) { F.ask = F.dups; F.askedDup = true; drawCard(); return; }
+      if (F.prevRid && !F.prevAck) { F.prevAsk = true; drawCard(); return; }
       p = payload(force, mode);   // 新的一筆：不帶 recordId
     }
     F.stage = 'sending'; drawCard();   // 送出中：按鈕真的停用
@@ -4880,8 +4900,30 @@ var yzCal = (function () {
         unlock((d.message ? String(d.message) : '上一筆不能沿用。') + '確認內容後按確定，會建立新的一筆。');
         drawCard(); if (REC.cid === F.cid) loadRecs(F.cid); return;
       }
-      if (e === 'record_changed' || e === 'event_conflict') {   // 不寫入：維持不確定、內容鎖住，可以取消這筆
-        F.msg = d.message ? String(d.message) : '上一筆還不確定有沒有寫進去，請先到行事曆確認，或取消這筆再建新的。';
+      if (e === 'record_changed') {
+        // 後端回這個時沒有動舊紀錄：舊的那筆維持原狀（不確定，或已建好）。照契約清掉 recordId、解鎖讓使用者建新的一筆，
+        // 但記住上一筆：卡上提示並給「先取消上一筆」，按確定前再問一次，避免上一筆其實已寫入時變成兩筆
+        var oldRid = p.recordId || F.retryRecordId, built = /已經建好/.test(String(d.message || ''));
+        unlock(d.message ? String(d.message) : '上一筆的內容跟這次不一樣，不能沿用。');
+        if (oldRid) { F.prevRid = oldRid; F.prevBuilt = built; F.prevAsk = false; F.prevAck = false; }
+        drawCard(); if (REC.cid === F.cid) loadRecs(F.cid); return;
+      }
+      if (F.unknown && FIELD[e]) {   // 鎖住時欄位類錯誤：原樣再試一定過不了，照實說、保留取消這筆
+        F.noRetry = true;
+        F.msg = '這一筆沒辦法原樣再試：' + String(d.message || FIELD_MSG[e]).replace(/。$/, '') + '。請先到行事曆確認有沒有這一筆；沒有的話取消這筆再重新排。';
+        drawCard(); return;
+      }
+      if (F.unknown && e === 'reauth_required') {   // 鎖住時授權失效：給設定頁入口，不給 .ics
+        F.msg = 'Google 授權失效了，這次沒有再試。請先到行事曆確認有沒有這一筆；沒有的話請先取消這筆，到設定頁重新授權後再重新排一次（重新授權會離開這一頁，回來後就不能原樣再試）。';
+        F.msgHtml = '<div class="actions"><button type="button" class="btn ghost" data-c="gk">到設定頁重新授權</button></div>';
+        drawCard(); return;
+      }
+      if (F.unknown && e !== 'event_conflict') {   // 鎖住時的其他錯誤（Google 連不上等）：只說明，不給 .ics，可再試或取消
+        F.msg = (d.message ? String(d.message).replace(/，?或改下載 \.ics。?/, '。') : '這次沒有成功。') + '請先到行事曆確認有沒有這一筆。';
+        drawCard(); return;
+      }
+      if (e === 'event_conflict') {   // 不寫入：維持不確定、內容鎖住，可以取消這筆
+        F.msg = d.message ? String(d.message) : 'Google 行事曆上同一筆的內容跟這次不一樣，沒有改動它。';
         if (p.recordId) { F.unknown = true; F.retryRecordId = p.recordId; }
         else if (e === 'event_conflict' && UUID_RE.test(String(d.recordId || ''))) { var lp2 = Object.assign({}, p); delete lp2.op; F.unknown = true; F.retryRecordId = String(d.recordId); F.lockedPay = lp2; LASTPAY[F.retryRecordId] = lp2; }
         drawCard(); if (REC.cid === F.cid) loadRecs(F.cid); return;
@@ -4910,6 +4952,11 @@ var yzCal = (function () {
     else if (c === 'force') submit(true);
     else if (c === 'icsmode') submit(true, 'ics');
     else if (c === 'cancelrec' && F) { F.cancelAsk = true; drawCard(); }
+    else if (c === 'prevcancel' && F) { F.prevCancelAsk = true; drawCard(); }
+    else if (c === 'prevcancelno' && F) { F.prevCancelAsk = false; drawCard(); }
+    else if (c === 'prevcancelok' && F) cancelPrev();
+    else if (c === 'prevforce' && F) { F.prevAck = true; F.prevAsk = false; submit(false); }
+    else if (c === 'prevno' && F) { F.prevAsk = false; drawCard(); }
     else if (c === 'cancelrecno' && F) { F.cancelAsk = false; drawCard(); }
     else if (c === 'cancelrecok' && F) cancelLocked(t);
     else if (c === 'dupcancel' && F) { F.dupAsk = t.getAttribute('data-rid'); drawCard(); }
