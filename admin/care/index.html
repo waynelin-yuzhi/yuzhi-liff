@@ -174,7 +174,7 @@ body.rvmode .bar{display:none}
   var sb = window.supabase.createClient(CFG.supabaseUrl, CFG.anonKey);
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
-  var D = { ym: '', data: null, filter: 'all', months: [], sel: '', missing: {}, review: {}, rv: null, reviewMode: false, reviewLoaded: false, queue: null, queueErr: '', schedErr: '', schedBusy: false, note: '', autoFixed: '' };
+  var D = { ym: '', data: null, filter: 'all', months: [], sel: '', missing: {}, review: {}, rv: null, reviewMode: false, reviewLoaded: false, queue: null, queueErr: '', schedErr: '', schedBusy: false, note: '', autoFixed: '', msgs: {} };
   var wantReview = new URLSearchParams(location.search).get('review') === '1';
   function showGate() { $('gate').style.display = 'block'; $('app').style.display = 'none'; $('leave').style.display = 'none'; }
   function showApp() { $('gate').style.display = 'none'; $('app').style.display = 'block'; $('leave').style.display = 'inline-block'; }
@@ -200,11 +200,11 @@ body.rvmode .bar{display:none}
   }
   function cur() { return ((D.data && D.data.list) || []).filter(function (x) { return x.clientId === D.sel; })[0] || null; }
   function load(ym) {
-    D.ym = ym; D.missing = {}; D.review = {}; D.reviewLoaded = false; D.queue = null; D.queueErr = ''; D.schedErr = ''; D.note = ''; D.autoFixed = ''; D.sel = ''; $('gasLink').href = CFG.gas + '?page=care'; $('mOld1').href = CFG.gas + '?page=care'; $('mOld2').href = CFG.gas + '?page=care'; $('list').innerHTML = '<div class="ld">載入中</div>';
+    D.ym = ym; D.missing = {}; D.review = {}; D.reviewLoaded = false; D.queue = null; D.queueErr = ''; D.schedErr = ''; D.note = ''; D.autoFixed = ''; D.msgs = {}; D.sel = ''; $('gasLink').href = CFG.gas + '?page=care'; $('mOld1').href = CFG.gas + '?page=care'; $('mOld2').href = CFG.gas + '?page=care'; $('list').innerHTML = '<div class="ld">載入中</div>';
     api('adminCareStatuses', { ym: ym }).then(function (d) {
       if (ym !== D.ym) return;
       if (!d || !d.ok) { $('list').innerHTML = '<div class="ld">載入失敗：' + esc((d && d.error) || '') + '</div>'; return; }
-      D.data = d; D.months = d.months || []; fillMonths(D.months); if (wantReview) { D.filter = 'unseen'; D.reviewMode = true; document.body.classList.add('rvmode'); $('banner').className = 'banner on'; wantReview = false; } render(); loadReview(ym); if (D.reviewMode) { loadQueue(ym); loadPushed(ym); }
+      D.data = d; D.months = d.months || []; fillMonths(D.months); if (wantReview) { D.filter = 'unseen'; D.reviewMode = true; document.body.classList.add('rvmode'); $('banner').className = 'banner on'; wantReview = false; } render(); if (D.reviewMode) { firstLoad(ym); loadPushed(ym); } else loadReview(ym);
     }).catch(function (e) { if (ym !== D.ym) return; $('list').innerHTML = '<div class="ld">' + esc(e.message || '連線失敗') + '</div>'; });
   }
   function counts(list) {
@@ -239,7 +239,7 @@ body.rvmode .bar{display:none}
       if (c.hasReport) acts += '<button class="lnk" data-rv="' + esc(c.clientId) + '">審閱</button>';
       if (c.hash) acts += '<a href="' + CFG.careView + '?h=' + esc(c.hash) + '" target="_blank">看報告</a>';
       if (c.pdfUrl) acts += '<a class="mute" href="' + esc(c.pdfUrl) + '" target="_blank">PDF</a>';
-      return '<div class="row' + (c.clientId === D.sel ? ' sel' : '') + '"><div class="n" data-sel="' + esc(c.clientId) + '"><div class="name">' + esc(c.name) + ' <span class="note">' + esc(c.clientId) + '</span></div><div class="meta">' + chips + '</div><div class="msg" id="msg-' + esc(c.clientId) + '"></div></div><div class="acts">' + acts + '</div></div>';
+      return '<div class="row' + (c.clientId === D.sel ? ' sel' : '') + '"><div class="n" data-sel="' + esc(c.clientId) + '"><div class="name">' + esc(c.name) + ' <span class="note">' + esc(c.clientId) + '</span></div><div class="meta">' + chips + '</div><div class="msg" id="msg-' + esc(c.clientId) + '">' + esc(D.msgs[c.clientId] || '') + '</div></div><div class="acts">' + acts + '</div></div>';
     }).join('');
     Array.prototype.forEach.call($('list').querySelectorAll('[data-rv]'), function (el) { el.onclick = function () { openReview(el.getAttribute('data-rv')); }; });
     Array.prototype.forEach.call($('list').querySelectorAll('[data-sel]'), function (el) { el.onclick = function () { var id = el.getAttribute('data-sel'); D.sel = (D.sel === id) ? '' : id; render(); }; });
@@ -247,7 +247,7 @@ body.rvmode .bar{display:none}
     $('hint').textContent = '日常四顆：回報檢查、試發給我、發送客戶、全部推播。缺回報、還沒看過的客戶一律不會送出。';
     syncBar();
   }
-  function setMsg(cid, t) { var m = $('msg-' + cid); if (m) m.textContent = t; }
+  function setMsg(cid, t) { D.msgs[cid] = t; var m = $('msg-' + cid); if (m) m.textContent = t; }
   var sheetDone = null;
   function sheet(title, body, btns, opts) {
     opts = opts || {}; $('shT').textContent = title; $('shB').textContent = body; $('shS').className = 'sched' + (opts.sched ? ' on' : '');
@@ -364,6 +364,18 @@ body.rvmode .bar{display:none}
   function hm(at) { var m = String(at || '').match(/(\d{4})\/(\d{2})\/(\d{2}) (\d{2}:\d{2})/); if (!m) return String(at || ''); var t = new Date(Date.now() + 8 * 3600000); var today = t.getUTCFullYear() + '/' + String(t.getUTCMonth() + 1).padStart(2, '0') + '/' + String(t.getUTCDate()).padStart(2, '0'); return (m[1] + '/' + m[2] + '/' + m[3] === today ? '' : m[2] + '/' + m[3] + ' ') + m[4]; }
   function atMs(at) { var m = String(at || '').match(/(\d{4})\/(\d{2})\/(\d{2}) (\d{2}):(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - 8 * 3600000 : 0; }
   function queueDue() { return !!(D.queue && atMs(D.queue.scheduledAtLocal) <= Date.now()); }
+  function inflightKey(ym) { return 'careInflight:' + ym; }
+  function inflightUntil(ym) { try { return Number(sessionStorage.getItem(inflightKey(ym))) || 0; } catch (e) { return 0; } }
+  function setInflight(ym) { try { sessionStorage.setItem(inflightKey(ym), String(Date.now() + 10 * 60000)); } catch (e) {} }
+  function mayBeRunning() { return queueDue() || Date.now() < inflightUntil(D.ym); }
+  function firstLoad(ym) {
+    Promise.all([loadQueue(ym), loadReviewP(ym)]).then(function (rs) {
+      if (D.ym !== ym) return;
+      if (!D.reviewLoaded) $('hint').textContent = '看過狀態讀不到，推播會一律擋住沒看過的家。';
+      if (rs[0] === false && pendingSeen().length) setInflight(ym);
+      render(); syncRvFoot();
+    });
+  }
   function queueText() { return D.queue ? '約 ' + hm(D.queue.scheduledAtLocal) + ' 起自動送出' : ''; }
   function syncRvPanel() {
     $('rvPanel').className = 'card rvpanel' + (D.reviewMode ? ' on' : '');
@@ -380,7 +392,7 @@ body.rvmode .bar{display:none}
     else if (pend && D.queue === null) why = '正在確認自動送出排程…';
     else if (pend && !D.queue) { why = '有 ' + pend + ' 家已看過但還沒排進自動送出，按右邊的鈕補排。'; bad = true; showBtn = true; }
     else if (D.note) { why = D.note; bad = true; }
-    else if (pend && queueDue()) why = '這一輪已到排定時間，可能正在送出；畫面每分鐘自動更新一次。';
+    else if (pend && mayBeRunning()) why = '可能有一輪正在送出，這段時間取消勾選不一定來得及；畫面每分鐘自動更新一次。';
     else if (pend) why = '已看過的家會在背景產定稿 PDF 並送出；缺回報、沒綁 LINE、已推過的會自動跳過，結果會回報給你。';
     $('rvWhy').textContent = why; $('rvWhy').className = 'why' + (bad ? ' bad' : '');
     $('bSched').style.display = showBtn ? '' : 'none'; $('bSched').textContent = D.schedErr ? '重試排進自動送出' : '排進自動送出'; $('bSched').disabled = D.schedBusy;
@@ -412,11 +424,21 @@ body.rvmode .bar{display:none}
       render(); syncRvFoot();
       var pend = pendingSeen().map(function (c) { return c.clientId; }).sort();
       var sig = ym + ':' + pend.join(',');
-      if (pend.length && rs[0] === false && D.autoFixed !== sig && !D.schedBusy) { D.autoFixed = sig; ensureScheduled(ym, '', ''); }
+      if (pend.length && rs[0] === false && D.autoFixed !== sig && !D.schedBusy) { D.autoFixed = sig; ensureScheduled(ym, '', '', true); }
     }, function () { refreshing = false; });
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refreshAll(); });
-  setInterval(function () { if (D.reviewMode && document.visibilityState === 'visible' && pendingSeen().length && queueDue()) refreshAll(); }, 60000);
+  var wasInflight = false;
+  function pollTick() {
+    var ym = D.ym; if (!D.reviewMode || document.visibilityState !== 'visible' || !ym) return;
+    var inflight = Date.now() < inflightUntil(ym);
+    if (wasInflight && !inflight) { wasInflight = false; refreshAll(); return; }
+    wasInflight = inflight;
+    if (!pendingSeen().length || !(queueDue() || inflight)) return;
+    var before = D.queue && D.queue.uuid;
+    loadQueue(ym).then(function (q) { if (D.ym !== ym) return; if (q && q.uuid === before) { syncRvFoot(); return; } refreshAll(); });
+  }
+  setInterval(pollTick, 60000);
   function nextAt() {
     var t = new Date(Date.now() + 5 * 60000 + 8 * 3600000);
     var dow = t.getUTCDay(), h = t.getUTCHours();
@@ -433,7 +455,7 @@ body.rvmode .bar{display:none}
     return pick(pv.skipMissing, function (x) { return '缺回報（缺 ' + x.missing + '）'; }) || pick(pv.skipUnbound, function () { return '還沒綁 LINE'; }) || pick(pv.skipPushed, function (x) { return '已推過（' + x.at + '）'; }) || pick(pv.skipUnreviewed, function () { return '看過狀態還沒生效（回報可能有變）'; });
   }
   var schedChain = Promise.resolve();
-  function ensureScheduled(ym, cid, name) {
+  function ensureScheduled(ym, cid, name, mayRun) {
     schedChain = schedChain.then(function () {
       if (D.ym !== ym) return;
       D.schedBusy = true; D.schedErr = ''; D.note = ''; syncRvPanel();
@@ -441,6 +463,7 @@ body.rvmode .bar{display:none}
         if (D.ym !== ym) return;
         if (q && !queueDue()) return;
         if (q === null) throw new Error('排程清單讀不到：' + (D.queueErr || ''));
+        if (q || mayRun) setInflight(ym);
         var at = nextAt();
         return careSend({ op: 'scheduleAll', ym: ym, at: at }).then(function (r) {
           if (D.ym !== ym) return;
@@ -462,7 +485,7 @@ body.rvmode .bar{display:none}
     return schedChain;
   }
   function cancelIfEmpty(ym) {
-    if (pendingSeen().length || !D.queue || queueDue()) return;
+    if (pendingSeen().length || !D.queue || mayBeRunning()) return;
     careOp({ op: 'pushPreview', ym: ym }).then(function (p) {
       if (D.ym !== ym) return;
       if (!p || !p.ok) { D.note = '沒能確認還有沒有別家要送（' + errText(p) + '），排程先保留；到時只會送已勾看過的家。'; syncRvPanel(); return; }
@@ -475,7 +498,7 @@ body.rvmode .bar{display:none}
       });
     }).catch(function (e) { if (D.ym !== ym) return; D.note = '取消排程時連線失敗（' + (e.message || '') + '），排程先保留；到時只會送已勾看過的家。'; syncRvPanel(); });
   }
-  $('bSched').onclick = function () { ensureScheduled(D.ym, '', ''); };
+  $('bSched').onclick = function () { ensureScheduled(D.ym, '', '', true); };
   $('bAllBtns').onclick = function () { D.reviewMode = false; document.body.classList.remove('rvmode'); $('banner').className = 'banner'; render(); };
   function isSeen(cid) { var r = D.review[cid]; return !!(r && r.valid); }
   function staleSeen(cid) { var r = D.review[cid]; return !!(r && !r.valid); }
@@ -535,13 +558,13 @@ body.rvmode .bar{display:none}
     var c = listAll().filter(function (x) { return x.clientId === rv.cid; })[0] || {};
     var b = $('rvSeen');
     if (c.lastPushedAt) { b.textContent = '已推給客戶 ' + c.lastPushedAt; b.className = 'seen'; b.disabled = true; return; }
-    if (seen) { b.textContent = queueDue() ? '已看過，這一輪可能正在送出（再按一次取消，不一定來得及）' : '已看過' + (D.queue ? '，' + queueText() : '') + '（送出前再按一次可取消）'; b.className = 'seen'; b.disabled = false; return; }
+    if (seen) { b.textContent = mayBeRunning() ? '已看過，這一輪可能正在送出（再按一次取消，不一定來得及）' : '已看過' + (D.queue ? '，' + queueText() : '') + '（送出前再按一次可取消）'; b.className = 'seen'; b.disabled = false; return; }
     b.textContent = rvReady() ? '看過了，推給客戶' : '回報與照片載完才能勾'; b.className = 'go'; b.disabled = !rvReady();
   }
   function afterUncheck(ym, cid, name) {
     loadQueue(ym).then(function (q) {
       if (D.ym !== ym) return;
-      if (q && !queueDue()) { setMsg(cid, '已取消看過，這家不會被送出'); cancelIfEmpty(ym); return; }
+      if (q && !mayBeRunning()) { setMsg(cid, '已取消看過，這家不會被送出'); cancelIfEmpty(ym); return; }
       return careOp({ op: 'pushPreview', ym: ym, clientId: cid }).then(function (p) {
         if (D.ym !== ym) return;
         var hit = p && p.ok && (p.skipPushed || []).filter(function (x) { return x.clientId === cid; })[0];
