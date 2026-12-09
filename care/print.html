@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex">
+<title>養護月報 PDF 版型 ｜ 植間設計</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Noto+Sans+TC:400,700&display=block">
+<style>
+/* 養護月報 PDF 專用版型（pdf-worker 用 headless Chrome 開這頁印成 PDF）。
+   版面＝舊系統 pptx 範本（tools/build-care-template.py）＋ care-pdf-slides.gs 的絕對座標逐項搬過來，單位一律 pt；
+   每頁是一張固定 A4 的畫布、元素絕對定位，不靠瀏覽器自動排版分頁，所以照片與標題不會被切開。
+   資料：worker 注入 window.__YZ_QUOTE_DATA__（＝引擎 carePdfData 回傳的 data）。這頁不自己抓資料（資料動作只開主鑰）。 */
+@page { size: 595.276pt 841.89pt; margin: 0; }
+html, body { margin: 0; padding: 0; background: #fff; }
+body { font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.pg { position: relative; width: 595.276pt; height: 841.89pt; overflow: hidden; background: #fff; break-after: page; page-break-after: always; }
+.pg:last-child { break-after: auto; page-break-after: auto; }
+.a { position: absolute; box-sizing: border-box; margin: 0; padding: 0; line-height: normal; white-space: nowrap; }
+.wrap { line-height: 1.2; white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere; }
+.mid { display: flex; flex-direction: column; justify-content: center; }
+.bot { display: flex; flex-direction: column; justify-content: flex-end; }
+img.a { display: block; object-fit: fill; }
+.serif { font-family: Georgia, "Times New Roman", serif; }
+@media screen { body { background: #e9e8e3; padding: 16px 0; } .pg { margin: 0 auto 16px; box-shadow: 0 1px 6px rgba(0,0,0,.12); } }
+body[data-ready="error"] #doc { padding: 40px; font-size: 15px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="doc"></div>
+<script>
+(function () {
+  'use strict';
+  var C = { INK: '#2D342A', GREEN: '#5F6E58', GREEN_DP: '#4A5743', MUTED: '#8C8C84', FAINT: '#B6B6AD', RULE: '#E4E4DD', RULE_DK: '#CFD0C7', CARD_BD: '#E7E8E0', CARD_BG: '#FAFBF8' };
+  var X0 = 56.7, W = 481.9, X1 = 538.6;
+  var CX = 56.7, CW = 481.9, PHOTO_TOP = 96, ROW_GAP = 8.5, TARGET_H = 150, MAX_ROW_H = 215, BOTTOM_PLAIN = 790;
+  var PHOTO_ORIGIN = 'https://ytlakkxrbookftluulbo.supabase.co/storage/v1/';
+  var doc = document.getElementById('doc');
+
+  function done(ok, msg) {
+    if (!ok) { doc.textContent = '養護月報資料載入失敗：' + String(msg || ''); }
+    document.body.setAttribute('data-ready', ok ? '1' : 'error');
+  }
+  function hex(c) { c = String(c || ''); return c.charAt(0) === '#' ? c : '#' + c; }
+  function el(page, tag, x, y, w, h, css, text) {
+    var e = document.createElement(tag);
+    e.className = 'a';
+    e.style.left = x + 'pt'; e.style.top = y + 'pt';
+    if (w != null) e.style.width = w + 'pt';
+    if (h != null) e.style.height = h + 'pt';
+    if (css) for (var k in css) if (Object.prototype.hasOwnProperty.call(css, k)) e.style[k] = css[k];
+    if (text != null) e.textContent = text;
+    page.appendChild(e);
+    return e;
+  }
+  function rect(page, x, y, w, h, fill, extra) {
+    var css = { background: hex(fill) };
+    if (extra) for (var k in extra) css[k] = extra[k];
+    return el(page, 'div', x, y, w, h, css);
+  }
+  function span(parent, text, size, color, bold) {
+    var s = document.createElement('span');
+    s.textContent = text; s.style.fontSize = size + 'pt'; s.style.color = hex(color);
+    if (bold) s.style.fontWeight = '700';
+    parent.appendChild(s);
+    return s;
+  }
+  function newPage() { var p = document.createElement('div'); p.className = 'pg'; doc.appendChild(p); return p; }
+  function secHead(page, y, label, labelW) {
+    rect(page, X0, y + 7, 14.2, 1.4, C.GREEN);
+    el(page, 'div', 79, y, labelW, 16, { fontSize: '11pt', color: C.GREEN_DP, fontWeight: '700' }, label);
+    var rx = 79 + labelW + 8;
+    rect(page, rx, y + 7.3, X1 - rx, 0.85, C.RULE);
+  }
+
+  // ── 封面（build-care-template.py slide 1＋careSlidesGenerateCover_ 填值）──
+  function cover(d) {
+    var p = newPage();
+    el(p, 'div', X0, 45.4, W, 16, { fontSize: '9pt', color: C.FAINT, textAlign: 'right' }, d.coverDate + ' 製');
+    var brand = el(p, 'div', X0, 88, W, 14, { fontSize: '9pt', color: C.MUTED, textAlign: 'center' });
+    span(brand, 'Y U Z H I P L A N T  ', 9, C.MUTED); span(brand, '·', 9, C.GREEN); span(brand, '  植 間 設 計', 9, C.MUTED);
+    el(p, 'div', X0, 124, W, 40, { fontSize: '27pt', color: C.INK, textAlign: 'center', fontWeight: '700' }, '訂 閱 式 養 護 報 告');
+    var ys = el(p, 'div', X0, 210, 225, 30, { textAlign: 'right' }); ys.classList.add('bot');
+    var ysT = document.createElement('div'); ysT.className = 'serif'; ysT.style.fontSize = '18pt'; ysT.style.color = C.FAINT; ysT.textContent = String(d.year).split('').join(' '); ys.appendChild(ysT);
+    rect(p, 296.9, 200, 1.4, 37, C.RULE_DK);
+    var mm = el(p, 'div', 310, 182.5, 200, 64, { textAlign: 'left' }); mm.classList.add('bot');
+    var mmT = document.createElement('div'); mmT.className = 'serif'; mmT.style.fontSize = '48pt'; mmT.style.color = C.GREEN; mmT.style.lineHeight = '1'; mmT.textContent = d.month; mm.appendChild(mmT);
+    rect(p, X0, 265.5, W, 0.85, C.RULE);
+
+    secHead(p, 291, '客 戶 資 訊', 85);
+    var info = [['客 戶 名 稱', d.client.name], ['服 務 地 址', d.client.address], ['養 護 週 期', d.client.cycle], ['報 告 期 間', d.year + ' 年 ' + parseInt(d.month, 10) + ' 月']];
+    info.forEach(function (kv, i) {
+      var y = 321 + i * 26;
+      el(p, 'div', X0, y, 85, 18, { fontSize: '11pt', color: C.MUTED }, kv[0]);
+      el(p, 'div', 141.7, y, 396.9, 18, { fontSize: '11pt', color: C.INK }, kv[1]);
+    });
+
+    secHead(p, 442.5, '本 月 概 況', 85);
+    function card(x) { var c = el(p, 'div', x, 472.7, 235.3, 100, { background: C.CARD_BG, border: '1pt solid ' + C.CARD_BD, textAlign: 'center' }); c.classList.add('mid'); return c; }
+    var vc = card(56.7), l1 = document.createElement('div'); vc.appendChild(l1);
+    span(l1, String(d.stats.visitCount), 30, C.GREEN); span(l1, ' 次', 20, C.GREEN);
+    var l2 = document.createElement('div'); l2.style.marginTop = '8pt'; vc.appendChild(l2); span(l2, '養 護 次 數', 9.5, C.MUTED);
+    var ic = card(303.3), m1 = document.createElement('div'); ic.appendChild(m1);
+    span(m1, String(d.stats.issueCount), 30, d.stats.issueColor);
+    var m2 = document.createElement('div'); m2.style.marginTop = '8pt'; ic.appendChild(m2); span(m2, '異 常 追 蹤 項', 9.5, C.MUTED);
+    if (d.stats.missingCount > 0) {
+      rect(p, 56.7 + 28, 472.7 + 82, 235.3 - 56, 0.75, '#E3E0D5');
+      var mt = el(p, 'div', 56.7, 472.7 + 85.75, 235.3, 12, { fontSize: '10.5pt', color: '#8C8C84', textAlign: 'center' }, '含 ' + d.stats.missingCount + ' 次記錄缺漏');
+      mt.classList.add('mid');
+    }
+
+    secHead(p, 598.2, '本 月 養 護 項 目', 120);
+    var chipXs = [56.7, 138.0, 219.3, 300.6, 381.9, 463.2];
+    var tasks = (d.stats.tasks || []).slice(0, 12);
+    tasks.forEach(function (t, c) {
+      var chip = el(p, 'div', chipXs[c % 6], 628.4 + Math.floor(c / 6) * 42.5, 75.3, 26, { background: '#FFFFFF', border: '1pt solid ' + C.CARD_BD, borderRadius: '4.33pt', textAlign: 'center', padding: '0 2pt', overflow: 'visible' });
+      chip.classList.add('mid');
+      var line = document.createElement('div'); chip.appendChild(line);
+      span(line, t.name + ' ', 8.5, C.INK); span(line, '×' + t.count, 8.5, C.GREEN);
+    });
+    var sh = tasks.length > 6 ? 42.5 : 0;
+    secHead(p, 687.9 + sh, '本 月 觀 察', 85);
+    rect(p, X0, 718.1 + sh, W, 58, C.CARD_BG);
+    rect(p, X0, 718.1 + sh, 2.3, 58, C.GREEN);
+    var note = (d.observation && (d.observation.text || d.observation.fallback)) || '';
+    var nt = el(p, 'div', 72, 724 + sh, 455, 46, { fontSize: '11pt', color: C.MUTED, fontStyle: 'italic' }, note);
+    nt.classList.add('wrap');
+  }
+
+  // ── 照片排列（GAS _cslPackRows_／_cslRowsToPages_ 原樣）──
+  function packRows(photos, contentW, targetH, maxRowH, gap) {
+    var rows = [], cur = [], sumA = 0;
+    photos.forEach(function (ph) {
+      cur.push(ph); sumA += ph.a;
+      if (sumA * targetH + gap * (cur.length - 1) >= contentW) { rows.push({ h: (contentW - gap * (cur.length - 1)) / sumA, items: cur, justified: true }); cur = []; sumA = 0; }
+    });
+    if (cur.length) { var h = (contentW - gap * (cur.length - 1)) / sumA; var j = h <= maxRowH; rows.push({ h: j ? h : maxRowH, items: cur, justified: j }); }
+    return rows;
+  }
+  function isHead(r) { return r.label !== undefined || r.caption !== undefined || r.divider !== undefined || r.sectionHeader !== undefined; }
+  function rowsToPages(rows, topY, bottomY, rowGap) {
+    var pages = [], cur = [], y = topY;
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i], need = row.h, jj = i;
+      while (isHead(rows[jj]) && jj + 1 < rows.length) { need += rowGap + rows[jj + 1].h; if (!isHead(rows[jj + 1])) break; jj++; }
+      if (cur.length && y + need > bottomY) { pages.push(cur); cur = []; y = topY; }
+      row.y = y; cur.push(row); y += row.h + rowGap;
+    }
+    pages.push(cur);
+    return pages;
+  }
+  var PRI = { B85A3D: 3, B8893E: 2, '5F6E58': 1, A8B59E: 0 };
+  function captionRow(text) {
+    var cap = String(text).replace(/\r/g, '');
+    if (cap.length > 200) cap = cap.substring(0, 200) + '⋯';
+    var lines = 0;
+    cap.split('\n').forEach(function (seg) { var v = 0; for (var i = 0; i < seg.length; i++) v += (seg.charCodeAt(i) < 0x2E80 ? 0.55 : 1); lines += Math.max(1, Math.ceil(v / 44)); });
+    lines = Math.min(lines, 12);
+    return { caption: cap, h: lines * 15 + 6 };
+  }
+  function visitHeader(p, head, meta) {
+    rect(p, X0, 52, 14.2, 1.4, C.GREEN);
+    el(p, 'div', 79, 45, 300, 16, { fontSize: '11pt', color: C.GREEN_DP, fontWeight: '700' }, head);
+    rect(p, 387, 52.3, X1 - 387, 0.85, C.RULE);
+    if (meta) el(p, 'div', 79, 68, 459.6, 14, { fontSize: '9.5pt', color: C.MUTED }, meta);
+  }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  function visitPages(d, v, aspect) {
+    if (v.kind === 'missing') {
+      var mp = newPage();
+      visitHeader(mp, '養 護 紀 錄 ' + pad2(v.no) + '　・　' + (v.date || ''), '記錄缺漏・服務照常');
+      rect(mp, CX, PHOTO_TOP, CW, 120, '#F0EFEA', { border: '0.75pt solid #D8D8D0' });
+      var mt = el(mp, 'div', CX, PHOTO_TOP, CW, 60, { fontSize: '12pt', color: '#B6B6AD' }, '本次養護記錄缺漏，服務照常進行。' + (v.reason ? '\n原因：' + v.reason : ''));
+      mt.classList.add('wrap');
+      return;
+    }
+    var headBase = '養 護 紀 錄 ' + pad2(v.no) + '　・　' + (v.date || '') + '（' + (v.dayOfWeek || '') + '）';
+    var meta = ['時間 ' + (v.startTime || '') + ' – ' + (v.endTime || ''), v.staff];
+    if ((v.tasks || []).length) meta.push(v.tasks.join('・'));
+    var groups = (v.zones || []).filter(function (z) { return (z.photos || []).length > 0; });
+    var showLabels = groups.length >= 2;
+    var rows = [];
+    groups.forEach(function (g, zi) {
+      if (showLabels && zi > 0) rows.push({ divider: true, h: 16 });
+      if (showLabels) rows.push({ label: g.name || '區域', h: 16 });
+      if (g.caption) rows.push(captionRow(g.caption));
+      var ph = g.photos.map(function (x) { return { id: x.id, kind: x.kind, isRepPhoto: !!x.rep, a: aspect[x.id] || 4 / 3 }; });
+      var bef = ph.filter(function (x) { return x.kind === 'before'; }), aft = ph.filter(function (x) { return x.kind === 'after'; });
+      var useSec = g.showKindLabel && bef.length > 0 && aft.length > 0;
+      var pgs = useSec ? [{ photos: bef, header: { sectionHeader: '養護前', sectionColor: '8C8C84', h: 14 } }, { photos: aft, header: { sectionHeader: '養護後', sectionColor: '5F6E58', h: 14 } }] : [{ photos: ph, header: null }];
+      pgs.forEach(function (pg, pgi) {
+        if (useSec) { if (pgi > 0) rows.push({ divider: true, h: 8 }); rows.push(pg.header); }
+        packRows(pg.photos, CW, TARGET_H, MAX_ROW_H, ROW_GAP).forEach(function (rw) {
+          if (g.worstColor) {
+            if (g.hasRepPhoto) rw.items = rw.items.map(function (it) { return { id: it.id, kind: it.kind, a: it.a, isRepPhoto: it.isRepPhoto, borderColor: it.isRepPhoto ? g.worstColor : null, isRepPhotoTarget: it.isRepPhoto, repIssue: it.isRepPhoto ? g.repIssue : null }; });
+            else rw.borderColor = g.worstColor;
+          }
+          rw.showKindLabel = g.showKindLabel;
+          rows.push(rw);
+        });
+      });
+      (g.issues || []).forEach(function (iss) { rows.push({ issueCallout: true, issueDesc: iss.desc, issueStatus: iss.status || '', issueColor: iss.color, h: 22 }); });
+    });
+    var pages = rowsToPages(rows, PHOTO_TOP, BOTTOM_PLAIN, ROW_GAP);
+    pages.forEach(function (pageRows, pi) {
+      var p = newPage();
+      visitHeader(p, headBase + (pi > 0 ? '　（續）' : ''), pi === 0 ? meta.join('　・　') : '');
+      pageRows.forEach(function (row, ri) {
+        if (row.divider) { if (ri === 0) return; rect(p, CX, row.y + 8, CW, 0.75, C.RULE); return; }
+        if (row.sectionHeader !== undefined) {
+          var shX = CX + 52 + 6;
+          rect(p, shX, row.y + 6, CX + CW - shX, 0.75, row.sectionColor, { opacity: '0.35' });
+          var st = el(p, 'div', CX, row.y, 52, row.h, { fontSize: '9pt', color: hex(row.sectionColor) }, row.sectionHeader); st.classList.add('mid');
+          return;
+        }
+        if (row.label !== undefined) {
+          rect(p, CX, row.y + 2, 2.3, 12, C.GREEN);
+          el(p, 'div', 64, row.y, 300, 16, { fontSize: '10pt', color: C.INK }, row.label);
+          return;
+        }
+        if (row.caption !== undefined) {
+          var ce = el(p, 'div', 64, row.y, (CX + CW) - 64, row.h, { fontSize: '9pt', color: '#8C8C84' }, row.caption); ce.classList.add('wrap');
+          return;
+        }
+        if (row.issueCallout) {
+          var col = row.issueColor || 'A8B59E';
+          var bg = { B85A3D: 'FBF0EC', B8893E: 'FBF5E8', '5F6E58': 'EEF2EC', A8B59E: 'F3F5F1' }[col] || 'F3F5F1';
+          rect(p, CX, row.y, CW, row.h, bg);
+          rect(p, CX, row.y, 4, row.h, col);
+          var tw = CW - 4 - 6 - 72 - 6;
+          var it = el(p, 'div', CX + 10, row.y, tw, row.h, { fontSize: '8pt', color: C.INK, paddingTop: '3pt', overflow: 'visible' }, row.issueDesc); it.classList.add('mid');
+          var cp = el(p, 'div', CX + CW - 72, row.y + 3, 72, row.h - 6, { background: hex(col), borderRadius: '3.2pt', fontSize: '7pt', color: '#FFFFFF', textAlign: 'center', padding: '0 3pt' }, row.issueStatus); cp.classList.add('mid');
+          return;
+        }
+        var x = CX;
+        row.items.forEach(function (itm, k) {
+          var wPt = row.h * itm.a;
+          if (row.justified && k === row.items.length - 1) wPt = CX + CW - x;
+          var img = el(p, 'img', x, row.y, wPt, row.h);
+          img.alt = ''; img.src = d.photoUrls[itm.id];
+          var bc = itm.borderColor !== undefined ? itm.borderColor : row.borderColor;
+          if (bc) { var bw = itm.isRepPhotoTarget ? 3.5 : 0.75; el(p, 'div', x - bw / 2, row.y - bw / 2, wPt + bw, row.h + bw, { border: bw + 'pt solid ' + hex(bc) }); }
+          if (row.showKindLabel && itm.kind) {
+            var kl = el(p, 'div', x + 5, row.y + 5, 52, 16, { background: itm.kind === 'before' ? '#8C8C84' : '#5F6E58', color: '#FFFFFF', fontSize: '7pt', textAlign: 'center', padding: '0 2pt' }, itm.kind === 'before' ? '養護前' : '養護後');
+            kl.classList.add('mid');
+          }
+          if (itm.isRepPhotoTarget && itm.repIssue && itm.repIssue.label) {
+            var ch = el(p, 'div', x + wPt - 52 - 5, row.y + 5, 52, 16, { background: hex(itm.repIssue.color), borderRadius: '4pt', color: '#FFFFFF', fontSize: '7pt', textAlign: 'center', padding: '0 3pt' }, itm.repIssue.label);
+            ch.classList.add('mid');
+          }
+          x += wPt + ROW_GAP;
+        });
+      });
+    });
+  }
+
+  // ── 異常追蹤頁（同區域同狀況一筆、最多 28 行）──
+  function issuePage(d) {
+    var list = d.issues || [];
+    if (!list.length) return;
+    var TOP = 100, PITCH = 24, MAX = Math.floor((BOTTOM_PLAIN - TOP) / PITCH);
+    var p = newPage();
+    visitHeader(p, '異 常 追 蹤', '植栽狀況與處理進度');
+    function line(y, desc, status, col, faint, dot) {
+      var b = el(p, 'div', CX, y, CW, 22, { whiteSpace: 'nowrap', overflow: 'visible' });
+      if (dot) span(b, '●  ', 9, dot, true);
+      span(b, desc, 10.5, faint ? '8C8C84' : '2D342A');
+      if (status) span(b, status, 10.5, col, true);
+    }
+    list.slice(0, MAX).forEach(function (it, i) { line(TOP + i * PITCH, (it.zone ? it.zone + '｜' : '') + it.desc + '　— ', it.status, it.color, false, it.color); });
+    if (list.length > MAX) line(TOP + MAX * PITCH, '⋯ 還有 ' + (list.length - MAX) + ' 項', '', 'A8B59E', true, '');
+  }
+
+  function okPhotoUrl(u) {
+    u = String(u || '');
+    if (u.indexOf(PHOTO_ORIGIN) === 0) return true;
+    return location.protocol === 'file:' && u.indexOf('file:') === 0;
+  }
+  function loadAspects(d) {
+    var ids = d.photoIds || [], aspect = {}, bad = [];
+    return Promise.all(ids.map(function (id) {
+      var u = (d.photoUrls || {})[id];
+      if (!okPhotoUrl(u)) { bad.push(id); return null; }
+      return new Promise(function (res) {
+        var im = new Image();
+        im.onload = function () { if (im.naturalWidth && im.naturalHeight) aspect[id] = im.naturalWidth / im.naturalHeight; else bad.push(id); res(); };
+        im.onerror = function () { bad.push(id); res(); };
+        im.src = u;
+      });
+    })).then(function () { return { aspect: aspect, bad: bad }; });
+  }
+  function fontState() {
+    if (!document.fonts || !document.fonts.forEach) return '';
+    var loaded = 0, failed = 0;
+    document.fonts.forEach(function (f) {
+      if (String(f.family).replace(/["']/g, '') !== 'Noto Sans TC') return;
+      if (f.status === 'error') failed++;
+      else if (f.status === 'loaded') loaded++;
+    });
+    if (failed) return '字型 Noto Sans TC 有 ' + failed + ' 個分片載入失敗（不用系統字型代印）';
+    if (!loaded) return '字型 Noto Sans TC 沒有載入';
+    return '';
+  }
+  function assetsReady() {
+    var imgs = [].slice.call(document.images);
+    return Promise.all(imgs.map(function (im) { return im.decode ? im.decode().catch(function () {}) : null; }))
+      .then(function () { return document.fonts ? document.fonts.ready : null; });
+  }
+
+  function render(d) {
+    if (!d || typeof d !== 'object' || !d.client || !Array.isArray(d.visits)) return done(false, '資料格式不對');
+    if (d.v !== 1) return done(false, '資料版本不符：' + d.v);
+    if (!d.visits.length) return done(false, '該月無養護紀錄');
+    if (Number(d.badPhotoRefs) > 0) return done(false, '有 ' + d.badPhotoRefs + ' 個照片網址抽不出照片編號（不印少照片的月報）');
+    if (!String(d.client.name || '').trim()) return done(false, '案場名稱空白（' + String(d.client.id || '') + '）');
+    var fontsOk = document.fonts && document.fonts.load ? document.fonts.load('11pt "Noto Sans TC"', '植間養護') : Promise.resolve([1]);
+    Promise.all([loadAspects(d), fontsOk]).then(function (r) {
+      var a = r[0];
+      if (!r[1] || !r[1].length) return done(false, '字型 Noto Sans TC 載入失敗');
+      if (a.bad.length) return done(false, '有 ' + a.bad.length + ' 張照片載入失敗或網址不合格（不印少照片的月報）：' + a.bad.slice(0, 5).join(','));
+      cover(d);
+      d.visits.forEach(function (v) { visitPages(d, v, a.aspect); });
+      issuePage(d);
+      if (d.title) document.title = String(d.title);
+      return assetsReady().then(function () {
+        var broken = [].slice.call(document.images).filter(function (im) { return !im.complete || !im.naturalWidth; });
+        if (broken.length) return done(false, '有 ' + broken.length + ' 張照片沒畫出來');
+        var fontErr = fontState();
+        if (fontErr) return done(false, fontErr);
+        document.body.setAttribute('data-pages', String(document.querySelectorAll('.pg').length));
+        done(true);
+      });
+    }).catch(function (e) { done(false, e && e.message); });
+  }
+
+  try {
+    if (window.__YZ_QUOTE_DATA__) { render(window.__YZ_QUOTE_DATA__); return; }
+    done(false, '沒有注入資料（這頁只給 pdf-worker 用）');
+  } catch (e) { done(false, e && e.message); }
+})();
+</script>
+</body>
+</html>
