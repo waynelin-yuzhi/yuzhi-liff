@@ -147,7 +147,7 @@ body.rvmode .bar{display:none}
   </div>
   <div id="app" style="display:none">
     <div class="banner" id="banner">回報收齊了：請逐家按「審閱」看每一次回報，需要就「記一筆」提醒夥伴。沒問題按「看過了，推給客戶」：系統會在背景產生報告並送給客戶，不用等、也不用再按別的。</div>
-    <div class="card rvpanel on" id="rvPanel"><div class="cnt" id="rvLine">讀取中</div><button class="btn" id="bStartReview" style="display:none">逐家審閱</button><button class="btn" id="bSched" style="display:none">排進自動送出</button><button class="btn sub" id="bAllBtns" style="display:none">離開審閱</button><div class="why" id="rvWhy"></div></div>
+    <div class="card rvpanel on" id="rvPanel"><div class="cnt" id="rvLine">讀取中</div><button class="btn" id="bStartReview" style="display:none">逐家審閱</button><button class="btn" id="bSched" style="display:none">排進自動送出</button><button class="btn" id="bReload" style="display:none">重新讀取</button><button class="btn sub" id="bAllBtns" style="display:none">離開審閱</button><div class="why" id="rvWhy"></div></div>
     <div class="stats prog" id="stats"></div>
     <div class="statsub" id="statsSub"></div>
     <div class="selline"><span id="selTxt"></span><button class="more" id="bMore">更多操作</button></div>
@@ -226,7 +226,7 @@ body.rvmode .bar{display:none}
   function waitingText() {
     if (D.queueErr) return '已審閱，送出時間讀不到';
     if (D.queue === null) return '已審閱，送出時間確認中';
-    if (!D.queue) return (D.ppErr || !D.ppLoaded) ? '已審閱，送出結果確認中' : '已審閱，還沒排送出';
+    if (!D.queue) return D.ppErr ? '已審閱，送出結果讀不到' : (!D.ppLoaded ? '已審閱，送出結果確認中' : '已審閱，還沒排送出');
     return queueDue() ? '已審閱，可能正在送出' : '已審閱，預計 ' + sendWindow(D.queue.scheduledAtLocal);
   }
   function counts(list) {
@@ -434,7 +434,7 @@ body.rvmode .bar{display:none}
       var who = k.waiting < k.reviewed ? '其中 ' + k.waiting + ' 家' : '';
       if (D.queueErr) s1 += '，' + (who || '') + '送出時間讀不到';
       else if (D.queue === null) s1 += '，' + (who || '') + '送出時間確認中';
-      else if (!D.queue) s1 += (D.ppErr || !D.ppLoaded) ? '，其中 ' + k.waiting + ' 家送出結果確認中' : '，其中 ' + k.waiting + ' 家還沒排送出';
+      else if (!D.queue) s1 += D.ppErr ? '，其中 ' + k.waiting + ' 家送出結果讀不到' : (!D.ppLoaded ? '，其中 ' + k.waiting + ' 家送出結果確認中' : '，其中 ' + k.waiting + ' 家還沒排送出');
       else if (queueDue()) s1 += '，' + (who || '') + '正在送出';
       else s1 += '，' + (who ? who : '') + '預計 ' + sendWindow(D.queue.scheduledAtLocal);
     }
@@ -448,17 +448,20 @@ body.rvmode .bar{display:none}
     var k = counts(listAll());
     var pend = k.waiting;
     $('rvLine').textContent = D.data ? (D.ppErr ? '送出結果讀不到（' + D.ppErr + '），以下可能不是最新。' : '') + summaryText(k) : '讀取中';
-    var why = '', bad = false, showBtn = false;
+    var why = '', bad = false, showBtn = false, showReload = false;
     if (!D.reviewLoaded && D.reviewErr) { why = '審閱狀態讀不到（' + D.reviewErr + '），無法判斷這一輪會送哪些家。'; bad = true; }
     else if (D.schedErr) { why = D.schedErr; bad = true; showBtn = pend > 0; }
     else if (D.schedBusy) why = '正在排進自動送出…';
     else if (pend && D.queueErr) { why = '送出時間讀不到（' + D.queueErr + '），不確定有沒有排進自動送出；要的話可以按右邊的鈕補排。'; bad = true; showBtn = true; }
-    else if (pend && D.queue === false && (D.ppErr || !D.ppLoaded)) why = '送出結果確認中，讀到之後才知道這幾家要不要補排。';
+    else if (pend && D.queue === false && D.ppErr) { why = '送出結果讀不到（' + D.ppErr + '）。請按「重新讀取」；讀到之後才知道這幾家要不要補排。'; bad = true; showReload = true; }
+    else if (pend && D.queue === false && !D.ppLoaded) why = '送出結果確認中，讀到之後才知道這幾家要不要補排。';
     else if (pend && D.queue === false) { why = '有 ' + pend + ' 家已審閱但還沒排送出，按右邊的鈕排進自動送出。'; bad = true; showBtn = true; }
     else if (D.note) { why = D.note; bad = true; }
     else if (pend && queueDue()) why = '排定的時間到了，可能正在送出；畫面每分鐘自動更新一次。';
     else if (!pend && D.queue && D.reviewLoaded) why = '目前沒有要送的家，排定的那一次不會送出任何報告。';
     $('rvWhy').textContent = why; $('rvWhy').className = 'why' + (bad ? ' bad' : '');
+    if (D.ppErr && !showBtn) showReload = true;
+    $('bReload').style.display = showReload ? '' : 'none'; $('bReload').disabled = refreshing;
     $('bSched').style.display = showBtn ? '' : 'none'; $('bSched').textContent = D.schedErr ? '重試排進自動送出' : '排進自動送出'; $('bSched').disabled = D.schedBusy;
     $('bStartReview').style.display = (!D.reviewMode && k.unseen && D.reviewLoaded) ? '' : 'none';
     $('bAllBtns').style.display = D.reviewMode ? '' : 'none';
@@ -556,6 +559,7 @@ body.rvmode .bar{display:none}
     });
     return schedChain;
   }
+  $('bReload').onclick = function () { $('bReload').disabled = true; refreshAll().then(function () { syncRvPanel(); }); };
   $('bSched').onclick = function () { ensureScheduled(D.ym, '', ''); };
   $('bAllBtns').onclick = function () { D.reviewMode = false; document.body.classList.remove('rvmode'); $('banner').className = 'banner'; D.filter = 'reported'; render(); };
   $('bStartReview').onclick = function () { D.reviewMode = true; document.body.classList.add('rvmode'); $('banner').className = 'banner on'; D.filter = 'unseen'; render(); var nx = nextUnseen(''); if (nx) openReview(nx.clientId); };
