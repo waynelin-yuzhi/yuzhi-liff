@@ -291,6 +291,18 @@ body[data-ready="error"] #doc { padding: 40px; font-size: 15px; white-space: pre
       });
     })).then(function () { return { aspect: aspect, bad: bad }; });
   }
+  function fontState() {
+    if (!document.fonts || !document.fonts.forEach) return '';
+    var loaded = 0, failed = 0;
+    document.fonts.forEach(function (f) {
+      if (String(f.family).replace(/["']/g, '') !== 'Noto Sans TC') return;
+      if (f.status === 'error') failed++;
+      else if (f.status === 'loaded') loaded++;
+    });
+    if (failed) return '字型 Noto Sans TC 有 ' + failed + ' 個分片載入失敗（不用系統字型代印）';
+    if (!loaded) return '字型 Noto Sans TC 沒有載入';
+    return '';
+  }
   function assetsReady() {
     var imgs = [].slice.call(document.images);
     return Promise.all(imgs.map(function (im) { return im.decode ? im.decode().catch(function () {}) : null; }))
@@ -301,6 +313,8 @@ body[data-ready="error"] #doc { padding: 40px; font-size: 15px; white-space: pre
     if (!d || typeof d !== 'object' || !d.client || !Array.isArray(d.visits)) return done(false, '資料格式不對');
     if (d.v !== 1) return done(false, '資料版本不符：' + d.v);
     if (!d.visits.length) return done(false, '該月無養護紀錄');
+    if (Number(d.badPhotoRefs) > 0) return done(false, '有 ' + d.badPhotoRefs + ' 個照片網址抽不出照片編號（不印少照片的月報）');
+    if (!String(d.client.name || '').trim()) return done(false, '案場名稱空白（' + String(d.client.id || '') + '）');
     var fontsOk = document.fonts && document.fonts.load ? document.fonts.load('11pt "Noto Sans TC"', '植間養護') : Promise.resolve([1]);
     Promise.all([loadAspects(d), fontsOk]).then(function (r) {
       var a = r[0];
@@ -313,6 +327,8 @@ body[data-ready="error"] #doc { padding: 40px; font-size: 15px; white-space: pre
       return assetsReady().then(function () {
         var broken = [].slice.call(document.images).filter(function (im) { return !im.complete || !im.naturalWidth; });
         if (broken.length) return done(false, '有 ' + broken.length + ' 張照片沒畫出來');
+        var fontErr = fontState();
+        if (fontErr) return done(false, fontErr);
         document.body.setAttribute('data-pages', String(document.querySelectorAll('.pg').length));
         done(true);
       });
