@@ -232,7 +232,7 @@ body.rvmode .bar{display:none}
       var mk = D.missing[c.clientId]; if (mk) chips += '<span class="chip bad">缺 ' + esc(mk) + '</span>';
       chips += c.lineBound ? '' : '<span class="chip bad">未綁 LINE</span>';
       if (c.hasReport) chips += isSeen(c.clientId) ? '<span class="chip ok">已看過</span>' : (staleSeen(c.clientId) ? '<span class="chip bad">回報有變、要重看</span>' : '<span class="chip warn">還沒看過</span>');
-      if (c.hasReport && D.reviewMode && isSeen(c.clientId) && !c.lastPushedAt) chips += D.skip[c.clientId] ? '<span class="chip bad">' + esc(skipText(c.clientId)) + '</span>' : (D.queue ? '<span class="chip warn">排隊自動送出</span>' : '<span class="chip warn">已看過，尚未排程</span>');
+      if (c.hasReport && D.reviewMode && isSeen(c.clientId) && !c.lastPushedAt) chips += D.skip[c.clientId] ? '<span class="chip bad">' + esc(skipText(c.clientId)) + '</span>' : '<span class="chip warn">' + queueChip() + '</span>';
       if (c.hasReport) chips += c.lastPushedAt ? '<span class="chip ok">已推播 ' + esc(c.lastPushedAt) + '</span>' : '<span class="chip warn">未推播</span>';
       if (c.hasPdf) chips += '<span class="chip mute">PDF v' + esc(c.pdfVersion) + '</span>';
       var acts = '';
@@ -377,6 +377,12 @@ body.rvmode .bar{display:none}
       if (!D.reviewLoaded) $('hint').textContent = '看過狀態讀不到，推播會一律擋住沒看過的家。';
       render(); syncRvFoot();
     });
+  }
+  function queueChip() {
+    if (D.queueErr) return '已看過，排程讀不到';
+    if (D.queue === null) return '已看過，排程狀態確認中';
+    if (!D.queue) return '已看過，尚未排程';
+    return queueDue() ? '可能正在送出' : '排隊自動送出';
   }
   function queueText() { return D.queue ? '約 ' + hm(D.queue.scheduledAtLocal) + ' 起自動送出' : ''; }
   function syncRvPanel() {
@@ -591,7 +597,8 @@ body.rvmode .bar{display:none}
       if (want) D.review[rv.cid] = { valid: true, at: r.at || '', count: r.count || 0, current: r.count || 0 }; else delete D.review[rv.cid];
       render(); syncRvFoot();
       if (want) {
-        var sp = ensureScheduled(rv.ym, rv.cid, rv.name);
+        var tickYm = rv.ym;
+        var sp = ensureScheduled(rv.ym, rv.cid, rv.name).then(function () { return loadPushed(tickYm); });
         var nx = nextUnseen(rv.cid);
         if (nx) openReview(nx.clientId);
         else {
@@ -663,7 +670,7 @@ body.rvmode .bar{display:none}
       if (!d || !d.ok) { info('不能取消', errText(d)); return; }
       var late = '已取消排程；如果這一輪已經開始送，取消不一定來得及，稍後請看批次結果。';
       confirmThen('取消排程', d.confirmText + (isBatch ? '\n\n如果這一輪已經開始送，取消不一定來得及，稍後請看批次結果。' : ''), '確定取消', function () {
-        careSend(p1).then(function (r) { info('取消排程', (r && r.ok) ? (isBatch ? late : '已取消。') : errText(r)); if (r && r.ok) loadQueue(D.ym).then(function () { render(); syncRvFoot(); }); }).catch(function (e) { info('取消失敗', e.message || '連線失敗'); });
+        careSend(p1).then(function (r) { info('取消排程', (r && r.ok) ? (isBatch ? late : '已取消。') : errText(r)); loadQueue(D.ym).then(function () { render(); syncRvFoot(); }); }).catch(function (e) { info('取消失敗', e.message || '連線失敗'); });
       });
     }).catch(function (e) { info('取消失敗', e.message || '連線失敗'); });
   }
