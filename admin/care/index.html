@@ -147,7 +147,7 @@ body.rvmode .bar{display:none}
   </div>
   <div id="app" style="display:none">
     <div class="banner" id="banner">回報收齊了：請逐家按「審閱」看每一次回報，需要就「記一筆」提醒夥伴。沒問題按「看過了，推給客戶」：系統會在背景產生報告並送給客戶，不用等、也不用再按別的。</div>
-    <div class="card rvpanel on" id="rvPanel"><div class="cnt" id="rvLine">讀取中</div><button class="btn" id="bStartReview" style="display:none">逐家審閱</button><button class="btn" id="bSched" style="display:none">排進自動送出</button><button class="btn sub" id="bAllBtns" style="display:none">離開審閱</button><div class="why" id="rvWhy"></div></div>
+    <div class="card rvpanel on" id="rvPanel"><div class="cnt" id="rvLine">讀取中</div><button class="btn" id="bStartReview" style="display:none">逐家審閱</button><button class="btn" id="bSched" style="display:none">排進自動送出</button><button class="btn" id="bReload" style="display:none">重新讀取</button><button class="btn sub" id="bAllBtns" style="display:none">離開審閱</button><div class="why" id="rvWhy"></div></div>
     <div class="stats prog" id="stats"></div>
     <div class="statsub" id="statsSub"></div>
     <div class="selline"><span id="selTxt"></span><button class="more" id="bMore">更多操作</button></div>
@@ -179,7 +179,7 @@ body.rvmode .bar{display:none}
   var sb = window.supabase.createClient(CFG.supabaseUrl, CFG.anonKey);
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
-  var D = { ym: '', data: null, filter: 'reported', months: [], sel: '', missing: {}, review: {}, rv: null, reviewMode: false, reviewLoaded: false, queue: null, queueErr: '', schedErr: '', schedBusy: false, note: '', msgs: {}, watch: {}, skip: {}, reviewErr: '' };
+  var D = { ym: '', data: null, filter: 'reported', months: [], sel: '', missing: {}, review: {}, rv: null, reviewMode: false, reviewLoaded: false, queue: null, queueErr: '', schedErr: '', schedBusy: false, note: '', msgs: {}, watch: {}, skip: {}, reviewErr: '', ppErr: '', ppLoaded: false };
   var wantReview = new URLSearchParams(location.search).get('review') === '1';
   function showGate() { $('gate').style.display = 'block'; $('app').style.display = 'none'; $('leave').style.display = 'none'; }
   function showApp() { $('gate').style.display = 'none'; $('app').style.display = 'block'; $('leave').style.display = 'inline-block'; }
@@ -205,7 +205,7 @@ body.rvmode .bar{display:none}
   }
   function cur() { return ((D.data && D.data.list) || []).filter(function (x) { return x.clientId === D.sel; })[0] || null; }
   function load(ym) {
-    D.ym = ym; D.missing = {}; D.review = {}; D.reviewLoaded = false; D.queue = null; D.queueErr = ''; D.schedErr = ''; D.note = ''; D.msgs = {}; D.watch = {}; D.skip = {}; D.reviewErr = ''; D.sel = ''; $('gasLink').href = CFG.gas + '?page=care'; $('mOld1').href = CFG.gas + '?page=care'; $('mOld2').href = CFG.gas + '?page=care'; $('list').innerHTML = '<div class="ld">載入中</div>';
+    D.ym = ym; D.missing = {}; D.review = {}; D.reviewLoaded = false; D.queue = null; D.queueErr = ''; D.schedErr = ''; D.note = ''; D.msgs = {}; D.watch = {}; D.skip = {}; D.reviewErr = ''; D.ppErr = ''; D.ppLoaded = false; D.sel = ''; $('gasLink').href = CFG.gas + '?page=care'; $('mOld1').href = CFG.gas + '?page=care'; $('mOld2').href = CFG.gas + '?page=care'; $('list').innerHTML = '<div class="ld">載入中</div>';
     api('adminCareStatuses', { ym: ym }).then(function (d) {
       if (ym !== D.ym) return;
       if (!d || !d.ok) { $('list').innerHTML = '<div class="ld">載入失敗：' + esc((d && d.error) || '') + '</div>'; return; }
@@ -226,7 +226,7 @@ body.rvmode .bar{display:none}
   function waitingText() {
     if (D.queueErr) return '已審閱，送出時間讀不到';
     if (D.queue === null) return '已審閱，送出時間確認中';
-    if (!D.queue) return '已審閱，還沒排送出';
+    if (!D.queue) return D.ppErr ? '已審閱，送出結果讀不到' : (!D.ppLoaded ? '已審閱，送出結果確認中' : '已審閱，還沒排送出');
     return queueDue() ? '已審閱，可能正在送出' : '已審閱，預計 ' + sendWindow(D.queue.scheduledAtLocal);
   }
   function counts(list) {
@@ -249,7 +249,7 @@ body.rvmode .bar{display:none}
     $('selTxt').innerHTML = c ? '已選：<b>' + esc(c.name) + '</b>（單家試發、單家立即送出在更多操作裡）' : '';
     var sched = D.queue && !queueDue();
     $('bAll').disabled = !!sched;
-    $('bAll').innerHTML = '<span>全部立即送出<small>' + (sched ? '已排定，預計 ' + sendWindow(D.queue.scheduledAtLocal) + '，不用再按' : '不等排程、現在逐家送出已審閱的家') + '</small></span>';
+    $('bAll').innerHTML = '<span>全部立即送出<small>' + (sched ? esc('已排定，預計 ' + sendWindow(D.queue.scheduledAtLocal) + '，不用再按') : '不等排程、現在逐家送出已審閱的家') + '</small></span>';
     $('bTest').disabled = !(has && c.hasReport); $('bSend').disabled = !(has && c.hasReport); $('mPdf').disabled = !has; $('mCopy').disabled = !(has && c.hash);
   }
   function render() {
@@ -264,9 +264,9 @@ body.rvmode .bar{display:none}
     if (!rows.length) { $('list').innerHTML = '<div class="ld">這個條件下沒有案場</div>'; syncBar(); syncRvPanel(); return; }
     $('list').innerHTML = rows.map(function (c) {
       var st = statusOf(c);
-      var chips = '<span class="chip ' + st.cls + '">' + esc(st.text) + '</span>';
+      var chips = '<span class="chip ' + st.cls + '">' + esc(st.text + (D.ppErr && (st.key === 'waiting' || st.key === 'blocked') ? '（可能不是最新）' : '')) + '</span>';
       var acts = '';
-      if (st.key === 'waiting' && D.queue === false && !D.queueErr) acts += '<button class="lnk" data-sched="1">排進自動送出</button>';
+      if (st.key === 'waiting' && D.queue === false && !D.queueErr && D.ppLoaded && !D.ppErr) acts += '<button class="lnk" data-sched="1">排進自動送出</button>';
       if (c.hasReport) acts += '<button class="lnk" data-rv="' + esc(c.clientId) + '">審閱</button>';
       if (c.hash) acts += '<a href="' + CFG.careView + '?h=' + esc(c.hash) + '" target="_blank">看報告</a>';
       if (c.pdfUrl) acts += '<a class="mute" href="' + esc(c.pdfUrl) + '" target="_blank">PDF</a>';
@@ -434,7 +434,7 @@ body.rvmode .bar{display:none}
       var who = k.waiting < k.reviewed ? '其中 ' + k.waiting + ' 家' : '';
       if (D.queueErr) s1 += '，' + (who || '') + '送出時間讀不到';
       else if (D.queue === null) s1 += '，' + (who || '') + '送出時間確認中';
-      else if (!D.queue) s1 += '，其中 ' + k.waiting + ' 家還沒排送出';
+      else if (!D.queue) s1 += D.ppErr ? '，其中 ' + k.waiting + ' 家送出結果讀不到' : (!D.ppLoaded ? '，其中 ' + k.waiting + ' 家送出結果確認中' : '，其中 ' + k.waiting + ' 家還沒排送出');
       else if (queueDue()) s1 += '，' + (who || '') + '正在送出';
       else s1 += '，' + (who ? who : '') + '預計 ' + sendWindow(D.queue.scheduledAtLocal);
     }
@@ -447,17 +447,21 @@ body.rvmode .bar{display:none}
   function syncRvPanel() {
     var k = counts(listAll());
     var pend = k.waiting;
-    $('rvLine').textContent = D.data ? summaryText(k) : '讀取中';
-    var why = '', bad = false, showBtn = false;
+    $('rvLine').textContent = D.data ? (D.ppErr ? '送出結果讀不到（' + D.ppErr + '），以下可能不是最新。' : '') + summaryText(k) : '讀取中';
+    var why = '', bad = false, showBtn = false, showReload = false;
     if (!D.reviewLoaded && D.reviewErr) { why = '審閱狀態讀不到（' + D.reviewErr + '），無法判斷這一輪會送哪些家。'; bad = true; }
     else if (D.schedErr) { why = D.schedErr; bad = true; showBtn = pend > 0; }
     else if (D.schedBusy) why = '正在排進自動送出…';
     else if (pend && D.queueErr) { why = '送出時間讀不到（' + D.queueErr + '），不確定有沒有排進自動送出；要的話可以按右邊的鈕補排。'; bad = true; showBtn = true; }
+    else if (pend && D.queue === false && D.ppErr) { why = '送出結果讀不到（' + D.ppErr + '）。請按「重新讀取」；讀到之後才知道這幾家要不要補排。'; bad = true; showReload = true; }
+    else if (pend && D.queue === false && !D.ppLoaded) why = '送出結果確認中，讀到之後才知道這幾家要不要補排。';
     else if (pend && D.queue === false) { why = '有 ' + pend + ' 家已審閱但還沒排送出，按右邊的鈕排進自動送出。'; bad = true; showBtn = true; }
     else if (D.note) { why = D.note; bad = true; }
     else if (pend && queueDue()) why = '排定的時間到了，可能正在送出；畫面每分鐘自動更新一次。';
     else if (!pend && D.queue && D.reviewLoaded) why = '目前沒有要送的家，排定的那一次不會送出任何報告。';
     $('rvWhy').textContent = why; $('rvWhy').className = 'why' + (bad ? ' bad' : '');
+    if (D.ppErr && !showBtn) showReload = true;
+    $('bReload').style.display = showReload ? '' : 'none'; $('bReload').disabled = refreshing;
     $('bSched').style.display = showBtn ? '' : 'none'; $('bSched').textContent = D.schedErr ? '重試排進自動送出' : '排進自動送出'; $('bSched').disabled = D.schedBusy;
     $('bStartReview').style.display = (!D.reviewMode && k.unseen && D.reviewLoaded) ? '' : 'none';
     $('bAllBtns').style.display = D.reviewMode ? '' : 'none';
@@ -481,9 +485,10 @@ body.rvmode .bar{display:none}
   }
   function loadPushed(ym) {
     return careOp({ op: 'pushPreview', ym: ym }).then(function (p) {
-      if (D.ym !== ym || !p || !p.ok) return null;
-      setSkipFrom(p); markPushedFrom(p); render(); return p;
-    }).catch(function () { return null; });
+      if (D.ym !== ym) return null;
+      if (!p || !p.ok) { D.ppErr = errText(p); render(); return null; }
+      D.ppErr = ''; D.ppLoaded = true; setSkipFrom(p); markPushedFrom(p); render(); return p;
+    }).catch(function (e) { if (D.ym === ym) { D.ppErr = e.message || '連線失敗'; render(); } return null; });
   }
   function loadReviewP(ym) {
     return careOp({ op: 'reviewList', ym: ym }).then(function (r) {
@@ -554,6 +559,7 @@ body.rvmode .bar{display:none}
     });
     return schedChain;
   }
+  $('bReload').onclick = function () { $('bReload').disabled = true; refreshAll().then(function () { syncRvPanel(); }); };
   $('bSched').onclick = function () { ensureScheduled(D.ym, '', ''); };
   $('bAllBtns').onclick = function () { D.reviewMode = false; document.body.classList.remove('rvmode'); $('banner').className = 'banner'; D.filter = 'reported'; render(); };
   $('bStartReview').onclick = function () { D.reviewMode = true; document.body.classList.add('rvmode'); $('banner').className = 'banner on'; D.filter = 'unseen'; render(); var nx = nextUnseen(''); if (nx) openReview(nx.clientId); };
