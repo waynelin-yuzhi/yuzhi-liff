@@ -227,7 +227,7 @@ body.rvmode .bar{display:none}
     if (D.queueErr) return '已審閱，送出時間讀不到';
     if (D.queue === null) return '已審閱，送出時間確認中';
     if (!D.queue) return '已審閱，還沒排送出';
-    return queueDue() ? '已審閱，可能正在送出' : '已審閱，' + hm(D.queue.scheduledAtLocal) + ' 後自動送出';
+    return queueDue() ? '已審閱，可能正在送出' : '已審閱，預計 ' + sendWindow(D.queue.scheduledAtLocal);
   }
   function counts(list) {
     var k = { all: list.length, reported: 0, unseen: 0, waiting: 0, sent: 0, blocked: 0, reviewed: 0, unbound: 0, missing: 0 };
@@ -249,7 +249,7 @@ body.rvmode .bar{display:none}
     $('selTxt').innerHTML = c ? '已選：<b>' + esc(c.name) + '</b>（單家試發、單家立即送出在更多操作裡）' : '';
     var sched = D.queue && !queueDue();
     $('bAll').disabled = !!sched;
-    $('bAll').innerHTML = '<span>全部立即送出<small>' + (sched ? '已排定 ' + hm(D.queue.scheduledAtLocal) + ' 後自動送出，不用再按' : '不等排程、現在逐家送出已審閱的家') + '</small></span>';
+    $('bAll').innerHTML = '<span>全部立即送出<small>' + (sched ? '已排定，預計 ' + sendWindow(D.queue.scheduledAtLocal) + '，不用再按' : '不等排程、現在逐家送出已審閱的家') + '</small></span>';
     $('bTest').disabled = !(has && c.hasReport); $('bSend').disabled = !(has && c.hasReport); $('mPdf').disabled = !has; $('mCopy').disabled = !(has && c.hash);
   }
   function render() {
@@ -410,7 +410,16 @@ body.rvmode .bar{display:none}
       render(); syncRvFoot();
     });
   }
-  function queueText() { return D.queue ? '約 ' + hm(D.queue.scheduledAtLocal) + ' 起自動送出' : ''; }
+  function sendWindow(at) {
+    var t0 = atMs(at); if (!t0) return String(at || '');
+    var p2 = function (n) { return String(n).padStart(2, '0'); };
+    var a = new Date(t0 + 8 * 3600000), b = new Date(t0 + 30 * 60000 + 8 * 3600000), now = new Date(Date.now() + 8 * 3600000);
+    var hmA = p2(a.getUTCHours()) + ':' + p2(a.getUTCMinutes()), hmB = p2(b.getUTCHours()) + ':' + p2(b.getUTCMinutes());
+    var sameDay = a.getUTCFullYear() === now.getUTCFullYear() && a.getUTCMonth() === now.getUTCMonth() && a.getUTCDate() === now.getUTCDate();
+    var day = sameDay ? '' : p2(a.getUTCMonth() + 1) + '/' + p2(a.getUTCDate()) + '（' + '日一二三四五六'.charAt(a.getUTCDay()) + '）';
+    return day + hmA + ' 到 ' + hmB + ' 之間送出';
+  }
+  function queueText() { return D.queue ? '預計 ' + sendWindow(D.queue.scheduledAtLocal) : ''; }
   function summaryText(k) {
     var ml = Number(String(D.ym).slice(5)) + ' 月';
     if (!k.reported) return ml + '還沒有任何一家有回報。';
@@ -427,7 +436,7 @@ body.rvmode .bar{display:none}
       else if (D.queue === null) s1 += '，' + (who || '') + '送出時間確認中';
       else if (!D.queue) s1 += '，其中 ' + k.waiting + ' 家還沒排送出';
       else if (queueDue()) s1 += '，' + (who || '') + '正在送出';
-      else s1 += '，' + (who ? who : '') + '已排定 ' + hm(D.queue.scheduledAtLocal) + ' 後自動送出';
+      else s1 += '，' + (who ? who : '') + '預計 ' + sendWindow(D.queue.scheduledAtLocal);
     }
     s1 += '；已送出 ' + k.sent + ' 家';
     if (k.blocked) s1 += '；' + blockedTxt + '，送不出去';
