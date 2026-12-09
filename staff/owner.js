@@ -4,7 +4,7 @@
 (function () {
   var T = window.STAFF; if (!T) return;
   var CFG = T.CFG || {};
-  var PAGES = [['approvals', '核可', 'owner-approvals.html'], ['schedule', '排班', 'admin-schedule.html']];
+  var PAGES = [['approvals', '核可', 'owner-approvals.html'], ['schedule', '排班', 'admin-schedule.html'], ['tools', '工具', 'owner-tools.html']];
   var IDLE_MS = 5 * 60 * 1000;
   var ERR = {
     forbidden: '這頁只給 Wayne 看。',

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>植間｜工具總覽</title>
+<link rel="stylesheet" href="staff.css?v=8">
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="config.js?v=12"></script>
+<script src="staff.js?v=15"></script>
+<script src="owner.js?v=3"></script>
+<style>
+.hd .btn{white-space:nowrap;flex:0 0 auto}
+.grp{font-size:12px;letter-spacing:.2em;color:var(--muted);font-weight:600;margin:16px 0 6px}
+.tl{display:block;width:100%;text-align:left;background:none;border:none;border-bottom:.5px solid var(--line);padding:12px 0;font-family:inherit;color:var(--ink);cursor:pointer}
+.tl:last-child{border-bottom:none}
+.tl .n{font-size:15px;font-weight:600}
+.tl .d{font-size:12.5px;color:var(--body);margin-top:2px}
+.tl .w{display:inline-block;font-size:11px;padding:1px 8px;border-radius:10px;margin-top:5px}
+.tl .w.line{background:var(--sage-tint);color:var(--moss-deep)}
+.tl .w.out{background:var(--amber-tint);color:var(--amber)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">YUZHI PLANT DESIGN · 工具總覽（老闆）</div>
+  <div id="app"><div class="card"><div class="note">載入中…</div></div></div>
+  <div class="ft">植間設計股份有限公司<br><span id="pgv"></span></div>
+</div>
+<script>
+(function () {
+  var T = window.STAFF, O = window.OWNER;
+  if (!T || !O) { var a0 = document.getElementById('app'); if (a0) a0.innerHTML = '<div class="card"><div class="err">頁面沒載入完整，請關閉後重新從 LINE 開啟。</div></div>'; return; }
+  var esc = T.esc, $ = T.$;
+  $('pgv').textContent = T.CFG.version || '';
+  // 工具清單由後端在老闆閘後給（公開 repo 不放網址）；每項標明在 LINE 裡開或會跳出 LINE
+  var D = null, OWNER_OK = false, LOAD_SEQ = 0;
+  function clearAll() { D = null; LOAD_SEQ++; }
+  var G = O.guard({ clear: clearAll, reload: function () { load(); } });
+  function urlOk(raw, open) {
+    var u = null; try { u = new URL(String(raw || '')); } catch (e) { return ''; }
+    if (u.protocol !== 'https:') return '';
+    if (open === 'line' && u.host !== 'liff.line.me') return '';
+    return u.href;
+  }
+  function render() {
+    if (!D || G.isCleared()) return;
+    var h = '<div class="hd"><div><h1>工具總覽</h1><div class="sub">標「會跳出 LINE」的要用瀏覽器登入</div></div><button class="btn secondary sm" id="rl">重新整理</button></div><div id="msg"></div>';
+    if (!D.length) h += '<div class="card"><div class="note">目前沒有可以開的工具。</div></div>';
+    D.forEach(function (g, gi) {
+      h += '<div class="grp">' + esc(g.name) + '</div><div class="card">' + (g.items || []).map(function (t, ti) {
+        var line = t.open === 'line';
+        return '<button class="tl" data-g="' + gi + '" data-t="' + ti + '"><div class="n">' + esc(t.name) + '</div><div class="d">' + esc(t.desc || '') + '</div><span class="w ' + (line ? 'line' : 'out') + '">' + (line ? '在 LINE 裡開' : '會跳出 LINE，用瀏覽器開') + '</span></button>';
+      }).join('') + '</div>';
+    });
+    $('app').innerHTML = h;
+    $('rl').onclick = function () { load(); };
+    Array.prototype.forEach.call(document.querySelectorAll('.tl'), function (b) { b.onclick = function () { go(b); }; });
+  }
+  function go(b) {
+    var g = D && D[Number(b.getAttribute('data-g'))], t = g && g.items && g.items[Number(b.getAttribute('data-t'))];
+    if (!t) return;
+    var u = urlOk(t.url, t.open), m = $('msg');
+    if (!u) { if (m) m.innerHTML = '<div class="banner">' + esc(t.name) + ' 的連結不對，請從舊系統的工具總覽開。</div>'; return; }
+    if (t.open === 'line') location.href = u; else T.openExternal(u);
+  }
+  // 每一組要是物件、items 是陣列（可以空）；每個項目要是物件
+  function shapeOk(groups) {
+    if (!Array.isArray(groups)) return false;
+    return groups.every(function (x) { return x && typeof x === 'object' && Array.isArray(x.items) && x.items.every(function (t) { return t && typeof t === 'object'; }); });
+  }
+  function showErr(why) {
+    D = null;
+    $('app').innerHTML = '<div class="card"><div class="err">工具清單讀不到：' + esc(why) + '</div><button class="btn secondary sm" id="rl2" style="margin-top:10px">再試一次</button></div>';
+    var r2 = $('rl2'); if (r2) r2.onclick = function () { r2.disabled = true; r2.textContent = '更新中…'; load(); };
+  }
+  function load() {
+    var g = G.gen(), seq = ++LOAD_SEQ;
+    if (T.S && T.S.dev) { $('app').innerHTML = '<div class="card"><div class="note">測試身分不能看工具連結。</div></div>'; return; }
+    if ($('app') && !D) $('app').innerHTML = '<div class="card"><div class="note">載入中…</div></div>';
+    else { var rb = $('rl'); if (rb) { rb.disabled = true; rb.textContent = '更新中…'; } }
+    O.api('ownerTools', {}).then(function (j) {
+      if (seq !== LOAD_SEQ || G.gen() !== g || G.isCleared()) return;
+      if (j && j.ok && !shapeOk(j.groups)) j = { ok: false, error: 'bad_response' };   // 形狀不對整包當回應異常，不默默濾掉後顯示成確定沒有
+      if (!j || !j.ok) {
+        if (O.isDeny(j)) { clearAll(); O.deny(j); return; }
+        showErr((j && j.detail) || O.errText(j));
+        return;
+      }
+      if (!OWNER_OK) { OWNER_OK = true; O.tabs('tools'); }
+      D = j.groups.filter(function (x) { return x.items.length; });   // 只丟真的是空陣列的組
+      render();
+    }).catch(function () { if (seq !== LOAD_SEQ || G.gen() !== g || G.isCleared()) return; showErr('畫面處理時出錯'); });
+  }
+  T.init({ skipWhoami: true }).then(function () { load(); }).catch(function () {});
+})();
+</script>
+</body>
+</html>
