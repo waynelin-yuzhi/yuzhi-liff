@@ -3754,11 +3754,11 @@ var yzOc = (function () {
   // ── 行事曆確認卡（cs-run cal-chat.ts）：AI 只出卡，按「排進行事曆」才走 calendarCreate 寫入；結果與錯誤處理都用訊息旁那張確認卡的同一套（yzCal）
   function calWhen(x) { return window.yzCal ? yzCal.whenText(x) : String(x.startDate || '') + ' ' + String(x.startTime || ''); }
   function calHtml(o, m) {
-    var x = o.draft || {}, st = String(o._state || o.state || 'open'), ds = o.destination || {}, ics = ds.mode !== 'calendar', can = /^\d+$/.test(String(m.id || ''));
+    var x = o.draft || {}, st = String(o._state || o.state || 'open'), ds = o.destination || {}, ics = ds.mode === 'ics', unk = ds.mode === 'unknown', can = /^\d+$/.test(String(m.id || ''));
     var h = '<div class="oc-cal' + (st === 'open' || st === 'unknown' ? '' : ' done') + '" data-ocal="' + esc(o.id || '') + '" data-st="' + esc(st) + '"><h4>' + (o.tentative ? '<span class="oc-tent">暫定</span>' : '') + esc(o.title || '') + '</h4>';
     h += '<div class="oc-cl">時間：' + esc(calWhen(x)) + '</div>';
     if (x.location) h += '<div class="oc-cl">地點：' + esc(x.location) + '</div>';
-    h += '<div class="oc-cl">行事曆：' + esc(ics ? '還沒連 Google 行事曆，按下去會給你行事曆檔' : (ds.calendarName || '主要行事曆')) + '</div>';
+    h += '<div class="oc-cl">行事曆：' + esc(unk ? '這次讀不到你的 Google 連動狀態，按下去時會再確認' : ics ? '還沒連 Google 行事曆，按下去會給你行事曆檔' : (ds.calendarName || '主要行事曆')) + '</div>';
     h += '<div class="oc-cl">提醒：' + esc(yzRem.text(yzRem.norm(x.reminders === undefined ? null : x.reminders))) + '</div>';
     if (o.tentative) h += '<div class="oc-cw">時間還沒跟對方敲定，敲定後記得回來改。</div>';
     var dd = arr(o.duplicates).concat(arr(o.calendarDuplicates));
@@ -3768,7 +3768,7 @@ var yzOc = (function () {
     if (st === 'open' && can) h += '<div class="oc-btns"><button type="button" class="btn small" data-ocgo="1">' + (ics ? '下載行事曆檔' : '排進行事曆') + '</button><button type="button" class="btn ghost small" data-ocedit="1">修改</button></div>' + (ics ? '<div class="ns-d"><a href="#" data-ocgk="1">到設定頁連結 Google 行事曆</a></div>' : '');
     else if (st === 'open') h += '<div class="oc-cw">這張卡沒存進對話紀錄，請重新整理後再按。</div>';
     else if (st === 'done') h += '<div class="oc-cl"><b>' + (o.mode === 'ics' ? '已產生行事曆檔' : '已排進行事曆') + '</b></div>';
-    else if (st === 'unknown') h += '<div class="oc-cw">不確定有沒有寫進去，請先到 Google 行事曆確認；沒有的話再處理這一筆。</div>' + (can ? '<div class="oc-btns"><button type="button" class="btn ghost small" data-ocedit="1">處理這一筆</button></div>' : '');
+    else if (st === 'unknown') h += '<div class="oc-cw">不確定有沒有寫進去，請先到 Google 行事曆確認；沒有的話再試一次（同一筆），或取消這一筆。</div>' + (can ? '<div class="oc-btns"><button type="button" class="btn ghost small" data-ocedit="1">再試一次或取消</button></div>' : '');
     else if (st === 'closed') h += '<div class="oc-cl">這張已經被新的確認卡取代。</div>';
     return h + '</div>';
   }
@@ -4838,6 +4838,12 @@ var yzCal = (function () {
       reminders: remOf(x), reminderSource: String(o.reminderSource || ''), notice: String(o.notice || ''), tentative: !!o.tentative,
       warnings: [], timeHint: '', heard: {}, dups: Array.isArray(o.duplicates) ? o.duplicates : [], gdups: Array.isArray(o.calendarDuplicates) ? o.calendarDuplicates : [], gcheck: String(o.calendarCheck || ''),
       dest: o.destination || { mode: 'ics' }, errs: {}, msg: '', ask: null, titleSeq: 0 };
+    var rid = String(o.recordId || '');
+    if ((o._state || o.state) === 'unknown' && UUID_RE.test(rid)) {   // 結果不明：跟訊息旁那張同一套，內容鎖住，只能帶同一個 recordId 原樣重送或取消這筆
+      var lp = payload(true, 'auto'); delete lp.op;
+      F.retryRecordId = rid; F.unknown = true; F.lockedPay = LASTPAY[rid] || lp; LASTPAY[rid] = F.lockedPay; F.askedDup = true;
+      drawCard(); return;
+    }
     drawCard();
     if (!edit) submit(false);
   }
@@ -4901,13 +4907,14 @@ var yzCal = (function () {
     h += '<div class="cal-f"><span class="cal-l">提醒</span><div class="cal-rem">這筆會：' + esc(yzRem.text(F.reminders)) + (F.reminderSource && SRC[F.reminderSource] ? '<span class="muted">（' + SRC[F.reminderSource] + '）</span>' : '') + '</div>' + yzRem.picker(F.reminders, 'data-crem') + '<div class="ns-d">' + esc(yzRem.NOTE) + '</div>' + ferr('reminder') + '</div>';
     var ds = F.dest || {};
     if (!F.unknown && ds.mode === 'calendar') h += '<div class="cal-dest">按確定會直接寫進「' + esc(ds.calendarName || '主要行事曆') + '」' + (ds.accountEmail ? '（' + esc(ds.accountEmail) + '）' : '') + '。</div>';
+    else if (!F.unknown && ds.mode === 'unknown') h += '<div class="cal-dest">這次讀不到你的 Google 連動狀態，按確定時會再確認是寫進 Google 行事曆還是給你行事曆檔。</div>';
     else if (!F.unknown) h += '<div class="cal-dest">你還沒連結 Google 行事曆：按確定後會給你' + (yzG.NATIVE ? '「加入 Google 日曆」連結' : '行事曆檔下載與「加入 Google 日曆」連結') + '。<button type="button" class="btn link" data-c="gk" style="padding-left:2px">到設定頁連結 Google 行事曆</button></div>';
     var sending = F.stage === 'sending', cool = F.coolUntil && Date.now() < F.coolUntil;
     if (F.ask) h += '<div class="gk-ask">這件事可能已經在行事曆：<br>' + F.ask.map(dupLine).join('<br>') + '<br>仍要再建新的一筆嗎？<div class="row"><button type="button" class="btn small" data-c="force"' + (sending ? ' disabled' : '') + '>' + (sending ? '<span class="spin"></span>建立中' : '仍要建立') + '</button><button type="button" class="btn ghost small" data-c="close">不建了</button></div></div>';
     h += '<div class="ns-msg err" id="calMsg">' + esc(F.msg || '') + '</div>' + (F.msgHtml || '');
     if (F.prevAsk && !F.ask) h += '<div class="gk-ask">上一筆還沒取消。' + (F.prevBuilt ? '它已經在行事曆上，' : '如果它其實已經寫進行事曆，') + '再建會變成兩筆。仍要建立新的一筆嗎？<div class="row"><button type="button" class="btn small" data-c="prevforce"' + (sending ? ' disabled' : '') + '>仍要建立新的一筆</button><button type="button" class="btn ghost small" data-c="prevno">先不要</button></div></div>';
     else if (!F.ask) {
-      var lbl = sending ? '<span class="spin"></span>建立中' : cool ? '請稍後再試' : (ds.mode === 'calendar' ? '確定排進行事曆' : '確定，產生行事曆檔');
+      var lbl = sending ? '<span class="spin"></span>建立中' : cool ? '請稍後再試' : (ds.mode === 'calendar' || ds.mode === 'unknown' ? '確定排進行事曆' : '確定，產生行事曆檔');
       h += '<div class="actions"><button type="button" class="btn main" data-c="ok"' + (sending || cool ? ' disabled' : '') + '>' + lbl + '</button><button type="button" class="btn ghost" data-c="close">取消</button></div>';
     }
     shell(h);
@@ -5060,6 +5067,13 @@ var yzCal = (function () {
         drawCard(); return;
       }
       if (d.ics || d.googleUrl) { F.icsData = d; F.msg = d.message ? String(d.message) : 'Google 行事曆暫時連不上。'; F.msgHtml = '<div class="small" style="margin-top:4px">可以先用下面的按鈕自己加：</div>' + icsButtons(d); drawCard(); return; }
+      if (e === 'offer_unknown' && UUID_RE.test(String(d.recordId || ''))) {   // 這張卡上一次結果不明：改成鎖住的畫面（同一筆再試或取消）
+        var lp3 = payload(true, 'auto'); delete lp3.op;
+        F.retryRecordId = String(d.recordId); F.unknown = true; F.lockedPay = LASTPAY[F.retryRecordId] || lp3; LASTPAY[F.retryRecordId] = F.lockedPay; F.unknownMsg = d.message ? String(d.message) : ''; F.dest = { mode: 'calendar' };
+        if (F.onResult) try { F.onResult('unknown', d); } catch (eR) {}
+        drawCard(); return;
+      }
+      if (e === 'offer_done') { F.msg = d.message ? String(d.message) : '這張卡已經排進行事曆了。'; if (F.onResult) try { F.onResult('done', d); } catch (eR) {} drawCard(); return; }
       if (e === 'offer_closed' || e === 'offer_not_found') { F.msg = d.message ? String(d.message) : '這張確認卡已經不能用了，請在 AI 討論重新整理。'; if (F.onResult) try { F.onResult('closed', d); } catch (eR) {} drawCard(); return; }
       if (e === 'contact_not_found' || e === 'message_not_found') { F.msg = '這則訊息找不到了，請關掉後按對話的「重新整理」再試。'; drawCard(); return; }
       F.msg = d.message ? String(d.message) : '沒有建立成功，請稍後再試。'; drawCard();
