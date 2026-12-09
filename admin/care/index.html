@@ -112,6 +112,11 @@ input[type=email],input[type=text]{width:100%;padding:10px 12px;border:1px solid
 .rvfoot button.go{background:var(--sage);color:#fff}
 .rvfoot button.seen{background:var(--sage-tint)}
 .rvfoot button[disabled]{opacity:.5}
+.rvpanel{display:none;align-items:center;gap:10px;flex-wrap:wrap}
+.rvpanel.on{display:flex}
+.rvpanel .cnt{flex:1;min-width:140px;font-size:14px}
+.rvpanel .cnt b{font-size:20px;font-weight:500;color:var(--sage)}
+.rvpanel .why{flex-basis:100%;font-size:12px;color:var(--ink-60)}
 .coachbox{display:none;margin-top:8px}
 .coachbox.on{display:block}
 .coachbox textarea{width:100%;min-height:70px;padding:8px 10px;border:1px solid var(--ink-20);border-radius:8px;font-size:16px;font-family:inherit}
@@ -132,7 +137,8 @@ input[type=email],input[type=text]{width:100%;padding:10px 12px;border:1px solid
     <div class="note" id="gateMsg" style="margin-top:8px"></div>
   </div>
   <div id="app" style="display:none">
-    <div class="banner" id="banner">回報收齊了：請逐家按「審閱」看每一次回報，需要就「記一筆」提醒夥伴，沒問題按「這家看過了」。只有勾過的家才會推給客戶。</div>
+    <div class="banner" id="banner">回報收齊了：請逐家按「審閱」看每一次回報，需要就「記一筆」提醒夥伴，沒問題按「這家看過了」。勾完在下面按「推播已看過的家」，只有勾過的家才會推給客戶。</div>
+    <div class="card rvpanel" id="rvPanel"><div class="cnt">已看過 <b id="rvSeenN">0</b> ／ <span id="rvTotalN">0</span> 家</div><button class="btn" id="bPushSeen" disabled>推播已看過的 0 家</button><div class="why" id="rvWhy"></div></div>
     <div class="stats" id="stats"></div>
     <div class="bar">
       <button class="tb" id="bCheck">回報檢查</button>
@@ -164,7 +170,7 @@ input[type=email],input[type=text]{width:100%;padding:10px 12px;border:1px solid
   var sb = window.supabase.createClient(CFG.supabaseUrl, CFG.anonKey);
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
-  var D = { ym: '', data: null, filter: 'all', months: [], sel: '', missing: {}, review: {}, rv: null };
+  var D = { ym: '', data: null, filter: 'all', months: [], sel: '', missing: {}, review: {}, rv: null, reviewMode: false, reviewLoaded: false };
   var wantReview = new URLSearchParams(location.search).get('review') === '1';
   function showGate() { $('gate').style.display = 'block'; $('app').style.display = 'none'; $('leave').style.display = 'none'; }
   function showApp() { $('gate').style.display = 'none'; $('app').style.display = 'block'; $('leave').style.display = 'inline-block'; }
@@ -190,11 +196,11 @@ input[type=email],input[type=text]{width:100%;padding:10px 12px;border:1px solid
   }
   function cur() { return ((D.data && D.data.list) || []).filter(function (x) { return x.clientId === D.sel; })[0] || null; }
   function load(ym) {
-    D.ym = ym; D.missing = {}; D.review = {}; D.sel = ''; $('gasLink').href = CFG.gas + '?page=care'; $('mOld1').href = CFG.gas + '?page=care'; $('mOld2').href = CFG.gas + '?page=care'; $('list').innerHTML = '<div class="ld">載入中</div>';
+    D.ym = ym; D.missing = {}; D.review = {}; D.reviewLoaded = false; D.sel = ''; $('gasLink').href = CFG.gas + '?page=care'; $('mOld1').href = CFG.gas + '?page=care'; $('mOld2').href = CFG.gas + '?page=care'; $('list').innerHTML = '<div class="ld">載入中</div>';
     api('adminCareStatuses', { ym: ym }).then(function (d) {
       if (ym !== D.ym) return;
       if (!d || !d.ok) { $('list').innerHTML = '<div class="ld">載入失敗：' + esc((d && d.error) || '') + '</div>'; return; }
-      D.data = d; D.months = d.months || []; fillMonths(D.months); if (wantReview) { D.filter = 'unseen'; $('banner').className = 'banner on'; wantReview = false; } render(); loadReview(ym);
+      D.data = d; D.months = d.months || []; fillMonths(D.months); if (wantReview) { D.filter = 'unseen'; D.reviewMode = true; $('banner').className = 'banner on'; wantReview = false; } render(); loadReview(ym);
     }).catch(function (e) { if (ym !== D.ym) return; $('list').innerHTML = '<div class="ld">' + esc(e.message || '連線失敗') + '</div>'; });
   }
   function counts(list) {
@@ -216,7 +222,7 @@ input[type=email],input[type=text]{width:100%;padding:10px 12px;border:1px solid
     $('stats').innerHTML = cards.map(function (x) { return '<div class="stat' + (D.filter === x[0] ? ' on' : '') + '" data-f="' + x[0] + '"><div class="v">' + x[1] + '</div><div class="l">' + x[2] + '</div></div>'; }).join('');
     Array.prototype.forEach.call(document.querySelectorAll('.stat'), function (el) { el.onclick = function () { D.filter = el.getAttribute('data-f'); render(); }; });
     var rows = list.filter(pass).sort(function (a, b) { return (Number(b.hasReport) - Number(a.hasReport)) || String(a.name).localeCompare(String(b.name), 'zh-Hant'); });
-    if (!rows.length) { $('list').innerHTML = '<div class="ld">這個條件下沒有案場</div>'; syncBar(); return; }
+    if (!rows.length) { $('list').innerHTML = '<div class="ld">這個條件下沒有案場</div>'; syncBar(); syncRvPanel(); return; }
     $('list').innerHTML = rows.map(function (c) {
       var chips = c.hasReport ? '<span class="chip ok">已回報</span>' : '<span class="chip mute">未回報</span>';
       var mk = D.missing[c.clientId]; if (mk) chips += '<span class="chip bad">缺 ' + esc(mk) + '</span>';
@@ -232,6 +238,7 @@ input[type=email],input[type=text]{width:100%;padding:10px 12px;border:1px solid
     }).join('');
     Array.prototype.forEach.call($('list').querySelectorAll('[data-rv]'), function (el) { el.onclick = function () { openReview(el.getAttribute('data-rv')); }; });
     Array.prototype.forEach.call($('list').querySelectorAll('[data-sel]'), function (el) { el.onclick = function () { var id = el.getAttribute('data-sel'); D.sel = (D.sel === id) ? '' : id; render(); }; });
+    syncRvPanel();
     $('hint').textContent = '日常四顆：回報檢查、試發給我、發送客戶、全部推播。缺回報、還沒看過的客戶一律不會送出。';
     syncBar();
   }
@@ -347,10 +354,34 @@ input[type=email],input[type=text]{width:100%;padding:10px 12px;border:1px solid
     step();
   }
 
+  function syncRvPanel() {
+    $('rvPanel').className = 'card rvpanel' + (D.reviewMode ? ' on' : '');
+    if (!D.reviewMode) return;
+    var list = ((D.data && D.data.list) || []).filter(function (c) { return c.hasReport; });
+    var seen = list.filter(function (c) { return isSeen(c.clientId); });
+    var ready = seen.filter(function (c) { return !c.lastPushedAt && c.lineBound; });
+    var unbound = seen.filter(function (c) { return !c.lastPushedAt && !c.lineBound; }).length;
+    $('rvSeenN').textContent = seen.length; $('rvTotalN').textContent = list.length;
+    $('bPushSeen').textContent = '推播已看過的 ' + ready.length + ' 家';
+    var why = '';
+    if (!D.reviewLoaded) why = '看過狀態還沒讀到，讀到前不能推播。';
+    else if (!seen.length) why = '還沒有任何一家勾看過：點案場的「審閱」逐家看過，按「這家看過了」後才能推播。';
+    else if (!ready.length) why = unbound ? '勾看過、還沒推的 ' + unbound + ' 家都還沒綁 LINE，綁好才能推。' : '勾看過的家都已經推過了，沒有新的可推。';
+    else why = '按下會先列出要送哪幾家、跳過哪幾家與原因，確認後才送。缺回報、沒綁 LINE、已推過的會自動跳過。';
+    $('bPushSeen').disabled = !D.reviewLoaded || !ready.length; $('rvWhy').textContent = why;
+  }
+  $('bPushSeen').onclick = function () {
+    var ym = D.ym; busy('推播已看過的家', '試算中，約十來秒…');
+    careOp({ op: 'pushPreview', ym: ym }).then(function (p) {
+      if (!p || !p.ok) { info('不能送', errText(p)); return; }
+      if (!p.send.length) { info('推播已看過的家', p.confirmText); return; }
+      confirmThen('推播已看過的家', p.confirmText, '確定推播 ' + p.send.length + ' 家', function () { sendAll(ym, p.send); });
+    }).catch(function (e) { info('試算失敗', e.message || '連線失敗'); });
+  };
   function isSeen(cid) { var r = D.review[cid]; return !!(r && r.valid); }
   function staleSeen(cid) { var r = D.review[cid]; return !!(r && !r.valid); }
   function loadReview(ym) {
-    careOp({ op: 'reviewList', ym: ym }).then(function (r) { if (D.ym !== ym) return; if (r && r.ok) { D.review = r.reviewed || {}; render(); } else { $('hint').textContent = '看過狀態讀不到：' + errText(r) + '（推播會一律擋住沒看過的家）'; } }).catch(function () { if (D.ym === ym) $('hint').textContent = '看過狀態讀不到，推播會一律擋住沒看過的家。'; });
+    careOp({ op: 'reviewList', ym: ym }).then(function (r) { if (D.ym !== ym) return; if (r && r.ok) { D.review = r.reviewed || {}; D.reviewLoaded = true; render(); } else { $('hint').textContent = '看過狀態讀不到：' + errText(r) + '（推播會一律擋住沒看過的家）'; } }).catch(function () { if (D.ym === ym) $('hint').textContent = '看過狀態讀不到，推播會一律擋住沒看過的家。'; });
   }
   function did(u) { var m = String(u).match(/[?&]id=([^&]+)/) || String(u).match(/\/file\/d\/([^/]+)/); return m ? m[1] : ''; }
   function fmtTime(t) { return t ? String(t) : ''; }
