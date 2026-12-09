@@ -195,7 +195,8 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
   var GW = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api';
   var GAS = 'https://script.google.com/macros/s/AKfycbxBqNeM8AKbKVn4VIUcrAe73WRMJzH5x31e2VjhE9uSRdtmcU3i7029tR35K6vKA90B/exec';
   var INBOX = 'https://waynelin-yuzhi.github.io/yuzhi-liff/inbox/';
-  var LIST = new URL('../admin/approvals/', location.href).pathname + '?openExternalBrowser=1';
+  var FROM_OWNER = new URLSearchParams(location.search).get('from') === 'owner';   // 從老闆 LINE 內清單開來的：回清單、下一件都回 LINE 裡的清單
+  var LIST = FROM_OWNER ? 'https://liff.line.me/2010719321-ArHcF3Kx/owner-approvals.html' : new URL('../admin/approvals/', location.href).pathname + '?openExternalBrowser=1';
   var SB_KEY = 'sb-' + new URL(GW).hostname.split('.')[0] + '-auth-token';
   var TYPES = { reels: 'Reels 發佈', post: '圖文貼文', copy: '文案', generic: '一般' };
   var q = new URLSearchParams(location.search), h = String(q.get('h') || '').trim(), skipMode = q.get('skip') === '1';
@@ -705,6 +706,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
   var DECISION_LABEL = { approve: '核可', skip: '略過', reject: '退回', publishnow: '改為立即發佈', reschedule: '改期', cancel: '取消排程' };
   var SENT = false, LOADED_STATUS = '', LOADED_SIG = '', HAS_PRESELECT = false, CUR = { id: '', title: '', isCs: false }, NEXT = null;
   function nextButtons() {
+    if (FROM_OWNER) return '<a class="btn-home" href="' + esc(LIST) + '" target="_top">回清單看下一張</a>';
     return '<a class="btn-home js-next" href="' + esc(LIST) + '" target="_top">下一張待核可</a>'
       + (CUR.isCs ? '<a class="btn-home ghost" href="' + esc(INBOX) + '" target="_top">回收件匣</a>' : '');
   }
@@ -740,6 +742,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     return NEXT;
   }
   function resolveNext() {
+    if (FROM_OWNER) return;
     findNext().then(function (n) {
       if (!n) return;
       Array.prototype.forEach.call(document.querySelectorAll('a.js-next'), function (a) {

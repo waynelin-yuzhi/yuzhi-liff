@@ -7,8 +7,9 @@
 <title>植間｜排班總覽</title>
 <link rel="stylesheet" href="staff.css?v=8">
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-<script src="config.js?v=9"></script>
+<script src="config.js?v=11"></script>
 <script src="staff.js?v=15"></script>
+<script src="owner.js?v=2"></script>
 <style>
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
 .cal .wd{text-align:center;font-size:11px;color:var(--muted);padding:2px 0}
@@ -75,6 +76,7 @@
     T.api('schedOverview', { ym: ym }).then(function (r) { gasBack = true; if (YM !== ym) return; if (!r || !r.ok) { $('app').classList.remove('partial'); T.showErr(r && r.error === 'forbidden' ? '這頁只給 Wayne 看。' : T.errText(r)); return; } LAST = r; render(r); }).catch(function () { if (YM === ym) { $('app').classList.remove('partial'); T.showErr('載入失敗，請重試'); } });
   }
   function render(r) {
+    if (window.OWNER) window.OWNER.tabs('schedule');   // 只有老闆拿得到資料、才會畫到這裡
     $('app').classList.toggle('partial', !!r.partial); $('app').classList.toggle('missonly', !!MISSONLY);
     var allEmps = Object.keys(r.emps || {}); var color = {}; allEmps.forEach(function (e, i) { color[e] = COLORS[i % COLORS.length]; });
     var F = (FILTER && allEmps.indexOf(FILTER) >= 0) ? FILTER : '';   // 這個月沒有那位員工的資料就暫時看全部，FILTER 保留，切回別月照樣篩

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>植間｜核可</title>
+<link rel="stylesheet" href="staff.css?v=8">
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="config.js?v=11"></script>
+<script src="staff.js?v=15"></script>
+<script src="owner.js?v=2"></script>
+<style>
+.flt{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.flt button{padding:5px 12px;border:1px solid var(--line);border-radius:99px;background:var(--paper);font-size:12.5px;color:var(--ink);font-family:inherit}
+.flt button.on{background:var(--moss);color:var(--paper);border-color:var(--moss)}
+input[type=search]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:16px;font-family:inherit;margin-bottom:10px;background:var(--paper)}
+.sec{font-size:12px;letter-spacing:.2em;color:var(--muted);font-weight:600;margin:14px 0 6px}
+.it{padding:12px 0;border-bottom:.5px solid var(--line)}
+.it:last-child{border-bottom:none}
+.it .t{font-size:15px;font-weight:600;color:var(--ink);line-height:1.5}
+.it .m{font-size:12px;color:var(--muted);margin-top:3px;display:flex;flex-wrap:wrap;gap:2px 10px}
+.it .r{font-size:12.5px;color:var(--body);margin-top:4px}
+.it .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.why{font-size:12px;color:var(--amber);margin-top:4px}
+.pv{font-size:13px;color:var(--body);background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:6px;word-break:break-word}
+.pv .pvh{display:block;font-size:11px;color:var(--muted);margin-bottom:2px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">YUZHI PLANT DESIGN · 核可（老闆）</div>
+  <div id="app"><div class="card"><div class="note">載入中…</div></div></div>
+  <div class="ft">植間設計股份有限公司<br><span id="pgv"></span></div>
+</div>
+<script>
+(function () {
+  var T = window.STAFF, O = window.OWNER;
+  if (!T || !O) { var a0 = document.getElementById('app'); if (a0) a0.innerHTML = '<div class="card"><div class="err">頁面沒載入完整，請關閉後重新從 LINE 開啟。</div></div>'; return; }
+  var esc = T.esc, $ = T.$;
+  $('pgv').textContent = T.CFG.version || '';
+  // 第一版只看清單：點任何一件都在 LINE 裡開完整核可頁（或排班審核頁）決定；這頁不送出任何決定
+  var FILTERS = [['pending', '待處理'], ['recent', '最近結果']];
+  var D = null, VIEW = 'pending', Q = '', OWNER_OK = false, LOAD_SEQ = 0;
+  var LIST_FAILED = false;   // 清單載入失敗：錯誤畫面一直留著，下次載入成功才清掉
+  function clearAll() { D = null; LOAD_SEQ++; }
+  var G = O.guard({ clear: clearAll, reload: function () { load(); } });
+
+  function chip(st) { var c = st === '待核可' ? 'amber' : ((st === '退回' || st === '已過期' || st === '失敗') ? 'terra' : ''); return '<span class="chip ' + c + '">' + esc(st || '') + '</span>'; }
+  function hay(it) { return [it.title, it.id, it.from, it.context].join(' ').toLowerCase(); }
+  function toLine(t) { return String(t.name || '') + (t.clientShort || t.kind ? '（' + [t.clientShort, t.kind].filter(Boolean).join('・') + '）' : ''); }
+  function resultLine(it) {
+    var p = [];
+    if (it.lineSent) p.push('已送給客戶' + (it.sentAt ? ' ' + String(it.sentAt).slice(5, 16) : ''));
+    if (it.execResult) p.push(it.execResult);
+    if (it.reason) p.push('退回原因：' + (it.reasonKind ? it.reasonKind + '・' : '') + it.reason);
+    return p.join('　');
+  }
+  function row(it, pending) {
+    var meta = [it.id, it.type, it.from, String(it.ts || '').slice(5, 16)];
+    if (!pending && it.decidedAt) meta.push('決定 ' + String(it.decidedAt).slice(5, 16));
+    var h = '<div class="it" data-id="' + esc(it.id) + '"><div class="t">' + chip(it.status) + ' ' + esc(it.title || '（沒有標題）') + '</div>'
+      + '<div class="m">' + meta.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + '</div>'
+      + (it.context ? '<div class="r">' + esc(it.context) + '</div>' : '');
+    if (!pending) { var r = resultLine(it); return h + (r ? '<div class="r"><b>' + esc(r) + '</b></div>' : '') + '</div>'; }
+    if (it.sendTo) h += '<div class="r"><b>送給：' + esc(toLine(it.sendTo)) + '</b></div>';
+    else if (it.hasRecipient) h += '<div class="r">收件對象請看完整核可頁</div>';
+    if (it.sendAt) h += '<div class="r">排程 ' + esc(it.sendAt) + ' 送出</div>';
+    if (it.suggestAt) h += '<div class="r">投稿方建議時間：' + esc(it.suggestAt) + '（只供參考）</div>';
+    if (it.execLabel) h += '<div class="r">核可後會：' + esc(it.execLabel) + '</div>';
+    if (it.preview) h += '<div class="pv"><span class="pvh">內文預覽（前 ' + esc(it.previewMax || 200) + ' 字，完整內容請開核可頁）</span>' + esc(it.preview) + '</div>';
+    if (it.open === 'schedule') { var su = scheduleUrlOk(it.reviewUrl); h += su ? '<div class="acts"><a class="btn sm" href="' + esc(su) + '">開排班審核頁</a></div>' : '<div class="why">排班審核頁請從聊天室那張卡開。</div>'; }
+    else if (T.S && T.S.dev) h += '<div class="acts"><button class="btn sm" disabled>開核可頁</button></div><div class="why">測試身分不能開核可頁</div>';   // 核可頁連結等同通行碼，測試身分拿不到（後端也會擋）
+    else h += '<div class="acts"><button class="btn sm" data-act="page">開核可頁</button></div><div class="pmsg"></div>';
+    return h + '</div>';
+  }
+  function render() {
+    if (!D || G.isCleared() || LIST_FAILED) return;
+    var p = (D.pending || []).filter(function (it) { return !Q || hay(it).indexOf(Q) >= 0; });
+    var r = (D.recent || []).filter(function (it) { return !Q || hay(it).indexOf(Q) >= 0; });
+    var waitN = (D.pending || []).filter(function (it) { return it.status === '待核可'; }).length;
+    var h = '<div class="hd"><div><h1>核可</h1><div class="sub">待核可 ' + waitN + ' 件・最近結果 ' + (D.recent || []).length + ' 件</div></div><button class="btn secondary sm" id="rl">重新整理</button></div>'
+      + (D.recipientLookupFailed ? '<div class="banner">收件對象暫時查不到，送給誰請在完整核可頁確認。</div>' : '')
+      + '<input type="search" id="q" placeholder="搜尋標題、件號、來源" value="' + esc(Q) + '">'
+      + '<div class="flt">' + FILTERS.map(function (f) { return '<button data-v="' + f[0] + '" class="' + (VIEW === f[0] ? 'on' : '') + '">' + esc(f[1]) + '</button>'; }).join('') + '</div>';
+    if (VIEW === 'pending') h += '<div class="card">' + (p.length ? p.map(function (it) { return row(it, true); }).join('') : '<div class="note">' + ((D.pending || []).length ? '沒有符合的件' : '目前沒有待處理的件') + '</div>') + '</div>';
+    else h += '<div class="card">' + (r.length ? r.map(function (it) { return row(it, false); }).join('') : '<div class="note">沒有符合的件</div>') + '</div>';
+    $('app').innerHTML = h;
+    $('rl').onclick = function () { load(); };
+    $('q').oninput = function () { Q = this.value.trim().toLowerCase(); var pos = this.selectionStart; render(); var qi = $('q'); if (qi) { qi.focus(); try { qi.setSelectionRange(pos, pos); } catch (e) {} } };
+    Array.prototype.forEach.call(document.querySelectorAll('.flt button'), function (b) { b.onclick = function () { VIEW = b.getAttribute('data-v'); render(); }; });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-act=page]'), function (b) { b.onclick = function () { openPage(b); }; });
+  }
+  // 完整核可頁的網址只收本站核可頁、https、帶 from=owner；在同一個視窗開，留在 LINE 裡
+  function approveUrlOk(raw) {
+    var u = null; try { u = new URL(String(raw || ''), location.href); } catch (e) { return ''; }
+    var base = new URL('../approve/', location.href).pathname;
+    if (u.protocol !== 'https:' || u.origin !== location.origin) return '';
+    if (u.pathname !== base && u.pathname !== base + 'index.html') return '';
+    if (u.searchParams.get('from') !== 'owner') return '';
+    return u.href;
+  }
+  // 排班審核頁網址只收 https、LIFF 網域或本站的排班頁路徑；不符合或沒有值就不畫按鈕
+  function scheduleUrlOk(raw) {
+    if (!raw) return '';
+    var u = null; try { u = new URL(String(raw)); } catch (e) { return ''; }
+    if (u.protocol !== 'https:') return '';
+    if (u.host === 'liff.line.me' && /^\/[A-Za-z0-9-]+\/schedule\.html$/.test(u.pathname)) return u.href;
+    if (u.origin === location.origin && u.pathname === new URL('schedule.html', location.href).pathname) return u.href;
+    return '';
+  }
+  // 開核可頁的訊息：回來時用件號重新找那一列（清單可能已重畫）；找不到就放在頁面頂端
+  function showRowMsg(id, html) {
+    var row = document.querySelector('.it[data-id="' + String(id).replace(/[^A-Z0-9-]/g, '') + '"] .pmsg');
+    if (row) { row.innerHTML = html; return; }
+    var app = $('app'); if (!app) return;
+    var top = $('topmsg'); if (!top) { top = document.createElement('div'); top.id = 'topmsg'; top.className = 'banner'; app.insertBefore(top, app.firstChild); }
+    top.innerHTML = '<b>' + esc(id) + '</b> ' + html;
+  }
+  function openPage(b) {
+    var box = b.closest('.it'), id = box && box.getAttribute('data-id'), g0 = G.gen();
+    if (!id) return;
+    b.disabled = true; showRowMsg(id, '<div class="why">打開中…</div>');
+    O.api('ownerApprovalLink', { id: id }).then(function (j) {
+      if (G.gen() !== g0) return;
+      b.disabled = false;
+      if (j && j.ok && j.url) { var u = approveUrlOk(j.url); if (u) { location.href = u; return; } showRowMsg(id, '<div class="why">連結不對，請先從聊天室那張卡開完整核可頁。</div>'); return; }
+      showRowMsg(id, '<div class="why">' + esc((j && j.detail) || O.errText(j)) + '</div>');
+    });
+  }
+  function load() {
+    var g = G.gen(), seq = ++LOAD_SEQ;   // 只處理最後一次發出的載入
+    if ($('app') && !D) $('app').innerHTML = '<div class="card"><div class="note">載入中…</div></div>';
+    else { var rb = $('rl'); if (rb) { rb.disabled = true; rb.textContent = '更新中…'; } }   // 已有清單時按重新整理也要看得出在載入
+    O.api('ownerApprovals', {}).then(function (j) {
+      if (seq !== LOAD_SEQ || G.gen() !== g || G.isCleared()) return;
+      if (j && j.ok && (!Array.isArray(j.pending) || (j.recent != null && !Array.isArray(j.recent)))) j = { ok: false, error: 'bad_response' };   // 回成功但清單不是陣列：當成回應異常
+      if (!j || !j.ok) {
+        if (O.isDeny(j)) { clearAll(); O.deny(j); return; }
+        LIST_FAILED = true;
+        $('app').innerHTML = '<div class="card"><div class="err">清單沒有更新成功：' + esc(O.errText(j)) + '</div><button class="btn secondary sm" id="rl2" style="margin-top:10px">再試一次</button></div>'; var r2 = $('rl2'); if (r2) r2.onclick = function () { r2.disabled = true; r2.textContent = '更新中…'; load(); };
+        return;
+      }
+      LIST_FAILED = false;
+      if (!OWNER_OK) { OWNER_OK = true; O.tabs('approvals'); }
+      D = { pending: j.pending || [], recent: j.recent || [], recipientLookupFailed: j.recipientLookupFailed === true };
+      render();
+    });
+  }
+  T.init({ skipWhoami: true }).then(function () { load(); }).catch(function () {});
+})();
+</script>
+</body>
+</html>
