@@ -119,7 +119,7 @@ const ownerEngine = (link) => (action, b) => {
       const { ctx, pg, st } = await open(browser, 'owner-approvals.html', { engine: ownerEngine() });
       const t = await textOf(pg);
       ok(/待核可 5 件/.test(t), '5-1 清單標題');
-      eq(await pg.$$eval('.otabs a, .otabs span', (x) => x.map((e) => e.textContent)), ['核可', '排班', '工具'], '5-2 老闆分頁列');
+      eq(await pg.$$eval('.otabs a, .otabs span', (x) => x.map((e) => e.textContent)), ['收款', '核可', '排班', '工具'], '5-2 老闆分頁列');
       const r1 = await pg.$eval('.it[data-id="AP-9101"]', (e) => e.innerText);
       ok(/送給：王小姐（示範花店・個人）/.test(r1) && /排程 2026-12-11 10:30 送出/.test(r1), '5-3 送給誰與排程時間');
       ok(/內文預覽（前 200 字，完整內容請開核可頁）/.test(r1), '5-4 預覽有標明');

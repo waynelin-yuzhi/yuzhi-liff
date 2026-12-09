@@ -75,7 +75,7 @@ const eng = (over) => (action, b) => action === 'ownerTools' ? (over ? over(b) :
       const { ctx, pg, st } = await open(browser, 'owner-tools.html', { engine: eng() });
       const t = await textOf(pg);
       eq(await pg.$$eval('.grp', (x) => x.map((e) => e.textContent)), ['每天要看', '錢與發票'], '1-1 分組（空組不畫）');
-      eq(await pg.$$eval('.otabs a, .otabs span', (x) => x.map((e) => e.textContent)), ['核可', '排班', '工具'], '1-2 老闆分頁列');
+      eq(await pg.$$eval('.otabs a, .otabs span', (x) => x.map((e) => e.textContent)), ['收款', '核可', '排班', '工具'], '1-2 老闆分頁列');
       eq(await pg.$$eval('.otabs span.on', (x) => x.map((e) => e.textContent)), ['工具'], '1-3 目前在工具');
       eq(await pg.$$eval('.tl .w', (x) => x.map((e) => e.textContent)), ['在 LINE 裡開', '會跳出 LINE，用瀏覽器開', '會跳出 LINE，用瀏覽器開'], '1-4 每項標示開法');
       ok(st.calls.length === 1 && st.calls[0].action === 'ownerTools' && st.calls[0].method === 'POST' && st.calls[0].b.idToken, '1-5 只打一次工具清單、憑證在內文');

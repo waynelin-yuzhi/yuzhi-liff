@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>植間｜收款</title>
+<link rel="stylesheet" href="staff.css?v=8">
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="config.js?v=13"></script>
+<script src="staff.js?v=15"></script>
+<script src="owner.js?v=4"></script>
+<style>
+.hd .btn{white-space:nowrap;flex:0 0 auto}
+.head{font-size:16px;font-weight:600;color:var(--ink);line-height:1.6}
+.when{font-size:12px;color:var(--muted);margin-top:6px}
+.blk{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+.num{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px}
+.num .l{font-size:12px;color:var(--muted)}
+.num .v{font-size:19px;font-weight:700;color:var(--moss-deep);font-variant-numeric:tabular-nums}
+.num .c{font-size:11.5px;color:var(--muted)}
+.num.bad .v{color:var(--terra)}
+.num.all{grid-column:1 / span 2}
+.sum{font-size:11.5px;color:var(--muted);margin-top:6px}
+.ar{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:.5px solid var(--line)}
+.ar:last-child{border-bottom:none}
+.ar .n{font-weight:600}
+.ar .s{font-size:12px;color:var(--muted)}
+.ar .a{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.ar .o{font-size:12px;white-space:nowrap;text-align:right}
+.ar .o.bad{color:var(--terra);font-weight:600}
+.sec{font-size:12px;letter-spacing:.2em;color:var(--muted);font-weight:600;margin:14px 0 6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">YUZHI PLANT DESIGN · 收款（老闆）</div>
+  <div id="app"><div class="card"><div class="note">載入中…</div></div></div>
+  <div class="ft">植間設計股份有限公司<br><span id="pgv"></span></div>
+</div>
+<script>
+(function () {
+  var T = window.STAFF, O = window.OWNER;
+  if (!T || !O) { var a0 = document.getElementById('app'); if (a0) a0.innerHTML = '<div class="card"><div class="err">頁面沒載入完整，請關閉後重新從 LINE 開啟。</div></div>'; return; }
+  var esc = T.esc, $ = T.$;
+  $('pgv').textContent = T.CFG.version || '';
+  // 只看不改：數字由後端從帳務鏡像算好；開票、銷帳在舊系統的收款排程（會跳出 LINE）
+  var D = null, OWNER_OK = false, LOAD_SEQ = 0;
+  function clearAll() { D = null; LOAD_SEQ++; }
+  var G = O.guard({ clear: clearAll, reload: function () { load(); } });
+  function fin(n) { return typeof n === 'number' && isFinite(n); }
+  function money(n) { return fin(n) ? n.toLocaleString('en-US') + ' 元' : '讀不到'; }
+  // 回應形狀：金額與筆數都要是有限數字，兩塊的加總要對得上；任一不符整包當回應異常
+  var TOTAL_KEYS = ['openCount', 'openAmount', 'overdueCount', 'overdueAmount', 'notDueCount', 'notDueAmount', 'monthCount', 'monthBilled', 'monthPaid', 'monthUnpaid'];
+  function shapeOk(j) {
+    var t = j && j.totals;
+    if (!t || typeof t !== 'object' || !Array.isArray(j.items)) return false;
+    if (!TOTAL_KEYS.every(function (k) { return fin(t[k]); })) return false;
+    if (t.overdueAmount + t.notDueAmount !== t.openAmount || t.overdueCount + t.notDueCount !== t.openCount) return false;
+    if (t.monthPaid + t.monthUnpaid !== t.monthBilled) return false;
+    return j.items.every(function (x) { return x && typeof x === 'object' && fin(x.outstanding) && (!x.dueDate || fin(x.overdueDays)); });
+  }
+  function md(ymd) { var m = String(ymd || '').match(/^\d{4}-(\d{2})-(\d{2})$/); return m ? Number(m[1]) + '/' + Number(m[2]) : ''; }
+  function dueText(x) {
+    if (!x.dueDate) return { t: '沒有到期日', bad: false };
+    if (!fin(x.overdueDays)) return { t: '天數不明', bad: false };
+    if (x.overdueDays > 0) return { t: '逾期 ' + x.overdueDays + ' 天', bad: true };
+    if (x.overdueDays === 0) return { t: '今天到期', bad: false };
+    return { t: '還有 ' + (-x.overdueDays) + ' 天', bad: false };
+  }
+  function num(label, v, c, cls) { return '<div class="num ' + (cls || '') + '"><div class="l">' + esc(label) + '</div><div class="v">' + esc(money(v)) + '</div>' + (c ? '<div class="c">' + esc(c) + '</div>' : '') + '</div>'; }
+  function render() {
+    if (!D || G.isCleared()) return;
+    var t = D.totals || {};
+    var h = '<div class="hd"><div><h1>收款</h1><div class="sub">只看不改；開票、銷帳請開收款排程</div></div><button class="btn secondary sm" id="rl">重新整理</button></div>';
+    h += '<div class="card"><div class="head">' + esc(D.headline || '') + '</div><div class="when">' + esc((D.dataAt || '資料時間不明') + '・' + (D.source || '')) + '</div></div>';
+    if (D.stale) h += '<div class="banner">超過 6 小時沒有更新，數字可能落後，請以收款排程總覽為準。</div>';
+    h += '<div class="sec">目前未收</div><div class="blk">'
+      + num('未收合計', t.openAmount, (t.openCount || 0) + ' 筆', 'all')
+      + num('已逾期', t.overdueAmount, (t.overdueCount || 0) + ' 筆，到期日已過', t.overdueCount ? 'bad' : '')
+      + num('還沒到期', t.notDueAmount, (t.notDueCount || 0) + ' 筆') + '</div>'
+      + '<div class="sum">已逾期＋還沒到期＝未收合計</div>';
+    h += '<div class="sec">本月（' + esc(String(Number(String(D.month || '').slice(5, 7)) || '') + ' 月') + '）開立</div><div class="blk">'
+      + num('本月開立', t.monthBilled, (t.monthCount || 0) + ' 筆', 'all')
+      + num('已收', t.monthPaid, '') + num('還沒收', t.monthUnpaid, '') + '</div>'
+      + '<div class="sum">已收＋還沒收＝本月開立</div>';
+    h += '<div class="sec">未收清單</div><div class="card">';
+    if (!(D.items || []).length) h += '<div class="note">目前沒有未收款。</div>';
+    else h += D.items.map(function (x) { var d = dueText(x); return '<div class="ar"><div><div class="n">' + esc(x.client) + (x.inTransit ? ' <span class="chip amber">票據在途</span>' : '') + '</div><div class="s">' + esc(x.dueDate ? '到期 ' + md(x.dueDate) : '到期日不明') + '</div></div><div><div class="a">' + esc(money(x.outstanding)) + '</div><div class="o' + (d.bad ? ' bad' : '') + '">' + esc(d.t) + '</div></div></div>'; }).join('');
+    if (D.more) h += '<div class="note" style="margin-top:8px">還有 ' + esc(D.more) + ' 筆沒列出，請到收款排程總覽看。</div>';
+    h += '</div>';
+    if (D.billingPage) h += '<button class="btn" id="go">開收款排程（開票、銷帳）</button><div class="note" style="text-align:center;margin-top:6px">會跳出 LINE，用瀏覽器開</div>';
+    h += '<div class="note" style="margin-top:12px">逾期的算法：開立日加上客戶的收款帳期（沒設定的算 30 天），今天過了那天就算逾期。</div>';
+    $('app').innerHTML = h;
+    $('rl').onclick = function () { load(); };
+    var go = $('go'); if (go) go.onclick = function () { var u = null; try { u = new URL(String(D.billingPage)); } catch (e) { u = null; } if (u && u.protocol === 'https:') T.openExternal(u.href); };
+  }
+  function showErr(why) {
+    D = null;
+    $('app').innerHTML = '<div class="card"><div class="err">收款資料讀不到：' + esc(why) + '</div><button class="btn secondary sm" id="rl2" style="margin-top:10px">再試一次</button></div>';
+    var r2 = $('rl2'); if (r2) r2.onclick = function () { r2.disabled = true; r2.textContent = '更新中…'; load(); };
+  }
+  function load() {
+    var g = G.gen(), seq = ++LOAD_SEQ;
+    if (T.S && T.S.dev) { $('app').innerHTML = '<div class="card"><div class="note">測試身分不能看收款。</div></div>'; return; }
+    if ($('app') && !D) $('app').innerHTML = '<div class="card"><div class="note">載入中…</div></div>';
+    else { var rb = $('rl'); if (rb) { rb.disabled = true; rb.textContent = '更新中…'; } }
+    O.api('ownerBilling', {}).then(function (j) {
+      if (seq !== LOAD_SEQ || G.gen() !== g || G.isCleared()) return;
+      if (j && j.ok && !shapeOk(j)) j = { ok: false, error: 'bad_response' };
+      if (!j || !j.ok) {
+        if (O.isDeny(j)) { clearAll(); O.deny(j); return; }
+        showErr((j && j.detail) || O.errText(j));
+        return;
+      }
+      if (!OWNER_OK) { OWNER_OK = true; O.tabs('billing'); }
+      D = j;
+      render();
+    }).catch(function () { if (seq !== LOAD_SEQ || G.gen() !== g || G.isCleared()) return; showErr('畫面處理時出錯'); });
+  }
+  T.init({ skipWhoami: true }).then(function () { load(); }).catch(function () {});
+})();
+</script>
+</body>
+</html>
