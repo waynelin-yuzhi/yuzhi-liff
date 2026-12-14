@@ -562,9 +562,11 @@ body.gk-open{overflow:hidden}
 .tc-scroll .cal-tag{font-size:13px}
 /* 待核可稿＝對話最後一則「稿訊息」：靠右、虛線框、不同底色 */
 .draft{max-width:92%;margin:12px 0 6px auto;padding:12px 14px;border:1.5px dashed var(--draft-line);background:var(--draft-bg);border-radius:18px 18px 6px 18px}
-.dm-h{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--accent-ink);font-weight:600}
-.dm-h .dm-id{margin-left:auto;font-weight:400;color:var(--muted);font-size:12px}
-.dm-h .tc-round{width:36px;height:36px;box-shadow:none}
+.dm-h{display:flex;align-items:flex-start;gap:8px;font-size:13px;color:var(--accent-ink);font-weight:600}
+.dm-h .dm-hl{flex:1;min-width:0}
+.dm-h .dm-t{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dm-h .dm-id{display:block;margin-top:1px;font-weight:400;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dm-h .tc-round{flex:none;width:36px;height:36px;box-shadow:none}
 .dm-why{display:flex;align-items:flex-start;gap:8px;margin:8px 0 6px;font-size:14px;line-height:1.5;color:var(--body)}
 .dm-badge{flex:none;display:inline-block;padding:1px 9px;border-radius:10px;font-size:12.5px;font-weight:700;line-height:20px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink)}
 .dm-badge.green{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-ink)}
@@ -2373,13 +2375,22 @@ body.ln-open{overflow:hidden}
   }
   function qrList() { return (APPCFG.quickRevise && APPCFG.quickRevise.length) ? APPCFG.quickRevise : QR_DEFAULT; }
   function waitLongMs() { return (APPCFG.waitLongHours || 4) * 3600000; }
+  // 類別代號轉中文（對照後端 pipeline.ts 的 INTENT_LABEL、員工版、匯款通知）；對不到的代號不顯示英文，寫「其他」
+  var INTENT_ZH = { care_question: '養護問題', inquiry: '詢價需求', progress: '進度排程', billing: '帳務', complaint: '客訴', other: '其他', spam: '非客戶來訊', proactive: '主動聯繫', payment_notice: '匯款通知', appointment: '約定時間', general: '一般回覆',
+    payroll_rule: '薪資規則', report_issue: '問題回報', schedule: '排班', handbook: '員工手冊', equipment: '設備使用', checkin: '打卡', plant_knowledge: '植栽知識' };
+  function intentLabel(v) {
+    var s0 = String(v == null ? '' : v).trim(); if (!s0) return '';
+    if (INTENT_ZH[s0]) return INTENT_ZH[s0];
+    var m = s0.match(/^notice:(.*)$/); if (m) return '告知' + (/[\u3400-\u9fff]/.test(m[1]) ? '：' + m[1] : '');
+    return /[\u3400-\u9fff]/.test(s0) && !/[A-Za-z_]{3,}/.test(s0) ? s0 : '其他';
+  }
   var LV_TXT = { green: ['綠燈', '客服可以自己回'], yellow: ['黃燈', 'LINE 已用文字問你，回「好」也能發'], red: ['紅燈', '一定要你核可'] };
   function draftWhyHtml(p) {   // 燈號徽章（色塊加文字）＋第一條原因；放行等級整句另起一行，第一次打開就看得到
     var lv = p.policy && p.policy.level, L = LV_TXT[lv];
     var badge = L ? '<span class="dm-badge ' + esc(lv) + '">' + L[0] + '</span>' : '<span class="dm-badge">等你看</span>';
     var m = String(p.context || '').match(/需你定（信心\s*\d+%）：([^\n]+)/);
     var reason = alertLinesList(p.alertLines)[0] || ((p.ownerQuestions || []).length ? '客服想問你 ' + p.ownerQuestions.length + ' 件事，答了會照你的答案重擬' : '') || (m ? m[1].trim() : '') || (L ? L[1] : '') || (p.confidence != null ? '客服信心 ' + Math.round(Number(p.confidence) * 100) + '%' : '客服擬好了，等你看過再送');
-    var lvLine = L ? '<div class="small muted" id="dmLevel">放行等級：' + L[0] + '（' + L[1] + '）' + (p.policy.label ? '｜' + esc(p.policy.label) : '') + '</div>' : (lv ? '<div class="small muted" id="dmLevel">放行等級：' + esc(lv) + '</div>' : '');
+    var lvLine = L ? '<div class="small muted" id="dmLevel">放行等級：' + L[0] + '（' + L[1] + '）' + (intentLabel(p.policy.label || p.policy.key) ? '｜' + esc(intentLabel(p.policy.label || p.policy.key)) : '') + '</div>' : (lv ? '<div class="small muted" id="dmLevel">放行等級：' + esc(lv) + '</div>' : '');
     return '<div class="dm-why">' + badge + '<span>' + esc(reason) + '</span></div>' + lvLine;
   }
   // 快捷修改（修正輪）：進行中的那一張稿記在 QR.run（只鎖那一張，別位的按鈕不受影響）；換人就中止；收到完成事件就套用、不等串流關閉
@@ -2529,7 +2540,7 @@ body.ln-open{overflow:hidden}
     var cards = (p.cards || []).length ? '<details><summary>會一起發的小卡 ' + p.cards.length + ' 張</summary>' + p.cards.map(function (cd) { return '<div class="small muted" style="margin-top:6px">' + esc(cd.title || '') + '</div>' + (cd.img && String(cd.img).indexOf('data:image/') === 0 ? '<img src="' + esc(cd.img) + '" style="max-width:240px;border:1px solid var(--line);border-radius:6px">' : (cd.html ? '<div style="border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--surface);max-width:330px">' + cd.html + '</div>' : '')); }).join('') + '</details>' : (nCards ? '<details id="cardsLazy"><summary>小卡預覽（點開載入）</summary><div id="cardsBox" class="small muted">點開預覽</div></details>' : '');
     var queuedN = Number(p.queued) || (ovPendingAll(t.contactId).length - 1); if (queuedN < 0) queuedN = 0;
     pb.innerHTML = (queuedN > 0 ? '<div class="small" style="margin-top:8px;padding:6px 10px;border:1px dashed var(--line-strong);border-radius:6px;color:var(--muted)">這位還有 ' + queuedN + ' 則待核可排在後面，這則處理完會接著出現（要一次看全部請開核可中心）</div>' : '')
-      + '<div class="draft" id="draftMsg"><div class="dm-h"><span>客服擬的回覆，還沒送出</span><span class="dm-id" title="' + esc(p.from) + '">' + esc(p.id) + (p.confidence != null ? '・信心 ' + Math.round(Number(p.confidence) * 100) + '%' : '') + '</span><button type="button" class="tc-round" id="dmMore" aria-label="這張稿的其他動作"><svg><use href="#yzs-dots"/></svg></button></div>'
+      + '<div class="draft" id="draftMsg"><div class="dm-h"><span class="dm-hl"><span class="dm-t">客服擬的回覆，還沒送出</span><span class="dm-id" title="' + esc(p.from) + '">' + esc(p.id) + (p.confidence != null ? '・信心 ' + Math.round(Number(p.confidence) * 100) + '%' : '') + '</span></span><button type="button" class="tc-round" id="dmMore" aria-label="這張稿的其他動作"><svg><use href="#yzs-dots"/></svg></button></div>'
       + '<div class="dm-menu" id="dmMenu"><button class="btn link attbtn" id="btnAtt">附加照片／檔案</button>' + (/^AP-\d+$/.test(String(p.id || '')) ? '<button class="btn link oc-only" id="btnAskDraft" data-ap="' + esc(p.id) + '">跟 AI 討論這張稿</button>' : '') + '<button class="btn link" id="btnReject">退回不用</button><button class="btn link" id="btnSelf">已在 LINE 回過</button><button class="btn link" id="btnManual">改手動回覆</button></div>'
       + '<div id="dmWhy">' + draftWhyHtml(p) + '</div>'
       + '<div id="addArea">' + addAreaHtml(p) + '</div>'
@@ -5722,7 +5733,7 @@ var yzTd = (function () {
   var box = document.getElementById('tdBox'), bodyEl = document.getElementById('tdBody');
   var KINDS = [['promise', '答應客人的事'], ['quote_unsigned', '報價沒簽回'], ['no_reply', '送出後沒回'], ['payment', '款項'], ['invoice', '發票'], ['manual', '自己加的']];
   var KNAME = {}; KINDS.forEach(function (k) { KNAME[k[0]] = k[1]; });
-  var LIMIT = 200;
+  var LIMIT = 100;   // 後端一次最多回 100 筆
   var T = { open: false, view: 'open', kind: 'all', data: null, err: '', off: false, busy: {}, msg: '', msgErr: false, snooze: '', adding: false, addMsg: '', seq: 0 };
   var HOME = { sum: null, at: 0, digest: null, dAt: 0, expanded: false };
   if (!box) return { open: function () {}, close: function () {}, isOpen: function () { return false; }, paintHome: function () {}, hide: function () {} };
@@ -5735,28 +5746,39 @@ var yzTd = (function () {
   function daysLate(d) { var a = Date.parse(today() + 'T00:00:00+08:00'), b = Date.parse(String(d).slice(0, 10) + 'T00:00:00+08:00'); return Math.round((a - b) / 86400000); }
   function isOver(it) { return it.status === 'open' && it.dueDate && String(it.dueDate).slice(0, 10) < today(); }
   function items() { return (T.data && Array.isArray(T.data.items)) ? T.data.items : []; }
-  function countsNow() {   // 件數：清單完整就照清單算（改狀態後就地同步），太多被截斷才用後端給的
-    var all = items(), c = { open: {}, overdue: 0 }; KINDS.forEach(function (k) { c.open[k[0]] = 0; });
-    if (T.view === 'open' && all.length < LIMIT) { all.forEach(function (it) { if (c.open[it.kind] != null) c.open[it.kind]++; if (isOver(it)) c.overdue++; }); return c; }
-    var s0 = (T.data && T.data.counts) || {}; KINDS.forEach(function (k) { c.open[k[0]] = Number((s0.open || {})[k[0]]) || 0; }); c.overdue = Number(s0.overdue) || 0; return c;
+  function countsNow() {   // 件數一律用後端給的 counts（清單可能被截斷，不自己數）
+    var c = { open: {}, overdue: 0 }, s0 = (T.data && T.data.counts) || T.lastCounts || {}; KINDS.forEach(function (k) { c.open[k[0]] = Number((s0.open || {})[k[0]]) || 0; }); c.overdue = Number(s0.overdue) || 0; return c;
   }
-  function shown() { return items().filter(function (it) { return T.kind === 'all' ? true : T.kind === 'overdue' ? isOver(it) : it.kind === T.kind; }); }
-  function load() {
-    var my = ++T.seq; T.err = ''; if (!T.data) paint();
-    return call({ op: 'todoList', status: T.view === 'open' ? 'open' : 'done', limit: LIMIT, offset: 0 }).then(function (d) {
+  function shown() { return items().filter(function (it) { return T.kind === 'overdue' ? isOver(it) : true; }); }   // 分類由後端篩（kind），逾期在已載入的清單裡篩
+  function viewStatus() { return T.view === 'open' ? 'open' : (T.closedOk === false ? 'done' : 'closed'); }
+  function load(more) {
+    var my = ++T.seq, st = viewStatus(); T.err = ''; if (!more) { T.ver = (T.ver || 0) + 1; if (!T.data) paint(); }
+    var app = { op: 'todoList', status: st, limit: LIMIT, offset: more && T.data ? items().length : 0 };
+    if (T.kind !== 'all' && T.kind !== 'overdue') app.kind = T.kind;
+    if (more) T.moreBusy = true;
+    return call(app).then(function (d) {
       if (my !== T.seq) return;
+      T.moreBusy = false;
       if (missing(d)) { T.off = true; T.data = null; paint(); return; }
-      if (d.ok === true && Array.isArray(d.items)) { T.off = false; T.data = d; if (T.view === 'open') setSum(d.counts); } else T.err = (d && d.message) || '讀不到待辦';
+      if (st === 'closed' && d.ok === false && /status_invalid|invalid/.test(String(d.error || ''))) { T.closedOk = false; load(more); return; }   // 後端還沒有 closed：退回送 done
+      if (d.ok === true && Array.isArray(d.items)) {
+        T.off = false;
+        if (more && T.data) { T.data.items = items().concat(d.items); T.data.more = !!d.more; T.data.total = Number(d.total) || T.data.items.length; if (d.counts) T.data.counts = d.counts; }
+        else T.data = d;
+        if (d.counts) { T.lastCounts = d.counts; setSum(d.counts); }
+      } else T.err = (d && d.message) || '讀不到待辦';
       paint();
-    }, function (e) { if (my !== T.seq) return; T.err = friendlyErr(e && e.message); paint(); });
+    }, function (e) { if (my !== T.seq) return; T.moreBusy = false; T.err = friendlyErr(e && e.message); paint(); });
   }
+  var SRC_LABEL = { promise: '答應客人的事', no_reply: '送出後沒回', quote_unsigned: '報價沒簽回', billing: '款項與發票' };
+  function srcKey(kind) { return kind === 'payment' || kind === 'invoice' ? 'billing' : kind; }   // 後端款項與發票共用 billing 這個來源
   function srcHtml() {
     var src = (T.data && T.data.sources) || {}, out = [];
-    Object.keys(src).forEach(function (k) {
-      var s = src[k] || {}; if (T.kind !== 'all' && T.kind !== k) return;
-      var nm = KNAME[k] || '';
-      if (s.error) out.push('<div class="td-src err">' + (nm ? nm + '：' : '') + '這類資料暫時讀不到</div>');
-      else if (s.stale) out.push('<div class="td-src">' + (nm ? nm + '：' : '') + '這類資料可能不是最新的' + (s.at ? '（' + esc(tpeMinute(Date.parse(s.at)).slice(11)) + ' 更新）' : '') + '</div>');
+    Object.keys(SRC_LABEL).forEach(function (k) {
+      var s = src[k]; if (!s || s.off) return; if (T.kind !== 'all' && T.kind !== 'overdue' && srcKey(T.kind) !== k) return;
+      var nm = SRC_LABEL[k];
+      if (s.error) out.push('<div class="td-src err">' + nm + '：這類資料暫時讀不到</div>');
+      else if (s.stale) out.push('<div class="td-src">' + nm + '：這類資料可能不是最新的' + (s.at ? '（' + esc(tpeMinute(Date.parse(s.at)).slice(11)) + ' 更新）' : '') + '</div>');
     });
     return out.join('');
   }
@@ -5801,23 +5823,28 @@ var yzTd = (function () {
     h += srcHtml();
     var rows = shown();
     h += rows.length ? '<div class="st-list" id="tdList">' + rows.map(rowHtml).join('') + '</div>' : '<div class="st-list"><div class="dv-empty" id="tdEmpty">' + (T.view === 'open' ? '這一類目前沒有待辦。' : '還沒有處理過的待辦。') + '</div></div>';
+    if (T.data.more) h += '<div class="td-more" id="tdMoreBox">只列出前 ' + items().length + ' 件，共 ' + (Number(T.data.total) || items().length) + ' 件 <button type="button" class="btn ghost small" id="tdMore"' + (T.moreBusy ? ' disabled' : '') + '>' + (T.moreBusy ? '載入中' : '載入更多') + '</button></div>';
     var keep = {}; ['tdTitle', 'tdDetail', 'tdWho', 'tdDue'].forEach(function (id) { var e = document.getElementById(id); if (e) keep[id] = e.value; });
     bodyEl.innerHTML = h;
     Object.keys(keep).forEach(function (id) { var e = document.getElementById(id); if (e) e.value = keep[id]; });
   }
-  function setStatus(id, status, until) {   // 先就地改、件數同步；失敗明講並還原
+  function setStatus(id, status, until) {   // 先從這個清單拿掉；結果回來若清單已換版（切檢視或重抓過）就不動畫面，只講結果並重抓
     var all = items(), idx = -1; all.forEach(function (x, i) { if (x.id === id) idx = i; }); if (idx < 0 || T.busy[id]) return;
-    var it = all[idx], snap = JSON.parse(JSON.stringify(it));
-    T.busy[id] = 1; T.snooze = ''; T.msg = '';
-    if (status === 'snoozed') { it.snoozeUntil = until; it.dueDate = until; }
-    else all.splice(idx, 1);
-    paint();
+    if (status === 'snoozed' && !(/^\d{4}-\d\d-\d\d$/.test(String(until || '')) && until > today())) { T.msg = '延後要選明天以後的日期。'; T.msgErr = true; paint(); return; }
+    var it = all[idx], ver = T.ver, view = T.view;
+    T.busy[id] = 1; T.snooze = ''; T.msg = ''; all.splice(idx, 1); paint();
     var app = { op: 'todoUpdate', id: id, status: status }; if (status === 'snoozed') app.snoozeUntil = until;
-    var undo = function (why) { delete T.busy[id]; var cur0 = items(), at = -1; cur0.forEach(function (x, i) { if (x.id === id) at = i; }); if (at >= 0) cur0[at] = snap; else cur0.splice(Math.min(idx, cur0.length), 0, snap); T.msg = why + '，畫面已還原。'; T.msgErr = true; paint(); if (T.view === 'open') setSum(countsNow()); };
+    var same = function () { return T.ver === ver && T.view === view && !!T.data; };
+    var fin = function (ok, text) {
+      delete T.busy[id];
+      if (!ok && same()) { var cur0 = items(); if (!cur0.some(function (x) { return x.id === id; })) cur0.splice(Math.min(idx, cur0.length), 0, it); text += '，畫面已還原'; }
+      T.msg = text + (same() || ok ? '' : '，清單已重新整理'); T.msgErr = !ok; paint();
+      if (ok || !same()) load(false);   // 成功一律重抓第一頁與件數（首頁入口跟著更新）
+    };
     call(app).then(function (d) {
-      if (d.ok === true) { delete T.busy[id]; if (d.item && status === 'snoozed') { var cur1 = items().filter(function (x) { return x.id === id; })[0]; if (cur1) Object.assign(cur1, d.item); } T.msg = { done: '已完成', dismissed: '已標不用追', snoozed: '已延後到 ' + md(until), open: '已重新打開' }[status] || '已更新'; T.msgErr = false; paint(); if (T.view === 'open') setSum(countsNow()); else loadSum(true); return; }
-      undo(missing(d) ? '待辦功能還在準備中，沒有改' : '沒有改成（' + ((d && d.message) || friendlyErr(d && d.error)) + '）');
-    }, function (e) { undo('沒有收到結果（' + friendlyErr(e && e.message) + '），請重新整理確認'); });
+      if (d.ok === true) { fin(true, ({ done: '已完成', dismissed: '已標不用追', snoozed: '已延後到 ' + md(until), open: '已重新打開' }[status] || '已更新') + '：' + (it.title || '')); return; }
+      fin(false, missing(d) ? '待辦功能還在準備中，沒有改' : '沒有改成（' + ((d && d.message) || friendlyErr(d && d.error)) + '）');
+    }, function (e) { fin(false, '沒有收到結果（' + friendlyErr(e && e.message) + '），請重新整理確認'); });
   }
   function addGo() {
     var title = (document.getElementById('tdTitle') || {}).value || ''; title = title.trim();
@@ -5833,7 +5860,8 @@ var yzTd = (function () {
   bodyEl.addEventListener('click', function (ev) {
     var t = ev.target, a; if (!t.closest) return;
     if ((a = t.closest('[data-tdview]'))) { T.view = a.getAttribute('data-tdview'); T.kind = 'all'; T.data = null; T.msg = ''; load(); return; }
-    if ((a = t.closest('[data-tdkind]'))) { T.kind = a.getAttribute('data-tdkind'); paint(); return; }
+    if ((a = t.closest('[data-tdkind]'))) { T.kind = a.getAttribute('data-tdkind'); T.data = null; T.snooze = ''; load(false); return; }
+    if (t.closest('#tdMore')) { load(true); return; }
     if ((a = t.closest('[data-tdst]'))) { setStatus(a.getAttribute('data-id'), a.getAttribute('data-tdst')); return; }
     if ((a = t.closest('[data-tdsnz]'))) { T.snooze = T.snooze === a.getAttribute('data-tdsnz') ? '' : a.getAttribute('data-tdsnz'); paint(); return; }
     if ((a = t.closest('[data-tdday]'))) { setStatus(T.snooze, 'snoozed', a.getAttribute('data-tdday')); return; }
