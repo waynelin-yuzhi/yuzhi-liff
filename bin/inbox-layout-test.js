@@ -24,7 +24,8 @@ const contacts = [
 ];
 const draft = '您好，下週二下午可以安排，我們預計 14:00 到 16:00 之間到場。\n---\n照片收到後我們會先看一下狀況，到場時一併處理。';
 const pend = { id: 'AP-1', contactId: A, name: '甲客戶', type: 'user', ts: ts(10), from: '客服', title: '回覆', text: draft, context: '需你定（信心 70%）：時間是暫定。', brief: '', confidence: 0.7, mods: [], attach: 0, publishAt: '', images: [], quickReplies: [], ownerQuestions: [], alertLines: [], payNotice: null, policy: { level: 'red', label: '改期' }, exec: { label: '建立行事曆事件', short: '建行事曆' } };
-const pendF = Object.assign({}, pend, { id: 'AP-2', contactId: F, name: '庚客戶', text: '庚客戶您好，資料已收到。', policy: { level: 'yellow', label: '一般' }, exec: null });
+pend.askIds = ['q-A'];
+const pendF = Object.assign({}, pend, { askIds: [], ownerQuestions: ['資料要寄到哪裡？'], id: 'AP-2', contactId: F, name: '庚客戶', text: '庚客戶您好，資料已收到。', policy: { level: 'yellow', label: '一般' }, exec: null });
 const pendEP = Object.assign({}, pend, { id: 'AP-3', contactId: EP, name: '阿辛', text: '明天八點到。', policy: null, exec: null });
 const REVISED = '您好，下週二下午可以，14:00 到 16:00 到場。';
 const long5 = '第一行內容比較長一點的客戶訊息，說明目前的狀況與需求，第二行繼續說明細節，第三行補充當天的時間安排，第四行再補充地點與聯絡人，第五行最後收尾謝謝你們幫忙處理，希望可以盡快回覆我們。';
@@ -41,6 +42,12 @@ const threads = {
 const CTRL = { ai: 'fail', hold: null, todo: 'off', learned: 'ok', exOff: 0, todoHold: null, big: false, reqs: [] };
 let TODO = [['t1', 'promise', '回覆時間', '2026-12-13'], ['t2', 'quote_unsigned', '報價沒簽回', '2026-12-16'], ['t3', 'payment', '款項未收', '2026-12-10'], ['t4', 'manual', '自己的事', null]].map((x) => ({ id: x[0], kind: x[1], title: x[2], detail: '', contactId: '', contactName: '', clientName: '', status: 'open', dueDate: x[3], snoozeUntil: null, auto: x[1] !== 'manual' }));
 function todoCounts() { const c = { open: { promise: 0, quote_unsigned: 0, no_reply: 0, payment: 0, invoice: 0, manual: 0 }, overdue: 0 }; TODO.filter((x) => x.status === 'open').forEach((x) => { c.open[x.kind]++; if (x.dueDate && x.dueDate < '2026-12-14') c.overdue++; }); return c; }
+const ASKMSGS = [
+  { id: '501', role: 'assistant', text: '甲客戶的問題', at: '2026-12-14T01:00:00Z', ask: { id: 'q-A', contactId: A, name: '甲客戶', customerMessageId: '104', customerText: '請問下週可以來嗎', questions: ['下週二下午可以嗎？', '要帶盆器嗎？'], status: 'open' } },
+  { id: '502', role: 'assistant', text: '庚客戶的問題', at: '2026-12-14T01:05:00Z', ask: { id: 'q-F', contactId: F, name: '庚客戶', customerText: '資料寄了', questions: ['資料要寄到哪裡？'], status: 'open' } },
+  { id: '503', role: 'assistant', text: '乙客戶的問題', at: '2026-12-13T01:05:00Z', ask: { id: 'q-B', contactId: B, name: '乙客戶', customerText: '想了解方案', questions: ['要報哪個方案？'], status: 'expired' } },
+];
+CTRL.sends = []; CTRL.learns = [];
 const PENDS = { [A]: pend, [F]: pendF, [EP]: pendEP };
 function mock(b) {
   const ib = b.inbox, app = b.app;
@@ -67,10 +74,15 @@ function mock(b) {
   if (app && app.op === 'learnedOverview') return CTRL.learned === 'fail' ? { ok: false, error: 'data_read_failed', message: '讀不到' } : { ok: true, habits: { store: 4, contact: 1, pending: 0 }, notes: 2, examples: { active: 10 - CTRL.exOff, disabled: CTRL.exOff } };
   if (app && app.op === 'exampleList') return { ok: true, total: 1, items: [{ id: '00000000-0000-4000-8000-000000000001', date: '2026-12-10T02:00:00Z', status: 'approved', customer: '可以換盆嗎', draft: 'A', final: 'B', edited: true, disabled: CTRL.exOff > 0 }], more: false };
   if (app && app.op === 'exampleSetDisabled') { CTRL.exOff = app.disabled ? 1 : 0; return { ok: true, id: app.id, disabled: app.disabled }; }
+  if (app && (app.op === 'pushRegister' || app.op === 'pushViewing')) return { ok: true };
+  if (app && app.op === 'ownerChatLoad') return { ok: true, messages: ASKMSGS, hasMore: false, tiers: ['standard'], defaultTier: 'standard' };
+  if (app && app.op === 'ownerAskList') return { ok: true, items: [{ id: 'q-A', contactId: A, name: '甲客戶', question: '下週二下午可以嗎？', customerText: '請問下週可以來嗎', apId: 'AP-1', askedAt: '2026-12-14T01:00:00Z', messageId: '501' }, { id: 'q-F', contactId: F, name: '庚客戶', question: '資料要寄到哪裡？', customerText: '資料寄了', apId: 'AP-2', askedAt: '2026-12-14T01:05:00Z', messageId: '502' }], total: 2 };
+  if (app && app.op === 'ownerChatSend') { CTRL.sends.push(app); if (!app.askId && app.text === '好') return { ok: true, messageId: '601', reply: '你是在回答哪一位？', ask: { needPick: true, choices: [{ askId: 'q-A', name: '甲客戶', question: '下週二下午可以嗎？' }, { askId: 'q-F', name: '庚客戶', question: '資料要寄到哪裡？' }] } }; return { ok: true, messageId: String(700 + CTRL.sends.length), reply: '好，我照這樣重擬。', learnOffer: app.askId ? { askId: app.askId, offerId: 'o' + CTRL.sends.length } : null }; }
+  if (app && app.op === 'ownerAskLearn') { CTRL.learns.push(app); return { ok: true, status: 'saved' }; }
   return { ok: false, error: 'op_invalid' };   // appConfig、csStats 等新接口：模擬後端還沒上線
 }
 const SB = `window.supabase = { createClient: function () { var ses = { access_token: 't', user: { id: 'u', email: 'owner@example.com' } }; return { auth: { getSession: function () { return Promise.resolve({ data: { session: ses } }); }, signOut: function () { return Promise.resolve({}); }, onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; } } }; } };
-window.Capacitor = { isNativePlatform: function () { return true; }, Plugins: { App: { getInfo: function () { return Promise.resolve({ version: '1' }); }, addListener: function () { return Promise.resolve({}); } } } };`;
+window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return true; }, Plugins: { App: { getInfo: function () { return Promise.resolve({ version: '1' }); }, addListener: function () { return Promise.resolve({}); } }, PushNotifications: { checkPermissions: function () { return Promise.resolve({ receive: 'granted' }); }, requestPermissions: function () { return Promise.resolve({ receive: 'granted' }); }, register: function () { setTimeout(function () { (window.__pn.registration || []).forEach(function (f) { f({ value: 'tok' }); }); }, 10); return Promise.resolve(); }, unregister: function () { return Promise.resolve(); }, addListener: function (n, f) { (window.__pn[n] = window.__pn[n] || []).push(f); return Promise.resolve({ remove: function () {} }); } } } };`;
 (async () => {
   const browser = await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, locale: 'zh-TW', timezoneId: 'Asia/Taipei' });
@@ -264,6 +276,40 @@ window.Capacitor = { isNativePlatform: function () { return true; }, Plugins: { 
     ok(!/引擎|觸發|佇列|輪詢/.test(t), '員工對話頁（' + nm + '）畫面上沒有工程用語');
     ok(!/還沒綁定客戶|未綁定|這位是哪個客戶|給客戶/.test(t), '員工對話頁（' + nm + '）沒有「還沒綁定客戶」「未綁定」「這位是哪個客戶」與「給客戶」');
   }
+  // 客服提問（對話式）：首頁一行、清單小籤、稿上一行（沒有 askIds 時表格還在）、兩件不送錯、needPick、學不學、已過期、通知分流
+  await page.evaluate(() => document.getElementById('back').click()); await run(1500);
+  await page.evaluate(() => { const b = document.querySelector('.tabs button[data-tab="todo"]'); if (b) b.click(); }); await run(300);
+  const home = await page.evaluate(() => ({ entry: (document.getElementById('askEntryBtn') || {}).textContent || '', tag: [].some.call(document.querySelectorAll('#contacts .ct'), (r) => /甲客戶/.test(r.innerText) && /想問你/.test(r.innerText)) }));
+  ok(/客服在等你回答 2 件/.test(home.entry) && home.tag, '首頁「客服在等你回答 2 件」與清單「想問你」小籤');
+  await page.evaluate((c) => openThread(c), A); await run(7000);
+  const dA = await page.evaluate(() => ({ line: !!document.getElementById('dmAsk'), table: !!document.getElementById('oqBox') }));
+  await page.evaluate(() => document.getElementById('back').click()); await run(500);
+  await page.evaluate((c) => openThread(c), F); await run(7000);
+  const dF = await page.evaluate(() => ({ line: !!document.getElementById('dmAsk'), table: !!document.getElementById('oqBox') }));
+  ok(dA.line && !dA.table && !dF.line && dF.table, '稿帶 askIds 只留一行「去討論」；沒有 askIds 的舊稿表格照舊在');
+  await page.evaluate(() => document.getElementById('back').click()); await run(500);
+  await page.evaluate(() => document.getElementById('askEntryBtn').click()); await run(2000);
+  const oc = await page.evaluate(() => ({ open: document.getElementById('ocBox').classList.contains('on'), tags: document.getElementById('ocAsks').innerText, cards: document.querySelectorAll('#ocList .oc-ask').length, expiredBtn: !!document.querySelector('.oc-ask[data-askid="q-B"] [data-askans]'), expiredTxt: (document.querySelector('.oc-ask[data-askid="q-B"]') || {}).innerText || '' }));
+  ok(oc.open && /甲客戶/.test(oc.tags) && /庚客戶/.test(oc.tags) && oc.cards === 3, '首頁點進來打開 AI 討論，上方列出等你回答的兩件');
+  ok(!oc.expiredBtn && /已過期/.test(oc.expiredTxt), '已過期的提問淡色、寫已過期、不能再回答');
+  const sendAs = async (ask, text) => { await page.evaluate((o) => { if (o.a) document.querySelector('[data-askans="' + o.a + '"]').click(); document.getElementById('ocText').value = o.t; document.getElementById('ocSend').click(); }, { a: ask, t: text }); await run(1500); };
+  await sendAs('q-F', '寄到公司'); await sendAs('q-A', '可以，下午兩點');
+  ok(CTRL.sends[0].askId === 'q-F' && CTRL.sends[1].askId === 'q-A' && !(await page.evaluate(() => document.getElementById('ocAnswering').textContent)), '兩位各一件：回答各自帶對的 askId，送出後回答條收掉');
+  await sendAs('', '好');
+  const pk = await page.evaluate(() => [].map.call(document.querySelectorAll('[data-askpick]'), (b) => b.getAttribute('data-askpick')).join(','));
+  await page.evaluate(() => document.querySelector('[data-askpick="q-F"]').click()); await run(1500);
+  const last = CTRL.sends[CTRL.sends.length - 1];
+  ok(pk === 'q-A,q-F' && !CTRL.sends[2].askId && last.askId === 'q-F' && last.text === '好', '分不清是哪一位：畫出選擇鈕，點了用同一句話加 askId 重送');
+  await page.evaluate(() => { const b = [].slice.call(document.querySelectorAll('[data-learn="always"]')).pop(); b.click(); }); await run(1000);
+  const ln = await page.evaluate(() => [].map.call(document.querySelectorAll('.oc-learned'), (e) => e.textContent).join('|'));
+  ok(CTRL.learns.length === 1 && CTRL.learns[0].askId === 'q-F' && CTRL.learns[0].scope === 'always' && /以後都這樣回/.test(ln), '答完「以後都這樣回」綁在那一件的 askId，按過變成結果字');
+  await page.evaluate(() => document.getElementById('ocClose').click()); await run(300);
+  await page.evaluate((c) => (window.__pn.pushNotificationActionPerformed || []).forEach((f) => f({ notification: { data: { kind: 'ask', askId: 'q-F', messageId: '502', contactId: c } } })), F); await run(700);
+  const pa = await page.evaluate(() => ({ oc: document.getElementById('ocBox').classList.contains('on'), flash: !!document.querySelector('.oc-ask[data-askid="q-F"].oc-flash') }));
+  await page.evaluate(() => document.getElementById('ocClose').click()); await run(300);
+  await page.evaluate((c) => (window.__pn.pushNotificationActionPerformed || []).forEach((f) => f({ notification: { data: { kind: 'msg', contactId: c } } })), B); await run(7000);
+  const pm = await page.evaluate(() => ({ oc: document.getElementById('ocBox').classList.contains('on'), cur: cur }));
+  ok(pa.oc && pa.flash && !pm.oc && pm.cur === B, '通知分流：ask 類打開 AI 討論並跳到那一件，其他類別照舊開對話');
   // 後端新接口還沒上線：設定頁成效寫還沒有資料、不顯示 0
   await page.evaluate(() => document.getElementById('stOpen2').click()); await run(2000);
   const st = await page.evaluate(() => document.getElementById('stStats').innerText);
