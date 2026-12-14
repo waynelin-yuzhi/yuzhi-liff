@@ -2240,6 +2240,7 @@ body.gk-open{overflow:hidden}
   }
   function renderDossier(t) {
     document.getElementById('dossier').innerHTML = dossierHtml(t);
+    (function () { var dd = document.querySelector('#dossier details'); if (!dd) return; dd.open = true; var sm = dd.querySelector('summary'); if (sm) sm.onclick = function (ev) { ev.preventDefault(); }; })();   // 在面板裡永遠攤開，面板關掉就不佔高度
     (function () {   // 引擎快照還沒拿到綁定、後台檔案已有客戶（綁定剛完成）：標頭照後台顯示，別再寫「未綁」
       var dc = t.dossier && t.dossier.client; var pill = document.getElementById('pillBind');
       if (!t.clientId && dc && dc.clientId && pill) { pill.textContent = dc.short || dc.clientId; pill.className = 'lk'; pill.title = '後台已綁定、引擎同步中'; }
