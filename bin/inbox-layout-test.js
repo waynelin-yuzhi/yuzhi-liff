@@ -562,6 +562,17 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   CTRL.acceptDialogs = false;
   const thumbs = [...html.matchAll(/render\/image\/public\/'\) \+ '\?width=\d+([^']*)'/g)];
   ok(thumbs.length >= 2 && thumbs.every((m) => /&resize=contain/.test(m[1])) && !/\.att \.it img\{[^}]*object-fit:cover/.test(html), '自己組的縮圖網址都帶 resize=contain（照片不裁切），附件縮圖不用 cover');
+  // 加號面板的「預定時間」：展開的時間列緊接在按鈕下、在面板可見範圍內，游標在時間欄；填了時間按鈕寫出時間、收合不清掉
+  await page.evaluate(() => { if (window.yzSt && yzSt.isOpen()) yzSt.close(); }); await run(300);
+  await page.evaluate(() => document.getElementById('back').click()); await run(500);
+  await page.evaluate((c) => openThread(c), EB); await run(7000);
+  await page.evaluate(() => document.getElementById('composePlus').click()); await run(200);
+  const mw = await page.evaluate(() => { document.getElementById('manualWhen').click(); const p = document.getElementById('composePanel').getBoundingClientRect(), w = document.getElementById('manualWhenBox').getBoundingClientRect(); return { inView: w.height > 0 && w.top >= p.top - 1 && w.bottom <= p.bottom + 1, focus: document.activeElement && document.activeElement.id, next: document.getElementById('manualWhen').nextElementSibling.id }; });
+  const mw2 = await page.evaluate(() => { const a = document.getElementById('manualAt'); a.value = '2026-12-16T10:00'; a.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('manualWhen').click(); return { label: document.getElementById('manualWhen').textContent, val: a.value, on: document.getElementById('manualWhenBox').classList.contains('on') }; });
+  ok(mw.inView && mw.focus === 'manualAt' && mw.next === 'manualWhenBox' && mw2.label === '預定 2026-12-16 10:00' && mw2.val === '2026-12-16T10:00' && !mw2.on, '按預定時間後時間列在面板可見範圍內、游標在時間欄；收合不清掉時間，按鈕寫出所選時間');
+  await page.evaluate(() => { const a = document.getElementById('manualAt'); a.value = ''; a.dispatchEvent(new Event('input', { bubbles: true })); });
+  const svBox = await page.evaluate(() => { const r = (id) => { const p = document.getElementById('composePanel').getBoundingClientRect(), e = document.getElementById(id).getBoundingClientRect(); return e.height > 0 && e.top >= p.top - 1 && e.bottom <= p.bottom + 1; }; document.getElementById('btnSelf2').click(); const a = r('selfBox2'); document.getElementById('selfCancel2').click(); document.getElementById('btnBrief').click(); const b = r('briefBox'); document.getElementById('briefCancel').click(); return a && b; });
+  ok(svBox, '補記與主動聯繫的框展開時捲到面板看得到的地方');
   // 後端新接口還沒上線：設定頁成效寫還沒有資料、不顯示 0
   await page.evaluate(() => document.getElementById('stOpen2').click()); await run(2000);
   const st = await page.evaluate(() => document.getElementById('stStats').innerText);

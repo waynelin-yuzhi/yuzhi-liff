@@ -2654,7 +2654,7 @@ body.ln-open{overflow:hidden}
       }
     } catch (eRs) {}
     var whenVal = function () { var v = document.getElementById('sendAt').value; return v ? v.replace('T', ' ') : ''; };
-    document.getElementById('btnWhen').onclick = function () { document.getElementById('whenBox').classList.toggle('on'); };
+    document.getElementById('btnWhen').onclick = function () { var wb = document.getElementById('whenBox'); if (wb.classList.toggle('on')) revealBox(wb, document.getElementById('sendAt'), true); };
     (function () {   // 新稿沒有預定時間、但你先前為這位設過（還在未來）：帶回來並明講，不要默默變成現在送
       var sa0 = document.getElementById('sendAt'), kept = KEEP_AT[cur];
       var uR = unsureGet(cur).draft, uOn = !!(uR && uR.ap === p.id && uR.resend), rAt = uOn ? String(uR.atKept || (uR.atCleared ? '' : uR.publishAt) || '') : '';
@@ -2753,7 +2753,7 @@ body.ln-open{overflow:hidden}
       unsureMark(cid0, 'draft', sentTxt, p.id, 'ap', tSend, { publishAt: at || '', sentNow: !at, att: attD }); if (here()) pm.textContent = '這次沒有收到確定結果，可能已經送到客戶，正在重新確認（對話紀錄有我方那則＝已送出）…'; else toast('（' + cname(cid0) + '）送出沒有收到確定結果，回到這位時請先確認再決定'); laterRefresh(cid0, null, 3000);
     }, function (e) { SENDLK.at = 0; inflightOff('ap:' + p.id); localSendOff(p.id); busy(sendBtn, false); renderAtt(); if (noSession(e)) { attBack(attD, cid0); return; } unsureMark(cid0, 'draft', sentTxt, p.id, 'ap', tSend, { publishAt: at || '', sentNow: !at, att: attD }); if (here()) pmNow().textContent = NO_REPLY_MSG; else toast('（' + cname(cid0) + '）送出沒有收到結果，回到這位時會自動確認'); laterRefresh(cid0, null, 3000); }); };   // 逾時、畫面切走被系統中斷、斷網：一律不判失敗，進結果不明的自動回查
     inflightPaint('ap:' + p.id, document.getElementById('btnSend'), '送出中');
-    document.getElementById('btnFb').onclick = function () { document.getElementById('fbBox').classList.toggle('on'); };
+    document.getElementById('btnFb').onclick = function () { var fb = document.getElementById('fbBox'); if (fb.classList.toggle('on')) revealBox(fb, document.getElementById('fbText')); };
     var oqSend = document.getElementById('oqSend'); if (oqSend) oqSend.onclick = function () { var qs = p.ownerQuestions || [], lines = [], any = false; qs.forEach(function (q, i) { var a = (document.getElementById('oqA' + i) || {}).value || ''; a = String(a).trim(); if (a) { any = true; lines.push((i + 1) + '. ' + q + ' → ' + a); } }); if (!any) { document.getElementById('pendMsg').textContent = '至少答一題'; return; } var learn = document.getElementById('oqLearn').checked; var fb = (learn ? '' : '（只針對這一則，不要學成規則）\n') + '情況：客服對這則缺資料、先擬了過渡稿，店主已補充\n做法：依下面店主的答案寫出完整回覆，不再用「確認後回覆」這類過渡句\n店主的答案：\n' + lines.join('\n'); busy(this, true, '重擬中'); document.getElementById('pendMsg').textContent = '退回過渡稿、依你的答案重擬中'; var cidQ = cur; run('csInboxFeedback', [{ apId: p.id, contactId: cidQ, feedback: fb, stars: 0 }], function (r) { if (!r.ok) busy(oqSend, false); tellIn(cidQ, 'pendMsg', 'pend', r.ok ? r.note : ('失敗：' + friendlyErr(r.detail || r.error) + '，答案沒有送出'), !r.ok); if (r.ok) apDone([p.id], cidQ, r.note || '已退回過渡稿，依你的答案重擬中'); laterRefresh(cidQ, r.ok ? ['pend'] : null, 3000); }, function () { busy(oqSend, false); sayIn(cidQ, 'pendMsg', '後台回應太慢，你的答案可能已經收到，3 秒後重新確認'); laterRefresh(cidQ, null, 3000); }); };
     document.getElementById('fbCancel').onclick = function () { document.getElementById('fbBox').classList.remove('on'); };
     document.querySelectorAll('#fbStars [data-star]').forEach(function (sb) { sb.onclick = function () { fbStars = Number(sb.getAttribute('data-star')); document.querySelectorAll('#fbStars [data-star]').forEach(function (x) { x.className = Number(x.getAttribute('data-star')) <= fbStars ? 'on' : ''; }); }; });
@@ -2762,24 +2762,30 @@ body.ln-open{overflow:hidden}
     document.getElementById('btnManual').onclick = function () { setManual(true); };
     bindSelf('', 'btnSelf', p.id, 'pendMsg');
   }
+  function revealBox(box, input, picker) {   // 展開的框一定捲到看得到的地方（面板或對話區裡），游標放進欄位；時間欄能叫出系統選擇器就叫出
+    if (!box) return;
+    try { box.scrollIntoView({ block: 'nearest' }); } catch (e) { try { box.scrollIntoView(false); } catch (e2) {} }
+    if (input) { try { input.focus({ preventScroll: true }); } catch (e3) {} if (picker && typeof input.showPicker === 'function') { try { input.showPicker(); } catch (e4) {} } }
+  }
   function renderCompose(t) {
     var mb = document.getElementById('manualBox');
     var sc = t.scheduled || [];
     var whoC = whoWord(t), empC = isEmpThread(t);   // 底部只留一列輸入；其他動作收進加號面板（2026-12-14 改版，每顆按鈕照舊）
     mb.innerHTML = '<div class="compose"><div class="cp-panel" id="composePanel">'
-      + '<button type="button" class="btn link" id="manualWhen">預定時間</button><button type="button" class="btn link attbtn" id="manualAtt">附加照片／檔案</button><button type="button" class="btn link splitBtn" data-for="manualText">切下一則泡泡（游標處插入 ---）</button>'
+      + '<button type="button" class="btn link" id="manualWhen">預定時間</button><div class="when" id="manualWhenBox"><span>預定送出</span><input type="datetime-local" id="manualAt"><span class="muted">留空＝現在送</span></div><button type="button" class="btn link attbtn" id="manualAtt">附加照片／檔案</button><button type="button" class="btn link splitBtn" data-for="manualText">切下一則泡泡（游標處插入 ---）</button>'
       + (t.manual ? '<button class="btn link" id="manualOff">恢復 AI 擬稿</button>' : '<button class="btn link" id="manualOn">' + (empC ? '這位改手動（暫停 AI）' : '此客戶改手動（暫停 AI）') + '</button>') + '<button class="btn link" id="btnSelf2">補記我在 LINE 回過的話</button><button class="btn link" id="btnNoReply">不用回（結案）</button><button class="btn link" id="btnBrief">主動聯繫' + whoC + '（請客服擬稿）</button><button class="btn link oc-only" id="btnAskAi">跟 AI 討論這位</button>'
-      + '<div class="when" id="manualWhenBox"><span>預定送出</span><input type="datetime-local" id="manualAt"><span class="muted">留空＝現在送</span></div>'
       + selfBoxHtml('2', false)
       + '<div class="fbbox" id="briefBox"><div class="small" style="margin-bottom:4px">要主動聯繫這位？寫下要傳達的事和要求，客服會用這位的檔案與語氣規則擬一則訊息，進到待核可讓你改、核可或排程。上面「附加照片／檔案」附的東西會一起帶進稿。</div><textarea id="briefText" rows="3" placeholder="例：提醒週二下午兩點半到場，請對方先準備好要確認的資料，語氣輕鬆，最後問那天是否方便"></textarea><div class="row"><span class="small">預定送出</span><input type="datetime-local" id="briefAt"><span class="small muted">留空＝核可後即發</span></div><div class="row"><button class="btn" id="briefSend">送出需求、開始擬稿</button><button class="btn ghost small" id="briefCancel">取消</button><span class="small muted" id="briefMsg"></span></div></div></div>'
       + (sc.length ? '<div class="cp-sched">已排程 ' + sc.length + ' 則：' + sc.map(function (x) { return esc(x.at); }).join('、') + '（到「已排程」分頁可取消）</div>' : '')
       + '<span id="manualMsg"></span><div class="att" id="att-compose"></div>'
       + '<div class="cin-row"><button type="button" class="cin-plus" id="composePlus" aria-label="更多動作（預定時間、附加、改手動、主動聯繫）"><svg><use href="#yzs-plus"/></svg></button><textarea id="manualText" rows="1" placeholder="' + (t.manual ? '手動回覆中，打字直接發給' + whoC : '自己回一句給' + whoC) + '"></textarea><button class="btn main" id="manualSend"' + (t.extrasLoaded === false ? ' disabled' : '') + '>' + (t.extrasLoaded === false ? '確認稿件中' : '發送') + '</button></div></div>';
-    var cpP = document.getElementById('composePanel'), cpDot = function () { var b = document.getElementById('composePlus'), a = document.getElementById('manualAt'); if (b) b.classList.toggle('has', !!((a && a.value) || ATT.list.length)); };
+    var cpP = document.getElementById('composePanel'), cpDot = function () { var b = document.getElementById('composePlus'), a = document.getElementById('manualAt'); if (b) b.classList.toggle('has', !!((a && a.value) || ATT.list.length)); var w = document.getElementById('manualWhen'); if (w) w.textContent = a && a.value ? '預定 ' + a.value.replace('T', ' ') : '預定時間'; };
     document.getElementById('composePlus').onclick = function () { cpP.classList.toggle('on'); tcStick(false); };
     document.getElementById('manualAt').addEventListener('input', cpDot); document.getElementById('manualAt').addEventListener('change', cpDot);
     mb.cpDot = cpDot;
-    document.getElementById('manualWhen').onclick = function () { document.getElementById('manualWhenBox').classList.toggle('on'); };
+    var mwLabel = function () { var a = document.getElementById('manualAt'), b = document.getElementById('manualWhen'); if (b) b.textContent = a && a.value ? '預定 ' + a.value.replace('T', ' ') : '預定時間'; };   // 已填時間時按鈕直接寫出時間（收合後也看得出來）
+    document.getElementById('manualWhen').onclick = function () { var box = document.getElementById('manualWhenBox'), on = box.classList.toggle('on'); if (on) revealBox(box, document.getElementById('manualAt'), true); };
+    ['input', 'change'].forEach(function (ev) { document.getElementById('manualAt').addEventListener(ev, mwLabel); }); mwLabel();
     renderAtt('compose'); document.getElementById('manualAtt').onclick = function () { pickAtt('compose', 'manualMsg'); };
     document.getElementById('manualSend').onclick = function () { if (inflight('m:' + cur)) return; if (sendLocked()) { var mmL = document.getElementById('manualMsg'); if (mmL) mmL.textContent = '上一則還在送，等結果出來再送。'; return; } var tSendM = Date.now(), cid0 = cur, mBtn = this; var txt = document.getElementById('manualText').value.trim(); if (!txt && !attAll().length) return; if (!txt) txt = attAll().some(function (a) { return a.kind !== 'image'; }) ? '附上檔案，請查收。' : '附上照片，請查收。'; var mAt = document.getElementById('manualAt').value; mAt = mAt ? mAt.replace('T', ' ') : ''; var mNight = false; if (!confirm((mAt ? '排程在 ' + mAt + ' 發給' + whoC + '？' : '現在發給' + whoC + '？') + '\n\n' + txt + (ATT.list.length ? '\n\n會一起送 ' + attCountText(ATT.list) + '。' : ''))) return; busy(mBtn, true, '發送中'); SENDLK.at = Date.now(); var attC = attTake(), nImg = attC.filter(function (a) { return a.kind === 'image'; }).length;   // 按下當時就記住是哪位、送了什麼（第四輪審查）
       var here = function () { return cur === cid0; };
@@ -2808,7 +2814,7 @@ body.ln-open{overflow:hidden}
         tellIn(cid0, 'manualMsg', 'compose', r.ok ? ((r.scheduled ? ('已排程 ' + r.sendAt) : '已送出') + (r.note ? '（' + r.note + '）' : '')) : ('失敗：' + (r.detail || r.error) + '，這段沒有送出'), !r.ok || !!r.note);   // 已切走時：單純成功不留言，部分失敗與確定失敗要留言
       }, function (e) { SENDLK.at = 0; inflightOff('m:' + cid0); busy(mBtn, false); if (noSession(e)) { attBack(attC, cid0); return; } unsureMark(cid0, 'manual', txt, '', '', tSendM, { att: attC }); clearSent(); if (here()) sayIn(cid0, 'manualMsg', NO_REPLY_MSG); else toast('（' + cname(cid0) + '）送出沒有收到結果，回到這位時會自動確認'); laterRefresh(cid0, null, 3000); }); }; sendManual(false, '', false); };
     inflightPaint('m:' + cur, document.getElementById('manualSend'), '發送中');
-    document.getElementById('btnBrief').onclick = function () { document.getElementById('briefBox').classList.toggle('on'); };
+    document.getElementById('btnBrief').onclick = function () { var bb = document.getElementById('briefBox'); if (bb.classList.toggle('on')) revealBox(bb, document.getElementById('briefText')); };
     var askAi = document.getElementById('btnAskAi'); if (askAi) askAi.onclick = function () { if (window.yzOc) yzOc.open({ mention: cur }); };
     document.getElementById('btnNoReply').onclick = function () { if (!confirm('把這位標成「不用回」？清單不再顯示待回；客戶再來訊會重新判斷。')) return; var bN = this; busy(bN, true, '結案中'); run('csInboxNoReply', [{ contactId: cur }], function (r) { busy(bN, false); document.getElementById('manualMsg').textContent = r.ok ? '已標不用回' : ('失敗：' + friendlyErr(r.detail || r.error)); if (r.ok) setTimeout(function () { refreshAll(true); }, 800); }, function () { busy(bN, false); }); };
     if ((t.queue || []).length) { var bbQ = document.getElementById('btnBrief'); bbQ.disabled = true; bbQ.title = '客服擬稿中，等稿出來再說'; }
@@ -2933,7 +2939,7 @@ body.ln-open{overflow:hidden}
     return '<div class="fbbox" id="selfBox' + sfx + '"><div class="small" style="margin-bottom:4px">LINE 不會把你在後台親回的話傳回來。貼上原文，客服才看得懂整段對話' + (withDraft ? '；這份稿會一併收掉' : '') + '。</div><textarea id="selfText' + sfx + '" rows="3" placeholder="貼上你回的原文（多則就一起貼）"></textarea><div class="row"><button class="btn" id="selfSend' + sfx + '">' + (withDraft ? '存進紀錄並收掉稿' : '存進紀錄') + '</button><button class="btn ghost small" id="selfCancel' + sfx + '">取消</button></div></div>';
   }
   function bindSelf(sfx, toggleId, apId, msgId) {
-    document.getElementById(toggleId).onclick = function () { document.getElementById('selfBox' + sfx).classList.toggle('on'); };
+    document.getElementById(toggleId).onclick = function () { var sbx = document.getElementById('selfBox' + sfx); if (sbx.classList.toggle('on')) revealBox(sbx, document.getElementById('selfText' + sfx)); };
     document.getElementById('selfCancel' + sfx).onclick = function () { document.getElementById('selfBox' + sfx).classList.remove('on'); };
     document.getElementById('selfSend' + sfx).onclick = function () { var txt = document.getElementById('selfText' + sfx).value.trim(); if (!txt) { document.getElementById(msgId).textContent = '先貼上原文'; return; } var sfBtn = this; busy(sfBtn, true, '存檔中'); var cidS = cur; run('csInboxSelfReplied', [{ contactId: cidS, apId: apId || '', text: txt }], function (r) { busy(sfBtn, false); tellIn(cidS, msgId, sfx ? 'compose' : 'pend', r.ok ? ('已存進對話紀錄' + (r.note ? '（' + r.note + '）' : '')) : ('失敗：' + (r.detail || r.error) + '，沒有存進紀錄'), !r.ok || !!r.note); if (r.ok) { if (cur === cidS) { var stx = document.getElementById('selfText' + sfx); if (stx) stx.value = ''; var sbx = document.getElementById('selfBox' + sfx); if (sbx) sbx.classList.remove('on'); stashSave(); } else stashDrop(cidS, ['#selfText' + sfx]); if (apId) { delete KEEP_AT[cidS]; apDone([apId], cidS, '已存進對話紀錄，這張稿已收掉。'); } laterRefresh(cidS, [sfx ? 'compose' : 'pend'], 1200); } }); };
   }
