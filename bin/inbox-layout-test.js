@@ -127,6 +127,16 @@ window.Capacitor = { isNativePlatform: function () { return true; }, Plugins: { 
   const dn = await page.evaluate(() => ({ v: document.getElementById('draft').value, ro: document.getElementById('draft').readOnly, send: document.getElementById('btnSend').disabled }));
   ok(dn.v === REVISED && !dn.ro && !dn.send, '完成事件一到就套用（串流沒關也不等），稿框與送出鈕解開');
   await page.evaluate((d0) => { window.fetch = window.__of; const d = document.getElementById('draft'); d.value = d0; d.dispatchEvent(new Event('input', { bubbles: true })); }, draft);
+  // 稿被退回：進行中的快捷修改一併中止，改好的稿不寫回
+  CTRL.hold = new Promise((r) => { rel = r; });
+  await page.evaluate(() => document.querySelector('#dmQr [data-qr="0"]').click()); await run(500);
+  const ab = await page.evaluate(() => { const again = document.querySelector('#dmQr [data-qr="1"]'); again.disabled = false; again.click(); const m1 = document.getElementById('dmQst').textContent; apDone(['AP-1'], cur, null); return { m1, run: !!QR.run }; });
+  rel(); CTRL.hold = null; await run(1500);
+  ok(/正在快捷修改/.test(ab.m1) && !ab.run && !/已「/.test(await page.evaluate(() => (document.getElementById('dmQst') || {}).textContent || '')), '同一張稿重複按會提示；稿被處理掉時快捷修改一併中止');
+  await page.evaluate(() => { delete DONE_AP['AP-1']; }); await page.evaluate(() => { document.getElementById('back').click(); }); await run(500); await page.evaluate((c) => openThread(c), A); await run(7000);
+  // 正在送出時不可換版或還原
+  const sd = await page.evaluate((rv) => { QR.hist['AP-1'] = ['舊版']; const ta = document.getElementById('draft'), v0 = ta.value; localSendOn('AP-1'); qrApply('AP-1', rv, '測試', null); const a1 = ta.value, m1 = document.getElementById('dmQst').textContent; qrUndo(THREAD, SHOWN_P); const a2 = ta.value; localSendOff('AP-1'); QR.hist['AP-1'] = []; return { same: a1 === v0 && a2 === v0, m1 }; }, REVISED);
+  ok(sd.same && /正在送出，等結果出來再換/.test(sd.m1), '稿正在送出時，換成改好的版本與還原上一版都不套用並提示');
   // 舊按鈕都找得到（收進選單或面板後打開看得到）
   const reach = await page.evaluate(() => {
     const vis = (id) => { const e = document.getElementById(id); return !!(e && e.getClientRects().length); };

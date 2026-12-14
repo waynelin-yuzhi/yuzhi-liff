@@ -1399,6 +1399,7 @@ body.gk-open{overflow:hidden}
   function apGone(id) { return !!(id && DONE_AP[id] && Date.now() - DONE_AP[id] < 600000); }
   function apDone(ids, cid, note) {
     (ids || []).forEach(function (id) { if (id) DONE_AP[id] = Date.now(); });
+    if (QR.run && (ids || []).indexOf(QR.run.ap) >= 0) qrAbort();   // 稿已處理掉（送出、退回、意見重擬、自己回過）：那張稿的快捷修改一併中止
     OV.pending = (OV.pending || []).filter(function (x) { return !apGone(x.id); }); mergeOverview(); renderList();
     if (THREAD && THREAD.contactId === cid && THREAD.pending && apGone(THREAD.pending.id)) THREAD.pending = null;
     try { localStorage.removeItem('yz_draft:' + cid); } catch (eDl) {}   // KEEP_AT 不在這裡刪：重擬類要靠它把預定時間帶到新稿（送出成功、退回由呼叫端自己刪）
@@ -2367,15 +2368,18 @@ body.gk-open{overflow:hidden}
       }).then(function (v) { stop(); return v; }, function (e) { stop(); throw e; });
     });
   }
+  function qrSending(ap) { if (inflight('ap:' + ap) || localSending(ap)) { qrSay('這張稿正在送出，等結果出來再換。', true); return true; } return false; }
   function qrApply(ap, newText, label, done) {
-    var ta = document.getElementById('draft'); if (!ta || shownAp() !== ap) return;
+    var ta = document.getElementById('draft'); if (!ta || shownAp() !== ap || qrSending(ap)) return;
     (QR.hist[ap] = QR.hist[ap] || []).push(ta.value);
     ta.value = newText; if (ta.oninput) ta.oninput(); autoGrow(ta); delete QR.offer[ap];
     var warn = done && done.draft && Array.isArray(done.draft.warnings) && done.draft.warnings[0] ? '。提醒：' + String(done.draft.warnings[0]) : '';
     qrSay('已「' + label + '」，還沒送出，看過再按送出' + (done && done.say ? '。客服說：' + String(done.say).slice(0, 120) : '') + warn); qrRedraw(); stashSave(); tcStick(false);
   }
   function qrRun(t, p, q) {
-    var ta = document.getElementById('draft'); if (!ta || !q || QR.run || shownAp() !== p.id) return;
+    var ta = document.getElementById('draft'); if (!ta || !q || shownAp() !== p.id) return;
+    if (qrBusyFor(p.id)) { qrSay('這張稿正在快捷修改，等改好再按。', true); return; }
+    if (QR.run) qrAbort();   // 別張稿還在跑（已換過稿）：中止舊的，這張照常開始
     if (p.payNotice || isEmpThread(t)) { qrSay('這張稿不能用快捷修改，請按「其他修改」。', true); return; }
     if (inflight('ap:' + p.id) || localSending(p.id)) { qrSay('這張稿正在送出，等結果出來再改。', true); return; }
     var cid0 = cur, ap0 = p.id, before = ta.value, got = '', done = null, fail = null, run = { cid: cid0, ap: ap0, ctl: null };
@@ -2406,7 +2410,7 @@ body.gk-open{overflow:hidden}
     });
   }
   function qrUndo(t, p) {
-    var st = QR.hist[p.id], ta = document.getElementById('draft'); if (!st || !st.length || !ta || qrBusyFor(p.id) || shownAp() !== p.id) return;
+    var st = QR.hist[p.id], ta = document.getElementById('draft'); if (!st || !st.length || !ta || shownAp() !== p.id) return; if (qrBusyFor(p.id)) { qrSay('這張稿正在快捷修改，等改好再還原。', true); return; } if (qrSending(p.id)) return;
     ta.value = st.pop(); if (ta.oninput) ta.oninput(); autoGrow(ta); qrSay('已還原上一版（還沒送出）'); qrRedraw(); stashSave();
   }
   function bindDraftV2(t, p) {
