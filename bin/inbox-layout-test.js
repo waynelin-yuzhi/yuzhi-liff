@@ -78,7 +78,7 @@ function mock(b) {
   if (app && app.op === 'ownerChatLoad') { if (app.around) CTRL.arounds.push(app.around); return { ok: true, messages: ASKMSGS.concat(CTRL.extraMsgs), hasMore: false, tiers: ['standard'], defaultTier: 'standard' }; }
   if (app && app.op === 'ownerAskList' && CTRL.askFail) return { ok: false, error: 'data_read_failed', message: '讀不到' };
   if (app && app.op === 'ownerAskList') return { ok: true, items: [{ id: 'q-A', contactId: A, name: '甲客戶', question: '下週二下午可以嗎？', customerText: '請問下週可以來嗎', apId: 'AP-1', askedAt: '2026-12-14T01:00:00Z', messageId: '501' }, { id: 'q-F', contactId: F, name: '庚客戶', question: '資料要寄到哪裡？', customerText: '資料寄了', apId: 'AP-2', askedAt: '2026-12-14T01:05:00Z', messageId: '502' }], total: 2 };
-  if (app && app.op === 'ownerChatSend') { CTRL.sends.push(app); if (!app.askId && app.text === '好') return { ok: true, messageId: '601', reply: '你是在回答哪一位？', ask: { needPick: true, choices: [{ askId: 'q-A', name: '甲客戶', question: '下週二下午可以嗎？' }, { askId: 'q-F', name: '庚客戶', question: '資料要寄到哪裡？' }] } }; return { ok: true, messageId: String(700 + CTRL.sends.length), reply: '好，我照這樣重擬。', learnOffer: app.askId ? { askId: app.askId, offerId: 'o' + CTRL.sends.length } : null }; }
+  if (app && app.op === 'ownerChatSend') { CTRL.sends.push(app); if (CTRL.askClosed && app.askId) return { ok: false, error: 'ask_closed', message: '這件已經處理了，這句還沒送出。' }; if (!app.askId && !app.noAsk && app.text === '好') return { ok: true, messageId: '601', reply: '你是在回答哪一位？', ask: { needPick: true, choices: [{ askId: 'q-A', name: '甲客戶', question: '下週二下午可以嗎？' }, { askId: 'q-F', name: '庚客戶', question: '資料要寄到哪裡？' }, { askId: 'none', name: '都不是，我在講別的事' }] } }; return { ok: true, messageId: String(700 + CTRL.sends.length), reply: '好，我照這樣重擬。', learnOffer: app.askId ? { askId: app.askId, offerId: 'o' + CTRL.sends.length } : null }; }
   if (app && app.op === 'ownerAskLearn') { CTRL.learns.push(app); return { ok: true, status: 'saved' }; }
   return { ok: false, error: 'op_invalid' };   // appConfig、csStats 等新接口：模擬後端還沒上線
 }
@@ -90,7 +90,7 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   await ctx.addInitScript(SB);
   const page = await ctx.newPage(); const errs = [];
   page.on('pageerror', (e) => errs.push(String(e)));
-  page.on('dialog', (d) => d.dismiss());
+  const dialogs = []; page.on('dialog', (d) => { dialogs.push(d.message()); d.dismiss(); });
   await ctx.route('**/*', async (route) => {
     const u = route.request().url();
     if (u.split('?')[0] === PAGE) return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html });
@@ -301,7 +301,7 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   const pk = await page.evaluate(() => [].map.call(document.querySelectorAll('[data-askpick]'), (b) => b.getAttribute('data-askpick')).join(','));
   await page.evaluate(() => document.querySelector('[data-askpick="q-F"]').click()); await run(1500);
   const last = CTRL.sends[CTRL.sends.length - 1];
-  ok(pk === 'q-A,q-F' && !CTRL.sends[2].askId && last.askId === 'q-F' && last.text === '好', '分不清是哪一位：畫出選擇鈕，點了用同一句話加 askId 重送');
+  ok(pk === 'q-A,q-F,none' && !CTRL.sends[2].askId && last.askId === 'q-F' && last.text === '好', '分不清是哪一位：畫出選擇鈕，點了用同一句話加 askId 重送');
   await page.evaluate(() => { const b = [].slice.call(document.querySelectorAll('[data-learn="always"]')).pop(); b.click(); }); await run(1000);
   const ln = await page.evaluate(() => [].map.call(document.querySelectorAll('.oc-learned'), (e) => e.textContent).join('|'));
   ok(CTRL.learns.length === 1 && CTRL.learns[0].askId === 'q-F' && CTRL.learns[0].scope === 'always' && /以後都這樣回/.test(ln), '答完「以後都這樣回」綁在那一件的 askId，按過變成結果字');
@@ -317,19 +317,37 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   await page.evaluate(() => document.querySelector('[data-askans="q-A"]').click()); await run(200);
   await page.evaluate(() => document.getElementById('ocClose').click()); await run(300);
   const clr = await page.evaluate(() => document.getElementById('ocAnswering').textContent);
-  await page.evaluate(() => yzOc.openAsk('q-F', '502')); await run(700);
-  const ans = await page.evaluate(() => document.getElementById('ocAnswering').textContent);
-  const nSend = CTRL.sends.length; await page.evaluate(() => { document.getElementById('ocText').value = '寄到倉庫'; document.getElementById('ocSend').click(); }); await run(1500);
-  ok(!clr && /庚客戶/.test(ans) && !/甲客戶/.test(ans) && CTRL.sends[nSend].askId === 'q-F', '關掉後回答條清掉；從另一件進來自動改成回答那一件，送出帶對的編號');
+  await page.evaluate((c) => (window.__pn.pushNotificationActionPerformed || []).forEach((f) => f({ notification: { data: { kind: 'ask', askId: 'q-F', messageId: '502', contactId: c } } })), F); await run(700);
+  const ans = await page.evaluate(() => ({ bar: document.getElementById('ocAnswering').textContent, flash: !!document.querySelector('.oc-ask[data-askid="q-F"].oc-flash') }));
+  const nSend = CTRL.sends.length; await page.evaluate(() => { document.getElementById('ocText').value = '隨口問一下'; document.getElementById('ocSend').click(); }); await run(1500);
+  ok(!clr && !ans.bar && ans.flash && !CTRL.sends[nSend].askId, '關掉後回答條清掉；從通知進來只捲到那件並標亮，不自動綁定，沒按回答這件就不帶編號');
+  // 換回答對象時輸入框有字先問，他不同意就不換
+  await page.evaluate(() => { document.querySelector('[data-askans="q-A"]').click(); document.getElementById('ocText').value = '這是給甲的答案'; document.querySelector('[data-askans="q-F"]').click(); }); await run(200);
+  const sw2 = await page.evaluate(() => document.getElementById('ocAnswering').textContent);
+  ok(dialogs.some((x) => /輸入框的內容要改成回答「庚客戶」/.test(x)) && /甲客戶/.test(sw2) && !/庚客戶/.test(sw2), '換回答對象時輸入框有字會先問，不同意就維持原本那件');
+  // 回的那件已關（後端回 ask_closed）：不改走一般對話、字放回、按「照一般對話送出」才送而且帶 noAsk
+  CTRL.askClosed = true; const nS2 = CTRL.sends.length;
+  await page.evaluate(() => document.getElementById('ocSend').click()); await run(1500);
+  const cl = await page.evaluate(() => ({ txt: document.getElementById('ocText').value, note: document.getElementById('ocAnswering').innerText, btn: !!document.getElementById('ocAnsPlain') }));
+  const afterBlocked = CTRL.sends.length;
+  CTRL.askClosed = false; await page.evaluate(() => document.getElementById('ocAnsPlain').click()); await run(1500);
+  const plain = CTRL.sends[CTRL.sends.length - 1];
+  ok(CTRL.sends[nS2].askId === 'q-A' && afterBlocked === nS2 + 1 && cl.txt === '這是給甲的答案' && /已經處理/.test(cl.note) && cl.btn && plain.noAsk === true && !plain.askId && plain.text === '這是給甲的答案', '那件已關：字留在輸入框、不自己改走一般對話；按「照一般對話送出」才送並帶 noAsk');
   CTRL.extraMsgs = [{ id: '801', role: 'assistant', text: '你是在回答哪一位？', at: '2026-12-14T02:00:00Z', ask: { needPick: true, pickedAskId: 'q-F', choices: [{ askId: 'q-A', name: '甲客戶' }, { askId: 'q-F', name: '庚客戶' }] } },
     { id: '802', role: 'assistant', text: '你是在回答哪一位？', at: '2026-12-14T02:01:00Z', ask: { needPick: true, choices: [{ askId: 'q-A', name: '甲客戶' }, { askId: 'q-F', name: '庚客戶' }] } },
     { id: '803', role: 'user', text: '好', askId: 'q-A', at: '2026-12-14T02:02:00Z' },
+    { id: '805', role: 'assistant', text: '你是在回答哪一位？', at: '2026-12-14T02:02:30Z', ask: { needPick: true, choices: [{ askId: 'q-A', name: '甲客戶' }, { askId: 'none', name: '都不是，我在講別的事' }] } },
+    { id: '806', role: 'user', text: '另外一件', askId: 'q-Z', at: '2026-12-14T02:02:40Z' },
     { id: '804', role: 'assistant', text: '', at: '2026-12-14T02:03:00Z', ask: { id: 'q-Q', contactId: B, name: '乙客戶', questions: ['要報哪個方案？'], status: 'open' } }];
   await page.evaluate(() => document.getElementById('ocClose').click()); await run(300); await page.evaluate(() => yzOc.open()); await run(1500);
   const rp = await page.evaluate(() => ({ btns: document.querySelectorAll('[data-askpick]').length, picked: document.querySelectorAll('.oc-picked').length }));
   const qq = await page.evaluate(() => ({ btn: !!document.querySelector('[data-askans="q-Q"]'), txt: (document.querySelector('.oc-ask[data-askid="q-Q"]') || {}).innerText || '' }));
   ok(!qq.btn && /已處理/.test(qq.txt), '提問清單裡已經沒有的那件：卡片淡色寫已處理、不能再按回答');
-  ok(rp.btns === 0 && rp.picked === 2, '重新讀取後已選過的選擇鈕不再長出來（後端記的已選、或之後已有帶編號的那句）');
+  const p805 = await page.evaluate(() => { const u = document.querySelectorAll('.oc-pick-ask [data-askpick]'); return [].map.call(u, (b) => b.getAttribute('data-askpick')).join(','); });
+  ok(p805 === 'q-A,none', 'needPick 沒選過：後面那句帶的編號不在這則選項裡就不算已選，選擇鈕照樣在（含「都不是」）');
+  ok(rp.btns === 2 && rp.picked === 2, '重新讀取後已選過的選擇鈕不再長出來（後端記的已選、或之後已有帶編號的那句）');
+  await page.evaluate(() => document.querySelector('.oc-pick-ask [data-askpick="none"]').click()); await run(1500);
+  ok(CTRL.sends[CTRL.sends.length - 1].askId === 'none', '選「都不是，我在講別的事」：用同一句話帶 askId none 重送');
   CTRL.extraMsgs = [];
   let relS; CTRL.sendHold = new Promise((r) => { relS = r; }); CTRL.arounds = [];
   await page.evaluate(() => { document.getElementById('ocText').value = '先問一下'; document.getElementById('ocSend').click(); }); await run(300);
@@ -337,13 +355,18 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   const bz = await page.evaluate(() => ({ think: !!document.querySelector('#ocList .oc-think'), mine: /先問一下/.test(document.getElementById('ocList').innerText) }));
   const aroundDuring = CTRL.arounds.length;
   relS(); CTRL.sendHold = null; await run(1500);
-  ok(bz.think && bz.mine && aroundDuring === 0 && CTRL.arounds.indexOf('900') >= 0, '等回覆時跳到不在畫面上的那件：不換掉對話，回覆回來後才載入那一段');
+  const bzAns = await page.evaluate(() => document.getElementById('ocAnswering').textContent);
+  ok(bz.think && bz.mine && aroundDuring === 0 && CTRL.arounds.indexOf('900') >= 0 && !/正在回/.test(bzAns), '等回覆時跳到不在畫面上的那件：不換掉對話，回覆回來後才載入那一段');
   await page.evaluate(() => document.getElementById('ocClose').click()); await run(300);
   CTRL.askFail = true; await page.evaluate(() => yzOc.loadAsks()); await run(500);
   await page.evaluate(() => yzOc.openAsk('q-Y', '')); await run(1500);
   const af = await page.evaluate(() => document.getElementById('ocMsg').innerText);
   ok(/一時讀不到這件提問/.test(af) && !/已經處理/.test(af) && !!(await page.evaluate(() => document.getElementById('ocAskRetry'))), '提問清單讀失敗時不說已處理，照實說讀不到並給重試');
-  CTRL.askFail = false; await page.evaluate(() => document.getElementById('ocClose').click()); await run(300);
+  CTRL.extraMsgs = [{ id: '804', role: 'assistant', text: '', at: '2026-12-14T02:03:00Z', ask: { id: 'q-Q', contactId: B, name: '乙客戶', questions: ['要報哪個方案？'], status: 'open' } }];
+  await page.evaluate(() => document.getElementById('ocClose').click()); await run(300); await page.evaluate(() => yzOc.open()); await run(1500);
+  const stale = await page.evaluate(() => ({ btn: !!document.querySelector('[data-askans="q-Q"]'), txt: (document.querySelector('.oc-ask[data-askid="q-Q"]') || {}).innerText || '' }));
+  ok(stale.btn && !/已處理/.test(stale.txt), '這次打開後清單讀不到（過期）：不把清單外的那件說成已處理');
+  CTRL.extraMsgs = []; CTRL.askFail = false; await page.evaluate(() => document.getElementById('ocClose').click()); await run(300);
   // 後端新接口還沒上線：設定頁成效寫還沒有資料、不顯示 0
   await page.evaluate(() => document.getElementById('stOpen2').click()); await run(2000);
   const st = await page.evaluate(() => document.getElementById('stStats').innerText);

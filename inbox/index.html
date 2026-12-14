@@ -752,6 +752,9 @@ body.ln-open{overflow:hidden}
 .dm-ask .btn{min-height:38px}
 .pill.ask{background:var(--warn-bg);border-color:var(--warn-line);color:var(--warn-ink)}
 .ask-entry{border-color:var(--warn-line)}
+.oc-ans-row{display:flex;align-items:center;gap:8px;flex:1}
+.oc-answering{flex-direction:column;align-items:stretch}
+.oc-ans-note{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-weight:600;color:var(--danger-ink)}
 </style>
 </head>
 <body>
@@ -4196,9 +4199,9 @@ var yzOc = (function () {
     return call(Object.assign({ op: 'ownerChatLoad', limit: 30 }, before ? { before: before } : {})).then(function (d) {
       if (d.ok === true && Array.isArray(d.messages)) { setOwner(true); if (S.busy) return 'ok';   /* 有一句正在等回覆：先不換掉畫面上的對話，回覆回來後下一次再讀 */
         applyLoad(d, !!before); if (S.open) { render(!before); renderTier(); if (!before && S.jump) { var jp = S.jump; S.jump = null; jumpAsk(jp.askId, jp.messageId); } } return 'ok'; }
-      if (!quiet && errText(d)) say(errText(d), 'err');
+      S.jump = null; if (!quiet && errText(d)) say(errText(d), 'err');
       return 'no';
-    }, function (e) { if (!quiet) say(errText(e), 'err'); return 'net'; });
+    }, function (e) { S.jump = null; if (!quiet) say(errText(e), 'err'); return 'net'; });
   }
 
   // ── AI 做了什麼：件號與對象要能點過去
@@ -4423,13 +4426,15 @@ var yzOc = (function () {
     return { id: String(a.id || ''), contactId: String(a.contactId || ''), name: String(a.name || ''), apId: String(a.apId || ''), customerMessageId: String(a.customerMessageId || ''), customerText: String(a.customerText || ''), questions: qs, status: String(a.status || 'open') };
   }
   function askById(id) { for (var i = S.msgs.length - 1; i >= 0; i--) { var a = S.msgs[i].ask; if (a && !a.needPick && a.id === id) return a; } return null; }
-  function askListOk() { return !!(S.asksLoaded && !S.askErr); }
+  function askListOk() { return !!(S.asksLoaded && !S.askErr && S.asksAt && S.asksAt >= (S.openAt || 0)); }   // 清單是這次打開之後才讀到的才算數
   function askOpenId(id) { return asksOpen().some(function (x) { return x.id === id; }); }
-  function askState(a) {   // 卡上顯示的狀態：後端說開著，但已讀到的提問清單裡沒有它＝已在別處處理
-    var st = a.status || 'open'; if (st === 'open' && askListOk() && !askOpenId(a.id)) return 'closed'; return st;
+  function askState(a, m) {   // 「已處理」只在清單新鮮、而且這則提問不比清單新時才成立
+    var st = a.status || 'open'; if (st !== 'open' || !askListOk() || askOpenId(a.id)) return st;
+    var at = Date.parse((m && m.at) || ''); if (at && at > S.asksAt) return st;
+    return 'closed';
   }
   function askCardHtml(m, i) {
-    var a = m.ask, st = askState(a), open = st === 'open', who = a.name || (a.contactId ? cname(a.contactId) : '');
+    var a = m.ask, st = askState(a, m), open = st === 'open', who = a.name || (a.contactId ? cname(a.contactId) : '');
     var lines = String(a.customerText || ''), long = lines.split('\n').length > 3 || lines.length > 90;
     return '<div class="oc-ask' + (open ? '' : ' done') + '" data-askid="' + esc(a.id) + '">'
       + '<div class="oc-ask-h">' + (a.contactId ? '<a href="#" class="oc-ask-who oc-goto" data-cid="' + esc(a.contactId) + '">' + esc(who || '客戶') + '</a>' : '<span class="oc-ask-who">' + esc(who || '客戶') + '</span>') + (open ? '' : '<span class="oc-ask-st">' + esc(ASK_ST[st] || st) + '</span>') + '</div>'
@@ -4437,18 +4442,17 @@ var yzOc = (function () {
       + '<ol class="oc-ask-list">' + a.questions.map(function (q) { return '<li>' + esc(q) + '</li>'; }).join('') + '</ol>'
       + (open ? '<button type="button" class="btn small" data-askans="' + esc(a.id) + '">回答這件</button>' : '') + '</div>';
   }
-  function pickedOf(m, i) {   // 已選：後端記的 pickedAskId；或這則之後已經有帶編號的老闆訊息
+  function pickedOf(m, i) {   // 已選：只認後端的 pickedAskId，或緊接在後面的第一則老闆訊息帶的編號（而且在這則的選項裡）
     if (m._picked) return m._picked; if (m.ask && m.ask.pickedAskId) return m.ask.pickedAskId;
-    for (var k = i + 1; k < S.msgs.length; k++) { var u = S.msgs[k]; if (u.role === 'user' && (u.askId || (u.payload && u.payload.askId))) return u.askId || u.payload.askId; }
+    for (var k = i + 1; k < S.msgs.length; k++) { var u = S.msgs[k]; if (u.role !== 'user') continue; var id = u.askId || (u.payload && u.payload.askId) || ''; return id && m.ask.choices.some(function (c) { return c.askId === id; }) ? id : ''; }
     return '';
   }
   function pickHtml(m, i) {
     var a = m.ask; if (!a || !a.needPick || !a.choices.length) return '';
-    var got = pickedOf(m, i);
-    if (got) { var c0 = a.choices.filter(function (c) { return c.askId === got; })[0]; return '<div class="oc-act oc-picked">已選：' + esc((c0 && (c0.name || c0.question)) || '那一件') + '</div>'; }
-    var cs = askListOk() ? a.choices.filter(function (c) { return askOpenId(c.askId); }) : a.choices;   // 已經不是開著的不畫按鈕
-    if (!cs.length) return '<div class="oc-act">這幾件都已經處理了。</div>';
-    return '<div class="oc-btns oc-pick-ask">' + cs.map(function (c) { return '<button type="button" class="btn ghost small" data-askpick="' + esc(c.askId) + '" data-i="' + i + '">' + esc((c.name || '客戶') + (c.question ? '：' + String(c.question).slice(0, 24) : '')) + '</button>'; }).join('') + '</div>';
+    var got = pickedOf(m, i), lbl = function (c) { return c.askId === 'none' ? (c.name || c.question || '都不是，我在講別的事') : (c.name || '客戶') + (c.question ? '：' + String(c.question).slice(0, 24) : ''); };
+    if (got) { var c0 = a.choices.filter(function (c) { return c.askId === got; })[0]; return '<div class="oc-act oc-picked">已選：' + esc(c0 ? lbl(c0) : '那一件') + '</div>'; }
+    var cs = askListOk() ? a.choices.filter(function (c) { return c.askId === 'none' || askOpenId(c.askId); }) : a.choices;   // 確定已不開的不畫；「都不是」一定畫
+    return '<div class="oc-btns oc-pick-ask">' + cs.map(function (c) { return '<button type="button" class="btn ghost small" data-askpick="' + esc(c.askId) + '" data-i="' + i + '">' + esc(lbl(c)) + '</button>'; }).join('') + '</div>';
   }
   function learnHtml(m) {
     var o = m.learnOffer; if (!o || !o.askId) return '';
@@ -4458,11 +4462,12 @@ var yzOc = (function () {
   function asksOpen() { return arr(S.asks).filter(function (x) { return x && x.id && (!x.status || x.status === 'open'); }); }
   function loadAsks() {
     if (!S.owner || S.askOff) return Promise.resolve();
+    var t0 = Date.now();
     return S.askP = call({ op: 'ownerAskList' }).then(function (d) {
-      if (d.ok === true && Array.isArray(d.items)) { S.asks = objs(d.items); S.asksLoaded = true; S.askErr = false; }
+      if (d.ok === true && Array.isArray(d.items)) { S.asks = objs(d.items); S.asksLoaded = true; S.askErr = false; S.asksAt = t0; }
       else if (d.ok === false && /op_invalid|unknown|not_supported/.test(String(d.error || ''))) { S.askOff = true; S.asks = []; }
       else S.askErr = true;
-      if (S.answering && askListOk() && !askOpenId(S.answering.askId)) { S.answering = null; renderAnswering(); say('剛才在回的那件已經處理了。'); }
+      if (S.answering && askListOk() && !askOpenId(S.answering.askId)) { S.answering = null; S.ansNote = { text: '剛才在回的那件已經處理了。' }; renderAnswering(); }
       renderAsks(); if (S.open) render(false); try { renderList(); } catch (e) {}
     }, function () { S.askErr = true; });
   }
@@ -4471,35 +4476,37 @@ var yzOc = (function () {
     el.innerHTML = list.length ? '<span class="oc-asks-t">等你回答</span>' + list.map(function (x) { return '<button type="button" class="oc-ask-tag" data-askgo="' + esc(x.id) + '" data-mid="' + esc(x.messageId || '') + '">' + esc(x.name || cname(x.contactId) || '客戶') + '</button>'; }).join('') : '';
     if (box) box.classList.toggle('has-asks', !!list.length);
   }
-  function renderAnswering() {
+  function renderAnswering() {   // 回答條與它的提示（提示不會被下一次送出清掉，要他按知道了或再有動作）
     var el = $('ocAnswering'); if (!el) return;
-    var a = S.answering;
-    el.innerHTML = a ? '<span>正在回：' + esc(a.name || '客戶') + '的提問</span><button type="button" id="ocAnsX" aria-label="不回這件了">取消</button>' : '';
+    var a = S.answering, n = S.ansNote;
+    el.innerHTML = (a ? '<div class="oc-ans-row"><span>正在回：' + esc(a.name || '客戶') + '的提問</span><button type="button" id="ocAnsX" aria-label="不回這件了">取消</button></div>' : '')
+      + (n ? '<div class="oc-ans-note">' + esc(n.text) + (n.plain ? '<button type="button" class="btn small" id="ocAnsPlain">照一般對話送出</button>' : '') + '<button type="button" class="btn link" id="ocAnsOk">知道了</button></div>' : '');
   }
-  function startAnswer(id) {
-    var a = askById(id) || arr(S.asks).filter(function (x) { return x.id === id; })[0]; if (!a || askState(a) !== 'open') return false;
-    S.answering = { askId: id, name: a.name || cname(a.contactId) }; renderAnswering();
-    var ta = $('ocText'); try { if (ta) ta.focus({ preventScroll: true }); } catch (e) {}
+  function startAnswer(id) {   // 只有他親手按「回答這件」才設定；換對象時輸入框有字先問
+    var a = askById(id) || arr(S.asks).filter(function (x) { return x.id === id; })[0]; if (!a) return false;
+    var m0 = null; S.msgs.forEach(function (x) { if (x.ask && !x.ask.needPick && x.ask.id === id) m0 = x; }); if (askState(a, m0) !== 'open') return false;
+    var nm = a.name || cname(a.contactId), ta = $('ocText');
+    if (S.answering && S.answering.askId !== id && ta && String(ta.value || '').trim() && !confirm('輸入框的內容要改成回答「' + nm + '」的提問嗎？')) return false;
+    S.answering = { askId: id, name: nm }; S.ansNote = null; renderAnswering();
+    try { if (ta) ta.focus({ preventScroll: true }); } catch (e) {}
     return true;
   }
   function flashMsg(el) { if (!el) return; el.scrollIntoView({ block: 'center' }); el.classList.add('oc-flash'); setTimeout(function () { el.classList.remove('oc-flash'); }, 1800); }
-  function askMiss(askId, messageId) {   // 找不到那一件：只有確定清單讀到了而且沒有它，才說已處理
-    if (askListOk()) { say('這件已經處理了，不用再回答。'); return; }
+  function askMiss(askId, messageId) {   // 找不到那一件：只有清單新鮮而且沒有它，才說已處理
+    if (askListOk() && !askOpenId(askId)) { say('這件已經處理了，不用再回答。'); return; }
     var m = $('ocMsg'); if (!m) return; m.className = 'ns-msg err'; m.innerHTML = '一時讀不到這件提問，請稍後再試。<button type="button" class="btn link" id="ocAskRetry">重試</button>';
-    var b = $('ocAskRetry'); if (b) b.onclick = function () { say(''); loadAsks().then(function () { jumpAsk(askId, messageId); }); };
+    var b = $('ocAskRetry'); if (b) b.onclick = function () { say(''); loadAsks().then(function () { jumpAsk(askId, messageId, true); }); };
   }
-  function jumpAsk(askId, messageId) {   // 跳到那一件並自動設成回答那一件：已載入就捲過去；不在就用 around 載入；正在等回覆時先記著，回覆回來再跳
+  function jumpAsk(askId, messageId, retried) {   // 只捲到那一則並標亮，不設定回答條（要他自己按「回答這件」）
     var list = $('ocList'), sel = askId ? '.oc-ask[data-askid="' + String(askId).replace(/"/g, '') + '"]' : '';
-    var land = function (el) { flashMsg(el); var id = askId || (el && el.getAttribute('data-askid')) || ''; if (id && !startAnswer(id) && S.answering && S.answering.askId !== id) { S.answering = null; renderAnswering(); } };
-    var el = sel && list ? list.querySelector(sel) : null; if (el) { land(el); return true; }
+    var el = sel && list ? list.querySelector(sel) : null; if (el) { flashMsg(el); return true; }
     var mid = String(messageId || (arr(S.asks).filter(function (x) { return x.id === askId; })[0] || {}).messageId || '').replace(/[^0-9]/g, '');
-    if (mid && list) { var e2 = list.querySelector('.msg[data-mid="' + mid + '"]'); if (e2) { land(e2.querySelector('.oc-ask') || e2); return true; } }
-    if (S.answering && S.answering.askId !== askId) { S.answering = null; renderAnswering(); }   // 要進的那一件還沒出現：先不留著上一件的回答條
-    if (!mid) { if (!S.asksLoaded && !S.askErr && S.askP && !S.askOff) { S.askP.then(function () { if (S.asksLoaded) jumpAsk(askId, ''); else askMiss(askId, ''); }); return false; } askMiss(askId, ''); return false; }
-    if (S.busy) { S.jump = { askId: askId, messageId: mid }; return false; }   // 有一句在等回覆：不換掉畫面上的對話
+    if (mid && list) { var e2 = list.querySelector('.msg[data-mid="' + mid + '"]'); if (e2) { flashMsg(e2); return true; } }
+    if (!mid) { if (!retried && !askListOk() && !S.askOff) { (S.askP || loadAsks()).then(function () { return askListOk() ? null : loadAsks(); }).then(function () { jumpAsk(askId, '', true); }); return false; } askMiss(askId, ''); return false; }
+    if (S.busy) { S.jump = { askId: askId, messageId: mid }; return false; }   // 有一句在等回覆：不換掉畫面上的對話，回覆回來再捲
     call({ op: 'ownerChatLoad', limit: 30, around: mid }).then(function (d) {
       if (S.busy) { S.jump = { askId: askId, messageId: mid }; return; }
-      if (d.ok === true && Array.isArray(d.messages) && d.messages.some(function (x) { return String(x && x.id) === mid; })) { applyLoad(d, false); render(false); var e3 = (sel && $('ocList').querySelector(sel)) || $('ocList').querySelector('.msg[data-mid="' + mid + '"]'); land(e3); }
+      if (d.ok === true && Array.isArray(d.messages) && d.messages.some(function (x) { return String(x && x.id) === mid; })) { applyLoad(d, false); render(false); flashMsg((sel && $('ocList').querySelector(sel)) || $('ocList').querySelector('.msg[data-mid="' + mid + '"]')); }
       else say('那一件在更早的對話裡，請按上面的「看更早的對話」。');
     }, function () { askMiss(askId, mid); });
     return false;
@@ -4659,9 +4666,13 @@ var yzOc = (function () {
       return p.quotes.length > 0;
     };
     var notBack = false, LOST_NOTE = '　剛才那句沒有送出，也沒有放回輸入框（你已經在打新的內容或掛了新的引用），需要的話請重新輸入。';
-    if (!payload && S.answering) p.askId = S.answering.askId;
-    if (p.askId && askListOk() && !askOpenId(p.askId)) { delete p.askId; if (S.answering) { S.answering = null; renderAnswering(); } say('那件已經處理了，這句照一般對話送出，不會算成回答那件。'); }
-    call(Object.assign({ op: 'ownerChatSend', text: p.text, tier: p.tier }, p.askId ? { askId: p.askId } : {}, p.mentions.length ? { mentions: p.mentions.map(function (m) { return m.contactId; }) } : {}, p.quotes.length ? { quotes: p.quotes.map(qApi) } : {})).then(function (d) {
+    if (!payload && S.plainNext) { p.noAsk = true; S.plainNext = false; }   // 他按了「照一般對話送出」：後端跳過自動判斷
+    else if (!payload && S.answering) p.askId = S.answering.askId;
+    if (p.askId && p.askId !== 'none' && !p.noAsk && askListOk() && !askOpenId(p.askId)) {   // 回的那件已關：不送、字留著，讓他自己決定（絕不默默改成一般對話）
+      if (payload && !String(ta.value || '').trim()) ta.value = p.text;
+      S.answering = null; S.ansNote = { text: '這件已經處理了，這句還沒送出。', plain: true }; renderAnswering(); return;
+    }
+    call(Object.assign({ op: 'ownerChatSend', text: p.text, tier: p.tier }, p.askId ? { askId: p.askId } : {}, p.noAsk ? { noAsk: true } : {}, p.mentions.length ? { mentions: p.mentions.map(function (m) { return m.contactId; }) } : {}, p.quotes.length ? { quotes: p.quotes.map(qApi) } : {})).then(function (d) {
       if (my !== S.seq) return; done();
       if (d.ok === true) {
         delete mine.local; if (objs(d.quotes).length) mine.quotes = objs(d.quotes);
@@ -4678,7 +4689,8 @@ var yzOc = (function () {
         if (m.pendingActions.length || m.pendingActionItems.length) lateWatch();
         return;
       }
-      var qb = putBack(); render();   /* 後端明確沒收：這句不留在對話裡，字放回輸入框；不是核可人（owner_only）時畫面已經收掉，不顯示錯誤 */
+      var qb = putBack(); render();
+      if (p.askId && p.askId !== 'none' && /ask/i.test(String(d.error || ''))) { if (!String(ta.value || '').trim()) ta.value = p.text; S.answering = null; S.ansNote = { text: errText(d) || '這件已經處理了，這句還沒送出。', plain: true }; renderAnswering(); return; }   // 重送也一樣：後端說這件已關就把字放回，不改走一般對話   /* 後端明確沒收：這句不留在對話裡，字放回輸入框；不是核可人（owner_only）時畫面已經收掉，不顯示錯誤 */
       var qe = quoteErr(d, p, qb);
       if (qe) { say(qe, 'err'); return; }
       if (d.error !== 'owner_only') say(errText(d) + (notBack ? LOST_NOTE : ''), 'err');
@@ -4693,10 +4705,10 @@ var yzOc = (function () {
   }
 
   // ── 開關
-  function hide() { menuOff(); S.open = false; S.answering = null; renderAnswering(); S.jump = null; if (box) box.classList.remove('on'); document.body.classList.remove('oc-open'); pick(false); }
+  function hide() { menuOff(); S.open = false; S.answering = null; S.ansNote = null; S.plainNext = false; renderAnswering(); S.jump = null; if (box) box.classList.remove('on'); document.body.classList.remove('oc-open'); pick(false); }
   function open(opt) {
     if (!box || !S.owner) return;
-    if (!S.open) { S.open = true; box.classList.add('on'); document.body.classList.add('oc-open'); try { history.pushState({ yzOc: 1 }, ''); S.pushed = true; } catch (e) { S.pushed = false; } }
+    if (!S.open) { S.open = true; S.openAt = Date.now(); box.classList.add('on'); document.body.classList.add('oc-open'); try { history.pushState({ yzOc: 1 }, ''); S.pushed = true; } catch (e) { S.pushed = false; } }
     say(''); renderTier(); renderChips(); renderQuotes(); render();
     if (opt && (opt.askId || opt.messageId)) { S.jump = { askId: String(opt.askId || ''), messageId: String(opt.messageId || '') }; if (S.loaded && S.busy) { var jb = S.jump; S.jump = null; jumpAsk(jb.askId, jb.messageId); } }   // 不忙時等 load 讀完重畫後才跳（不然會被重畫捲回最底）
     renderAsks(); renderAnswering(); loadAsks();
@@ -4792,7 +4804,7 @@ var yzOc = (function () {
     longPress($('chat'), '.msg[data-mid]', function (el) { var mid = el.getAttribute('data-mid'); return ['問 AI', function () { askMsg(mid); }]; });
     longPress($('ocList'), '.msg[data-mid]', function (el) { var mid = el.getAttribute('data-mid'); return ['引用', function () { quoteChat(mid); }]; });
     $('ocAsks').onclick = function (ev) { var b = ev.target.closest && ev.target.closest('[data-askgo]'); if (b) jumpAsk(b.getAttribute('data-askgo'), b.getAttribute('data-mid')); };
-    $('ocAnswering').onclick = function (ev) { if (ev.target.closest && ev.target.closest('#ocAnsX')) { S.answering = null; renderAnswering(); } };
+    $('ocAnswering').onclick = function (ev) { var t = ev.target; if (!t.closest) return; if (t.closest('#ocAnsX')) { S.answering = null; renderAnswering(); } else if (t.closest('#ocAnsOk')) { S.ansNote = null; renderAnswering(); } else if (t.closest('#ocAnsPlain')) { if (S.busy) { say('上一句還在等回覆，等一下再送。'); return; } S.ansNote = null; S.answering = null; S.plainNext = true; renderAnswering(); send(); } };
     setInterval(function () { if (S.owner && !document.hidden && !gateOn()) loadAsks(); }, 60000);
     $('ocChips').onclick = function (ev) { var b = ev.target.closest && ev.target.closest('[data-rm]'); if (!b) return; S.mentions.splice(Number(b.getAttribute('data-rm')), 1); renderChips(); };
     $('ocList').onclick = function (ev) {
