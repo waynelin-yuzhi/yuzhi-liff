@@ -5763,7 +5763,7 @@ var yzTd = (function () {
       if (st === 'closed' && d.ok === false && /status_invalid|invalid/.test(String(d.error || ''))) { T.closedOk = false; load(more); return; }   // 後端還沒有 closed：退回送 done
       if (d.ok === true && Array.isArray(d.items)) {
         T.off = false;
-        if (more && T.data) { T.data.items = items().concat(d.items); T.data.more = !!d.more; T.data.total = Number(d.total) || T.data.items.length; if (d.counts) T.data.counts = d.counts; }
+        if (more && T.data) { var seenM = {}; items().forEach(function (x) { seenM[x.id] = 1; }); T.data.items = items().concat(d.items.filter(function (x) { return x && !seenM[x.id]; })); T.data.more = !!d.more; T.data.total = Number(d.total) || T.data.items.length; if (d.counts) T.data.counts = d.counts; }
         else T.data = d;
         if (d.counts) { T.lastCounts = d.counts; setSum(d.counts); }
       } else T.err = (d && d.message) || '讀不到待辦';
@@ -5823,7 +5823,7 @@ var yzTd = (function () {
     h += srcHtml();
     var rows = shown();
     h += rows.length ? '<div class="st-list" id="tdList">' + rows.map(rowHtml).join('') + '</div>' : '<div class="st-list"><div class="dv-empty" id="tdEmpty">' + (T.view === 'open' ? '這一類目前沒有待辦。' : '還沒有處理過的待辦。') + '</div></div>';
-    if (T.data.more) h += '<div class="td-more" id="tdMoreBox">只列出前 ' + items().length + ' 件，共 ' + (Number(T.data.total) || items().length) + ' 件 <button type="button" class="btn ghost small" id="tdMore"' + (T.moreBusy ? ' disabled' : '') + '>' + (T.moreBusy ? '載入中' : '載入更多') + '</button></div>';
+    if (T.data.more) h += '<div class="td-more" id="tdMoreBox">只列出前 ' + items().length + ' 件，共 ' + (Number(T.data.total) || items().length) + ' 件 <button type="button" class="btn ghost small" id="tdMore"' + (T.moreBusy || Object.keys(T.busy).length ? ' disabled' : '') + '>' + (T.moreBusy ? '載入中' : '載入更多') + '</button>' + (Object.keys(T.busy).length && !T.moreBusy ? '<span class="muted small">　等剛才的修改有結果再載入</span>' : '') + '</div>';
     var keep = {}; ['tdTitle', 'tdDetail', 'tdWho', 'tdDue'].forEach(function (id) { var e = document.getElementById(id); if (e) keep[id] = e.value; });
     bodyEl.innerHTML = h;
     Object.keys(keep).forEach(function (id) { var e = document.getElementById(id); if (e) e.value = keep[id]; });
@@ -5861,7 +5861,7 @@ var yzTd = (function () {
     var t = ev.target, a; if (!t.closest) return;
     if ((a = t.closest('[data-tdview]'))) { T.view = a.getAttribute('data-tdview'); T.kind = 'all'; T.data = null; T.msg = ''; load(); return; }
     if ((a = t.closest('[data-tdkind]'))) { T.kind = a.getAttribute('data-tdkind'); T.data = null; T.snooze = ''; load(false); return; }
-    if (t.closest('#tdMore')) { load(true); return; }
+    if (t.closest('#tdMore')) { if (!Object.keys(T.busy).length) load(true); return; }   // 改狀態還沒回來時 offset 會少算，先不載入
     if ((a = t.closest('[data-tdst]'))) { setStatus(a.getAttribute('data-id'), a.getAttribute('data-tdst')); return; }
     if ((a = t.closest('[data-tdsnz]'))) { T.snooze = T.snooze === a.getAttribute('data-tdsnz') ? '' : a.getAttribute('data-tdsnz'); paint(); return; }
     if ((a = t.closest('[data-tdday]'))) { setStatus(T.snooze, 'snoozed', a.getAttribute('data-tdday')); return; }

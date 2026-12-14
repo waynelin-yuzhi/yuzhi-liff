@@ -145,8 +145,14 @@ window.Capacitor = { isNativePlatform: function () { return true; }, Plugins: { 
   const saved = TODO; TODO = saved.concat(Array.from({ length: 127 }, (_, i) => ({ id: 'b' + i, kind: 'manual', title: '大量 ' + i, detail: '', contactId: '', contactName: '', clientName: '', status: 'open', dueDate: null, snoozeUntil: null, auto: false })));
   await page.evaluate(() => document.getElementById('tdReload').click()); await run(1500);
   const bg = await page.evaluate(() => ({ n: Number(document.querySelector('[data-tdkind="all"] b').textContent), rows: document.querySelectorAll('#tdList .td-it').length, note: (document.getElementById('tdMoreBox') || {}).textContent || '' }));
+  let relM; CTRL.todo = 'fail'; CTRL.todoHold = new Promise((r) => { relM = r; });
+  await page.evaluate(() => document.querySelector('[data-tdst="done"][data-id="b0"]').click()); await run(300);
+  const mOff = await page.evaluate(() => { const b = document.getElementById('tdMore'); const d = b.disabled; b.disabled = false; b.click(); return d; }); await run(800);
+  relM(); CTRL.todoHold = null; await run(1500); CTRL.todo = 'on';
   await page.evaluate(() => document.getElementById('tdMore').click()); await run(1500);
-  const bg2 = await page.evaluate(() => ({ rows: document.querySelectorAll('#tdList .td-it').length, more: !!document.getElementById('tdMore') }));
+  const bg2 = await page.evaluate(() => ({ rows: document.querySelectorAll('#tdList .td-it').length, more: !!document.getElementById('tdMore'), msg: (document.getElementById('tdMsg') || {}).textContent, has0: !!document.querySelector('[data-tdid="b0"]'), note: (document.getElementById('tdMoreBox') || {}).textContent }));
+  const dup = await page.evaluate(() => { const ids = [].map.call(document.querySelectorAll('#tdList .td-it'), (e) => e.getAttribute('data-tdid')); return ids.length - new Set(ids).size; });
+  ok(mOff && dup === 0, '改狀態還沒回來時載入更多不能按；失敗放回後再載入，同一筆不會出現兩次');
   ok(bg.n === 130 && bg.rows === 100 && /只列出前 100 件，共 130 件/.test(bg.note) && bg2.rows === 130 && !bg2.more, '超過 100 筆：件數用後端的 ' + bg.n + '、先列 100 件並寫明，載入更多後 ' + bg2.rows + ' 件');
   TODO = saved;
   await page.evaluate(() => document.getElementById('tdClose').click()); await run(300);
