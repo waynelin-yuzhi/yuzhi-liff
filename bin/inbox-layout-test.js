@@ -388,7 +388,12 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   const nR = CTRL.sends.length;
   await page.evaluate(() => { document.getElementById('ocText').value = ''; [].slice.call(document.querySelectorAll('#ocList .oc-retry')).pop().click(); }); await run(800);
   const rb = await page.evaluate(() => ({ btnOff: document.getElementById('ocSend').disabled, think: !!document.querySelector('#ocList .oc-think'), txt: document.getElementById('ocText').value, note: document.getElementById('ocAnswering').innerText, failedStill: /甲的答案（會斷線）/.test(document.getElementById('ocList').innerText) }));
-  ok(hasRetry && CTRL.sends.length === nR && !rb.btnOff && !rb.think && rb.txt === '甲的答案（會斷線）' && /已經處理/.test(rb.note) && rb.failedStill, '那件已關時按「再送一次」：沒送出、送出鍵沒停用、沒有思考泡泡、字放回輸入框、原本那則還在');
+  ok(hasRetry && CTRL.sends.length === nR && !rb.btnOff && !rb.think && rb.txt === '甲的答案（會斷線）' && /這件已經處理了，這句還沒送出/.test(rb.note) && rb.failedStill, '那件已關時按「再送一次」：沒送出、送出鍵沒停用、沒有思考泡泡、字放回輸入框、原本那則還在');
+  const nX = CTRL.sends.length;
+  await page.evaluate(() => { document.getElementById('ocText').value = '輸入框裡的新字'; [].slice.call(document.querySelectorAll('#ocList .oc-retry')).pop().click(); }); await run(800);
+  const nb = await page.evaluate(() => ({ btn: !!document.getElementById('ocAnsPlain'), note: document.getElementById('ocAnswering').innerText, txt: document.getElementById('ocText').value }));
+  ok(CTRL.sends.length === nX && !nb.btn && /原句是：「甲的答案（會斷線）」/.test(nb.note) && nb.txt === '輸入框裡的新字', '重送被擋而原句沒放回時：不給「照一般對話送出」（免得送出新字），提示列出原句，輸入框的新字不動');
+  await page.evaluate(() => { document.getElementById('ocText').value = ''; [].slice.call(document.querySelectorAll('#ocList .oc-retry')).pop().click(); }); await run(800);
   await page.evaluate(() => { document.getElementById('ocText').value = ''; document.getElementById('ocAnsPlain').click(); }); await run(500);
   const nP = CTRL.sends.length;
   await page.evaluate(() => { document.querySelector('[data-askans="q-F"]').click(); document.getElementById('ocText').value = '庚的答案'; document.getElementById('ocSend').click(); }); await run(1500);
@@ -400,7 +405,7 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   const stuck = await page.evaluate(() => document.getElementById('ocSend').disabled);
   await run(86000);
   const wd = await page.evaluate(() => ({ btnOff: document.getElementById('ocSend').disabled, think: !!document.querySelector('#ocList .oc-think'), txt: document.getElementById('ocList').innerText }));
-  ok(stuck && !wd.btnOff && !wd.think && /這句沒有送出，請再試一次/.test(wd.txt), '等回覆超過時間沒結束：保險自動收尾，送出鍵解開並寫「這句沒有送出，請再試一次」');
+  ok(stuck && !wd.btnOff && !wd.think && /沒有收到回應，不確定 AI 有沒有收到這一句/.test(wd.txt) && !/這句沒有送出/.test(wd.txt) && /看看有沒有回覆/.test(wd.txt), '等回覆超過時間沒結束：保險自動收尾，用不確定的說法並留「看看有沒有回覆」');
   await page.evaluate(() => { window.fetch = window.__of2; document.getElementById('ocClose').click(); }); await run(300);
   // 後端新接口還沒上線：設定頁成效寫還沒有資料、不顯示 0
   await page.evaluate(() => document.getElementById('stOpen2').click()); await run(2000);

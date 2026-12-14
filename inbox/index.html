@@ -4663,7 +4663,7 @@ var yzOc = (function () {
     if (p.askId && p.askId !== 'none' && !p.noAsk && askClosedForSend(p.askId)) {
       var back = !payload || !String(ta.value || '').trim();
       if (payload && back) ta.value = p.text;
-      S.answering = null; S.ansNote = { text: back ? '這件已經處理了，這句還沒送出。' : origNote('這件已經處理了，這句還沒送出。', p), plain: true }; renderAnswering();
+      S.answering = null; S.ansNote = { text: back ? '這件已經處理了，這句還沒送出。' : origNote('這件已經處理了，這句還沒送出。', p), plain: back }; renderAnswering();   // 原句沒放回輸入框時不給「照一般對話送出」，免得送出的是輸入框裡的新字
       return false;
     }
     if (opt.before) opt.before();
@@ -4674,9 +4674,9 @@ var yzOc = (function () {
     if (!payload) { ta.value = ''; ta.style.height = ''; S.mentions = []; S.quotes = []; renderChips(); renderQuotes(); }
     render();
     var done = function () { clearTimeout(S.busyT); S.busy = false; var k = S.msgs.indexOf(think); if (k >= 0) S.msgs.splice(k, 1); setTimeout(runJump, 0); };
-    S.busyT = setTimeout(function () {   // 保險：請求逾時（75 秒）再多 10 秒還沒結束，就收尾，不讓送出鍵永遠停在等回覆
+    S.busyT = setTimeout(function () {   // 保險：請求逾時（75 秒）再多 10 秒還沒結束，就收尾，不讓送出鍵永遠停在等回覆（晚到的回應不再處理）
       if (my !== S.seq || !S.busy) return; S.seq++; done();
-      mine.failed = '這句沒有送出，請再試一次。'; mine.unsure = true; render();
+      mine.failed = '沒有收到回應，不確定 AI 有沒有收到這一句。'; mine.unsure = true; render();   // 跟斷線同一套說法：請求可能其實已送到
     }, 85000);
     var putBack = function () {   /* 回 true＝引用小卡也放回去了（順序跟送出時一樣） */
       var k = S.msgs.indexOf(mine); if (k >= 0) S.msgs.splice(k, 1);
@@ -4688,7 +4688,7 @@ var yzOc = (function () {
       return p.quotes.length > 0;
     };
     var notBack = false, LOST_NOTE = '　剛才那句沒有送出，也沒有放回輸入框（你已經在打新的內容或掛了新的引用），需要的話請重新輸入。';
-    var closedNote = function (t) { S.answering = null; S.ansNote = { text: notBack ? origNote(t, p) : t, plain: true }; renderAnswering(); };
+    var closedNote = function (t) { S.answering = null; S.ansNote = { text: notBack ? origNote(t, p) : t, plain: !notBack }; renderAnswering(); };
     call(Object.assign({ op: 'ownerChatSend', text: p.text, tier: p.tier }, p.askId ? { askId: p.askId } : {}, p.noAsk ? { noAsk: true } : {}, p.mentions.length ? { mentions: p.mentions.map(function (m) { return m.contactId; }) } : {}, p.quotes.length ? { quotes: p.quotes.map(qApi) } : {})).then(function (d) {
       if (my !== S.seq) return; done();
       if (d.ok === true && d.ask && d.ask.closed === true) { putBack(); render(); closedNote(String(d.reply || '這件已經處理了') + '（這句還沒算成回答）'); return; }   // 收了這句但搶不到那件＝沒回答成功
