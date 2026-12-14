@@ -1359,6 +1359,7 @@ body.ln-open{overflow:hidden}
     restoreInputs(snap, painted);
     paintHeadState(t);
     stashApply(cid, painted, t);
+    whenSync();   // 還原與回填直接寫值、不觸發事件：寫完一律對齊按鈕文字與小圓點
     if (painted.indexOf('pend') >= 0) dropSameApPrompt();
     pendNotice(t); showDoneNote(); showResultNote();
     stashSave();
@@ -1642,12 +1643,12 @@ body.ln-open{overflow:hidden}
         if (d.publishAt) {   // 比照 pasteBack：框裡已經有不同的時間先問，不默默蓋掉他剛改的
           var sa = document.getElementById('sendAt'), wb = document.getElementById('whenBox'), want = d.publishAt.replace(' ', 'T'), curAt = sa ? String(sa.value || '') : '';
           if (sa && curAt && curAt !== want && !confirm('預定時間框裡現在是 ' + curAt.replace('T', ' ') + '，要換成上次的 ' + d.publishAt + ' 嗎？')) d.atKept = curAt.replace('T', ' ');
-          else if (sa) { sa.value = want; KEEP_AT[cid] = d.publishAt; }   /* 不設 defaultValue：寫回的時間跟稿的建議時間不同時要維持「編輯中」，稿區才不會被背景重畫畫回建議時間；相同時本來就等於基準值 */
+          else if (sa) { sa.value = want; KEEP_AT[cid] = d.publishAt; whenSync(); }   /* 不設 defaultValue：寫回的時間跟稿的建議時間不同時要維持「編輯中」，稿區才不會被背景重畫畫回建議時間；相同時本來就等於基準值 */
           if (wb) wb.classList.add('on');
         } else if (d.sentNow) {   // 上次是立刻送：框裡不可以留著稿的建議時間；他自己另外填的時間先問
           var saN = document.getElementById('sendAt'), curN = saN ? String(saN.value || '') : '';
           if (saN && curN && curN !== String(saN.defaultValue || '') && !confirm('預定時間框裡現在是 ' + curN.replace('T', ' ') + '，上次是立刻送，要清掉這個時間嗎？')) d.atKept = curN.replace('T', ' ');
-          else if (saN && curN) { saN.value = ''; delete KEEP_AT[cid]; }   /* 不動 defaultValue：稿有建議時間時，空白要算編輯中 */
+          else if (saN && curN) { saN.value = ''; delete KEEP_AT[cid]; whenSync(); }   /* 不動 defaultValue：稿有建議時間時，空白要算編輯中 */
         }
         try { var oR = unsureGet(cid); if (oR.draft) { oR.draft.resend = true; oR.draft.atKept = d.atKept; oR.draft.atCleared = false; delete oR.draft.textMine; localStorage.setItem('yz_unsure:' + cid, JSON.stringify(oR)); } } catch (eR) {}
         d.resend = true; box.innerHTML = ready(); attBackBtn(box, d, cid); stashSave(); try { ta.focus({ preventScroll: true }); } catch (eF) {}
@@ -2622,7 +2623,7 @@ body.ln-open{overflow:hidden}
       + (p.images && p.images.length ? '<div class="att">' + p.images.map(function (u) { return STORAGE_OK.test(u) ? '<div class="it"><img src="' + esc(u) + '"></div>' : ''; }).join('') + '</div>' : '')
       + '<div class="att" id="att-draft"></div>'
       + attachWarnHtml(p)
-      + '<div class="actions"><button class="btn main" id="btnSend">送出' + (p.exec && p.exec.short ? '並' + esc(p.exec.short) : '') + '</button><button class="btn ghost" id="btnWhen">' + (p.publishAt ? '建議 ' + esc(p.publishAt) : '預定時間') + '</button></div>'
+      + '<div class="actions"><button class="btn main" id="btnSend">送出' + (p.exec && p.exec.short ? '並' + esc(p.exec.short) : '') + '</button><button class="btn ghost" id="btnWhen" data-suggest="' + esc(p.publishAt || '') + '">' + (p.publishAt ? '建議 ' + esc(p.publishAt) : '預定時間') + '</button></div>'
       + '<div class="when' + (p.publishAt ? ' on' : '') + '" id="whenBox"><span>預定送出</span><input type="datetime-local" id="sendAt" value="' + esc(p.publishAt ? p.publishAt.replace(' ', 'T') : '') + '"><span class="muted">留空＝現在送</span></div>'
       + '<div class="dm-qr" id="dmQr">' + qrChipsHtml(t, p, isPay) + '<button type="button" id="btnFb">其他修改</button></div><div class="dm-qst" id="dmQst"></div><span class="dm-msg" id="pendMsg"></span>'
       + '<div class="fbbox" id="fbBox"><div class="small" style="margin-bottom:4px">意見會學進規則庫並重擬。分三段寫最準：什麼情況、要怎麼做、為什麼。只填「做法」也可以。</div><span class="stars" id="fbStars">' + [1, 2, 3, 4, 5].map(function (n) { return '<button data-star="' + n + '">★</button>'; }).join('') + '</span>'
@@ -2668,7 +2669,8 @@ body.ln-open{overflow:hidden}
         sa0.value = kept.replace(' ', 'T'); sa0.defaultValue = sa0.value; document.getElementById('whenBox').classList.add('on');   // 程式帶入的時間當基準值：不然稿區會一直被當成「編輯中」而不再更新
         var pmK = document.getElementById('pendMsg'); if (pmK && !pmK.textContent) pmK.textContent = '已帶入你先前為這位設的預定時間 ' + kept + '；不要的話把時間清掉再送';
       }
-      if (sa0) sa0.onchange = sa0.oninput = function () { var v = whenVal(); if (v) KEEP_AT[cur] = v; else delete KEEP_AT[cur]; resendAtSync(cur, p.id, v); };
+      if (sa0) sa0.onchange = sa0.oninput = function () { var v = whenVal(); if (v) KEEP_AT[cur] = v; else delete KEEP_AT[cur]; resendAtSync(cur, p.id, v); whenSync(); };
+      whenSync();
     })();
     var modKeep = function () { var box = document.getElementById('modsBox'); if (!box) return undefined; return Array.prototype.map.call(box.querySelectorAll('.modChk:checked'), function (c) { return c.value; }); };
     var mn = document.getElementById('modsNone'); if (mn) mn.onclick = function (ev) { ev.preventDefault(); document.querySelectorAll('#modsBox .modChk').forEach(function (c) { c.checked = false; }); };
@@ -2678,7 +2680,7 @@ body.ln-open{overflow:hidden}
         var atMs = Date.parse(String(at).replace(' ', 'T'));
         if (atMs && atMs < Date.now() + 2 * 60000) {
           if (!confirm(atMs <= Date.now() ? ('預定時間 ' + at + ' 已經過了，改成現在送出？') : ('預定時間 ' + at + ' 離現在不到 2 分鐘，排程來不及，改成現在送出？（要排程請至少選 3 分鐘後）'))) return;
-          at = ''; var saClr = document.getElementById('sendAt'); if (saClr) saClr.value = ''; var wbClr = document.getElementById('whenBox'); if (wbClr) wbClr.classList.remove('on');
+          at = ''; var saClr = document.getElementById('sendAt'); if (saClr) saClr.value = ''; whenSync(); var wbClr = document.getElementById('whenBox'); if (wbClr) wbClr.classList.remove('on');
         }
       }
       var hTp = Number(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei', hour: 'numeric', hour12: false }));
@@ -2686,7 +2688,7 @@ body.ln-open{overflow:hidden}
         if (confirm('現在是靜默時段（21:00 到 09:00），客戶不該半夜收到。\n\n按「確定」排到明早 09:00 送出（建議）\n按「取消」我再問你要不要現在送')) {
           var tp = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei' })); if (tp.getHours() >= 21) tp.setDate(tp.getDate() + 1);
           at = tp.getFullYear() + '-' + ('0' + (tp.getMonth() + 1)).slice(-2) + '-' + ('0' + tp.getDate()).slice(-2) + ' 09:00';
-          var sa = document.getElementById('sendAt'); if (sa) sa.value = at.replace(' ', 'T');
+          var sa = document.getElementById('sendAt'); if (sa) sa.value = at.replace(' ', 'T'); whenSync();
         }
         else if (confirm('確定現在就送給客戶？')) nightOk = true;
         else return;
@@ -2704,7 +2706,7 @@ body.ln-open{overflow:hidden}
         if (!here()) { noteAway(cid0, 'pend', '這張稿還沒送出：預定時間已經過了，回來後請改時間或改成現在送出。'); return; }
         pm.innerHTML = '這個預定時間已經過了。<a href="#" id="sendNow">改成現在送出</a>　或改一個未來的時間再按送出。';
         try { pm.scrollIntoView({ block: 'center' }); } catch (eSv) {}
-        var sn = document.getElementById('sendNow'); if (sn) sn.onclick = function (ev) { ev.preventDefault(); var w = document.getElementById('sendAt'); if (w) w.value = ''; var wb = document.getElementById('whenBox'); if (wb) wb.classList.remove('on'); document.getElementById('btnSend').click(); };
+        var sn = document.getElementById('sendNow'); if (sn) sn.onclick = function (ev) { ev.preventDefault(); var w = document.getElementById('sendAt'); if (w) w.value = ''; whenSync(); var wb = document.getElementById('whenBox'); if (wb) wb.classList.remove('on'); document.getElementById('btnSend').click(); };
         return;
       }
       var lineOld = r.error === 'line_send_failed' && !lineRejected(r);   // 舊後台：LINE 沒回應也回 line_send_failed（detail HTTP -1），稿被退回待核可
@@ -2762,6 +2764,11 @@ body.ln-open{overflow:hidden}
     document.getElementById('btnManual').onclick = function () { setManual(true); };
     bindSelf('', 'btnSelf', p.id, 'pendMsg');
   }
+  function whenSync() {   // 預定時間的按鈕文字、加號小圓點與時間欄實際值保持一致；程式直接寫值（還原、清空、帶回）後都要呼叫
+    var mb = document.getElementById('manualBox'); if (mb && mb.cpDot) mb.cpDot();
+    var sa = document.getElementById('sendAt'), bw = document.getElementById('btnWhen');
+    if (sa && bw && !bw.classList.contains('busy')) { var v = String(sa.value || '').replace('T', ' '), sug = bw.getAttribute('data-suggest') || ''; var t = v ? (sug && v === sug ? '建議 ' + sug : '預定 ' + v) : '預定時間'; if (bw.textContent !== t) bw.textContent = t; }
+  }
   function revealBox(box, input, picker) {   // 展開的框一定捲到看得到的地方（面板或對話區裡），游標放進欄位；時間欄能叫出系統選擇器就叫出
     if (!box) return;
     try { box.scrollIntoView({ block: 'nearest' }); } catch (e) { try { box.scrollIntoView(false); } catch (e2) {} }
@@ -2794,7 +2801,7 @@ body.ln-open{overflow:hidden}
           try { var sA = JSON.parse(sessionStorage.getItem('yz_edit:' + cid0) || 'null'), fA = (sA && sA.f) || {}, dropK = []; if (fA['#manualText'] && normTxt(fA['#manualText'].v) === normTxt(txt)) dropK.push('#manualText'); if (fA['#manualAt'] && String(fA['#manualAt'].v || '').replace('T', ' ') === mAt) dropK.push('#manualAt'); if (dropK.length) stashDrop(cid0, dropK); } catch (eCs2) {}
           return;
         }
-        var mt = document.getElementById('manualText'); if (mt && (normTxt(mt.value) === normTxt(txt) || !normTxt(mt.value))) mt.value = ''; var ma = document.getElementById('manualAt'); if (ma && String(ma.value || '').replace('T', ' ') === mAt) ma.value = ''; stashSave();   // 附件已在送出時移出清單，結果不明時記在不明紀錄
+        var mt = document.getElementById('manualText'); if (mt && (normTxt(mt.value) === normTxt(txt) || !normTxt(mt.value))) mt.value = ''; var ma = document.getElementById('manualAt'); if (ma && String(ma.value || '').replace('T', ' ') === mAt) ma.value = ''; whenSync(); stashSave();   // 附件已在送出時移出清單，結果不明時記在不明紀錄
       };
       var sendManual = function (force, forceApId, forceSched) { inflightOn('m:' + cid0, mBtn); SENDLK.at = Date.now(); run('csInboxReply', [{ contactId: cid0, text: txt, scheduleAt: mAt, nightOk: mNight, attachments: attC, force: !!force, forceApId: forceApId || '', forceScheduled: !!forceSched }], function (r) {
         SENDLK.at = 0; inflightOff('m:' + cid0); r = asResp(r); var needAsk = r && (r.error === 'quiet_hours' || r.error === 'pending_exists' || r.error === 'scheduled_exists' || r.error === 'pending_changed');
@@ -2809,7 +2816,7 @@ body.ln-open{overflow:hidden}
         }
         if (r.ok && !r.scheduled && nImg && Number(r.imagesSent || 0) < nImg) r.note = '照片只送出 ' + Number(r.imagesSent || 0) + '/' + nImg + '，其餘失敗';
         if (!r.ok) attBack(attC, cid0);   // 確定失敗（白名單內、送出前就被擋下）：照片放回
-        if (r.ok) { unsureClear(cid0, 'manual'); if (here()) { var mtO = document.getElementById('manualText'); if (mtO) mtO.value = ''; var maC = document.getElementById('manualAt'); if (maC) maC.value = ''; stashSave(); } else stashDrop(cid0, ['#manualText', '#manualAt']); laterRefresh(cid0, ['compose'], 1500); }
+        if (r.ok) { unsureClear(cid0, 'manual'); if (here()) { var mtO = document.getElementById('manualText'); if (mtO) mtO.value = ''; var maC = document.getElementById('manualAt'); if (maC) maC.value = ''; whenSync(); stashSave(); } else stashDrop(cid0, ['#manualText', '#manualAt']); laterRefresh(cid0, ['compose'], 1500); }
         busy(mBtn, false);
         tellIn(cid0, 'manualMsg', 'compose', r.ok ? ((r.scheduled ? ('已排程 ' + r.sendAt) : '已送出') + (r.note ? '（' + r.note + '）' : '')) : ('失敗：' + (r.detail || r.error) + '，這段沒有送出'), !r.ok || !!r.note);   // 已切走時：單純成功不留言，部分失敗與確定失敗要留言
       }, function (e) { SENDLK.at = 0; inflightOff('m:' + cid0); busy(mBtn, false); if (noSession(e)) { attBack(attC, cid0); return; } unsureMark(cid0, 'manual', txt, '', '', tSendM, { att: attC }); clearSent(); if (here()) sayIn(cid0, 'manualMsg', NO_REPLY_MSG); else toast('（' + cname(cid0) + '）送出沒有收到結果，回到這位時會自動確認'); laterRefresh(cid0, null, 3000); }); }; sendManual(false, '', false); };

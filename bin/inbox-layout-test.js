@@ -573,6 +573,19 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   await page.evaluate(() => { const a = document.getElementById('manualAt'); a.value = ''; a.dispatchEvent(new Event('input', { bubbles: true })); });
   const svBox = await page.evaluate(() => { const r = (id) => { const p = document.getElementById('composePanel').getBoundingClientRect(), e = document.getElementById(id).getBoundingClientRect(); return e.height > 0 && e.top >= p.top - 1 && e.bottom <= p.bottom + 1; }; document.getElementById('btnSelf2').click(); const a = r('selfBox2'); document.getElementById('selfCancel2').click(); document.getElementById('btnBrief').click(); const b = r('briefBox'); document.getElementById('briefCancel').click(); return a && b; });
   ok(svBox, '補記與主動聯繫的框展開時捲到面板看得到的地方');
+  // 程式回填與清空時間後：按鈕文字、加號小圓點、時間欄的值三者一致
+  await page.evaluate(() => { const a = document.getElementById('manualAt'); a.value = '2026-12-16T15:30'; a.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('manualWhen').click(); });   // 填好再收起
+  await page.evaluate(() => document.getElementById('back').click()); await run(500);
+  await page.evaluate((c) => openThread(c), B); await run(3000);
+  await page.evaluate(() => document.getElementById('back').click()); await run(500);
+  await page.evaluate((c) => openThread(c), EB); await run(7000);
+  const rs6 = await page.evaluate(() => ({ v: document.getElementById('manualAt').value, label: document.getElementById('manualWhen').textContent, dot: document.getElementById('composePlus').classList.contains('has') }));
+  ok(rs6.v === '2026-12-16T15:30' && rs6.label === '預定 2026-12-16 15:30' && rs6.dot, '草稿還原時間後：按鈕寫出時間、加號小圓點亮');
+  CTRL.acceptDialogs = true;
+  await page.evaluate(() => { document.getElementById('manualText').value = '明天下午見'; document.getElementById('manualSend').click(); }); await run(2500);
+  CTRL.acceptDialogs = false;
+  const cl6 = await page.evaluate(() => ({ v: document.getElementById('manualAt').value, label: document.getElementById('manualWhen').textContent, dot: document.getElementById('composePlus').classList.contains('has') }));
+  ok(cl6.v === '' && cl6.label === '預定時間' && !cl6.dot, '送出成功清空時間後：按鈕回到「預定時間」、小圓點熄掉');
   // 後端新接口還沒上線：設定頁成效寫還沒有資料、不顯示 0
   await page.evaluate(() => document.getElementById('stOpen2').click()); await run(2000);
   const st = await page.evaluate(() => document.getElementById('stStats').innerText);
