@@ -82,8 +82,10 @@ function mock(b) {
   if (app && app.op === 'ownerAskList') return { ok: true, items: [{ id: 'q-A', contactId: A, name: '甲客戶', question: '下週二下午可以嗎？', customerText: '請問下週可以來嗎', apId: 'AP-1', askedAt: '2026-12-14T01:00:00Z', messageId: '501' }, { id: 'q-F', contactId: F, name: '庚客戶', question: '資料要寄到哪裡？', customerText: '資料寄了', apId: 'AP-2', askedAt: '2026-12-14T01:05:00Z', messageId: '502' }], total: 2 };
   if (app && app.op === 'ownerChatSend') { CTRL.sends.push(app); if (CTRL.askClosedOk && app.askId) return { ok: true, messageId: '990', reply: '這件已經處理了', ask: { closed: true } }; if (CTRL.askClosed && app.askId) return { ok: false, error: 'ask_closed', message: '這件已經處理了，這句還沒送出。' }; if (!app.askId && !app.noAsk && app.text === '好') return { ok: true, messageId: '601', reply: '你是在回答哪一位？', ask: { needPick: true, choices: [{ askId: 'q-A', name: '甲客戶', question: '下週二下午可以嗎？' }, { askId: 'q-F', name: '庚客戶', question: '資料要寄到哪裡？' }, { askId: 'none', name: '都不是，我在講別的事' }] } }; return { ok: true, messageId: String(700 + CTRL.sends.length), reply: '好，我照這樣重擬。', learnOffer: app.askId ? { askId: app.askId, offerId: 'o' + CTRL.sends.length } : null }; }
   if (app && app.op === 'ownerAskLearn') { CTRL.learns.push(app); return { ok: true, status: 'saved' }; }
-  if (app && app.op === 'send') { CTRL.attReqs.push(app); return CTRL.sendFail ? { ok: false, error: 'not_found', detail: '找不到這張稿' } : { ok: true, status: '已核可' }; }
-  if (app && app.op === 'reply') { CTRL.attReqs.push(app); return { ok: true, sentTo: app.contactId, imagesSent: (app.attachments || []).length }; }
+  if (app && app.op === 'send') { CTRL.attReqs.push(app); return CTRL.sendMode === 'unknown' ? { ok: false, error: 'weird_error' } : CTRL.sendFail ? { ok: false, error: 'not_found', detail: '找不到這張稿' } : { ok: true, status: '已核可' }; }
+  if (app && app.op === 'reply') { CTRL.attReqs.push(app); return CTRL.replyMode === 'unknown' ? { ok: false, error: 'weird_error' } : { ok: true, sentTo: app.contactId, imagesSent: (app.attachments || []).length }; }
+  if (app && app.op === 'reject') return { ok: true };
+  if (b.media && b.media.op === 'upload') { CTRL.up = (CTRL.up || 0) + 1; return { ok: true, url: 'https://example.test/u' + CTRL.up + '.jpg', preview: 'https://example.test/u' + CTRL.up + '.jpg', kind: 'image', name: 'u' + CTRL.up + '.jpg' }; }
   return { ok: false, error: 'op_invalid' };   // appConfig、csStats 等新接口：模擬後端還沒上線
 }
 const SB = `window.supabase = { createClient: function () { var ses = { access_token: 't', user: { id: 'u', email: 'owner@example.com' } }; return { auth: { getSession: function () { return Promise.resolve({ data: { session: ses } }); }, signOut: function () { return Promise.resolve({}); }, onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; } } }; } };
@@ -101,6 +103,7 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
     if (u.includes(ENGINE)) {
       const b = JSON.parse(route.request().postData() || '{}');
       if (b.app && b.app.op === 'todoUpdate' && CTRL.todoHold) await CTRL.todoHold;
+      if (b.app && b.app.op === 'send' && CTRL.sendHold2) await CTRL.sendHold2;
       if (b.app && b.app.op === 'ownerChatSend' && CTRL.sendAbort) { CTRL.sendAbort = false; return route.abort(); }
       if (b.app && b.app.op === 'ownerChatSend' && CTRL.sendHold) await CTRL.sendHold;
       if (b.app && b.app.op === 'aiChat') {
@@ -410,43 +413,63 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   const wd = await page.evaluate(() => ({ btnOff: document.getElementById('ocSend').disabled, think: !!document.querySelector('#ocList .oc-think'), txt: document.getElementById('ocList').innerText }));
   ok(stuck && !wd.btnOff && !wd.think && /沒有收到回應，不確定 AI 有沒有收到這一句/.test(wd.txt) && !/這句沒有送出/.test(wd.txt) && /看看有沒有回覆/.test(wd.txt), '等回覆超過時間沒結束：保險自動收尾，用不確定的說法並留「看看有沒有回覆」');
   await page.evaluate(() => { window.fetch = window.__of2; document.getElementById('ocClose').click(); }); await run(300);
-  // 附件只有一個區（Wayne 實案：＋加的照片沒跟稿一起送）：有稿時顯示在稿裡、送出鈕寫出幾張、稿的送出與底部發送都帶全部附件並清空；切換對話不帶走；送出失敗附件還在
-  const att = (n) => ({ url: 'https://example.test/p' + n + '.jpg', preview: 'https://example.test/p' + n + '.jpg', kind: 'image', name: 'p' + n + '.jpg' });
+  // 附件只有一份清單（Wayne 實案）：不在測試裡手動補畫，全部走真的按鈕與上傳
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const addPhotos = async (btnId, n) => { for (let k = 0; k < n; k++) { const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.evaluate((b) => document.getElementById(b).click(), btnId)]); await fc.setFiles([{ name: 'p' + k + '.png', mimeType: 'image/png', buffer: PNG }]); await run(800); } };
+  const thumbs2 = () => page.evaluate(() => ({ d: document.querySelectorAll('#att-draft .it').length, c: document.querySelectorAll('#att-compose .it').length, btn: (document.getElementById('btnSend') || {}).textContent || '' }));
   await page.evaluate(() => { if (window.yzSt && yzSt.isOpen()) yzSt.close(); }); await run(300);
   await page.evaluate(() => document.getElementById('back').click()); await run(500);
-  await page.evaluate((c) => openThread(c), A); await run(7000);
-  const where = await page.evaluate((a) => { const r0 = attWhere(); ATT.compose.push(a[0]); ATT.draft.push(a[1]); renderAtt(); return { r0, inDraft: document.querySelectorAll('#att-draft .it').length, inCompose: document.querySelectorAll('#att-compose .it').length, btn: document.getElementById('btnSend').textContent }; }, [att(1), att(2)]);
-  ok(where.r0 === 'draft' && where.inDraft === 2 && where.inCompose === 0 && /（含 2 張照片）/.test(where.btn), '有稿時：＋加的照片算稿的附件，縮圖都在稿裡、送出鈕寫「含 2 張照片」');
-  CTRL.sendFail = true; CTRL.acceptDialogs = true; CTRL.attReqs = [];
-  await page.evaluate(() => document.getElementById('btnSend').click()); await run(1500);
-  const kept = await page.evaluate(() => ATT.draft.length + ATT.compose.length);
-  ok(CTRL.attReqs.length === 1 && (CTRL.attReqs[0].attachments || []).length === 2 && kept === 2, '稿送出失敗：請求帶了兩張，失敗後兩張都還在');
-  CTRL.sendFail = false; CTRL.attReqs = [];
-  await page.evaluate(() => document.getElementById('btnSend').click()); await run(2000);
-  const sent = await page.evaluate(() => ({ n: ATT.draft.length + ATT.compose.length, thumbs: document.querySelectorAll('#att-draft .it, #att-compose .it').length }));
-  const a0 = (CTRL.attReqs[0] || {}).attachments || [];
-  ok(CTRL.attReqs.length === 1 && CTRL.attReqs[0].op === 'send' && a0.length === 2 && a0[0].url && a0[0].kind === 'image' && 'preview' in a0[0] && 'name' in a0[0] && sent.n === 0 && sent.thumbs === 0, '按稿的送出：兩份附件都跟著送（欄位格式同原本），送完兩份都清空、畫面不留照片');
-  await page.evaluate(() => document.getElementById('back').click()); await run(500);
-  await page.evaluate((c) => openThread(c), A); await run(7000);
-  CTRL.attReqs = [];
-  await page.evaluate((a) => { ATT.draft.push(a[0]); ATT.compose.push(a[1]); renderAtt(); document.getElementById('manualText').value = '補兩張照片'; document.getElementById('manualSend').click(); }, [att(3), att(4)]); await run(2000);
-  const r1 = CTRL.attReqs[0] || {}, left1 = await page.evaluate(() => ATT.draft.length + ATT.compose.length);
-  ok(r1.op === 'reply' && (r1.attachments || []).length === 2 && left1 === 0, '有稿時按底部發送：畫面上所有附件跟著送，送完兩份都清空');
-  await page.evaluate(() => document.getElementById('back').click()); await run(500);
-  await page.evaluate((c) => openThread(c), B); await run(7000);
-  CTRL.attReqs = [];
-  const nb0 = await page.evaluate((a) => { const w = attWhere(); ATT.compose.push(a); renderAtt(); return { w, inCompose: document.querySelectorAll('#att-compose .it').length }; }, att(5));
+  CTRL.acceptDialogs = true; CTRL.attReqs = [];
+  await page.evaluate((c) => openThread(c), F); await run(7000);
+  await addPhotos('manualAtt', 2);
+  const t1 = await thumbs2();
+  ok(t1.d === 2 && t1.c === 0 && /（含 2 張照片）/.test(t1.btn), '有稿時用＋加的照片：縮圖在稿裡、送出鈕寫「含 2 張照片」');
+  await page.evaluate(() => document.getElementById('btnReject').click()); await run(2500);
+  const t1b = await thumbs2();
+  const dl0 = dialogs.length;
   await page.evaluate(() => { document.getElementById('manualText').value = '照片給您'; document.getElementById('manualSend').click(); }); await run(2000);
-  ok(nb0.w === 'compose' && nb0.inCompose === 1 && (CTRL.attReqs[0] || {}).op === 'reply' && ((CTRL.attReqs[0] || {}).attachments || []).length === 1, '沒有稿時：附件掛在輸入列，發送照舊帶附件');
-  await page.evaluate((a) => { ATT.compose.push(a); renderAtt(); }, att(6));
+  const rq1 = CTRL.attReqs.filter((x) => x.op === 'reply').pop() || {};
+  ok(t1b.d === 0 && t1b.c === 2 && dialogs.slice(dl0).some((x) => /會一起送 2 張照片/.test(x)) && (rq1.attachments || []).length === 2, '稿被退回：輸入列看得到同樣兩張；按發送時確認框寫張數，送出的就是畫面上那兩張');
+  ok(await page.evaluate(() => ATT.list.length === 0 && !document.querySelector('#att-draft .it, #att-compose .it')), '發送成功後清單與畫面都空');
+  // 稿送出結果不明 → 判定已送到：清單空、不會再被發送帶走
   await page.evaluate(() => document.getElementById('back').click()); await run(500);
   await page.evaluate((c) => openThread(c), A); await run(7000);
-  const sw3 = await page.evaluate(() => ({ n: ATT.draft.length + ATT.compose.length, thumbs: document.querySelectorAll('#att-draft .it, #att-compose .it').length }));
-  ok(sw3.n === 0 && sw3.thumbs === 0, '切換對話不帶走附件（不會跑到別位客戶）');
-  await page.evaluate(() => document.getElementById('back').click()); await run(500); await page.evaluate((c) => openThread(c), F); await run(7000);
-  const mv = await page.evaluate((a) => { ATT.draft.push(a); renderAtt(); const ap = shownAp(); apDone([ap], cur, null); renderAtt(); return { ap: ap, d: ATT.draft.length, c: ATT.compose.length, thumbs: document.querySelectorAll('#att-compose .it').length }; }, att(7));
-  ok(mv.ap === 'AP-2' && mv.d === 0 && mv.c === 1 && mv.thumbs === 1, '稿被換掉或處理掉（沒送出）：附件留在這位的輸入列，不會不見');
-  await page.evaluate(() => { ATT.draft = []; ATT.compose = []; renderAtt(); });
+  await page.evaluate(() => { const m = document.getElementById('dmMenu'); if (m) m.classList.add('on'); }); await addPhotos('btnAtt', 1);
+  CTRL.sendMode = 'unknown'; CTRL.attReqs = [];
+  await page.evaluate(() => document.getElementById('btnSend').click()); await run(5000);
+  await run(8000);   // 結果不明的提示等背景重抓後才畫出來
+  const u1 = await page.evaluate(() => ({ n: ATT.list.length, th: document.querySelectorAll('#att-draft .it, #att-compose .it').length, note: (document.getElementById('unsureNote') || {}).innerText || '' }));
+  ok(((CTRL.attReqs[0] || {}).attachments || []).length === 1 && u1.n === 0 && u1.th === 0 && /這次含 1 張照片/.test(u1.note), '稿送出結果不明：照片不放回清單，結果不明提示寫這次含幾張');
+  await page.evaluate(() => document.getElementById('unsDOk').click()); await run(1500);
+  CTRL.attReqs = [];
+  await page.evaluate(() => { document.getElementById('manualText').value = '再補一句'; document.getElementById('manualSend').click(); }); await run(2000);
+  ok(await page.evaluate(() => ATT.list.length === 0 && !document.querySelector('#att-draft .it, #att-compose .it')) && ((CTRL.attReqs.filter((x) => x.op === 'reply').pop() || {}).attachments || []).length === 0, '之後判定已送到：清單空、畫面沒縮圖，再按發送不帶任何附件');
+  // 結果不明 → 判定沒送出：照片回到清單與畫面
+  await addPhotos('manualAtt', 2); CTRL.replyMode = 'unknown'; CTRL.attReqs = [];
+  await page.evaluate(() => { document.getElementById('manualText').value = '這段會不明'; document.getElementById('manualSend').click(); }); await run(2000);
+  const u2 = await page.evaluate(() => ATT.list.length);
+  await page.evaluate(() => document.getElementById('unsMBack').click()); await run(500);
+  const u3 = await page.evaluate(() => ({ n: ATT.list.length, th: document.querySelectorAll('#att-draft .it, #att-compose .it').length }));
+  ok(u2 === 0 && u3.n === 2 && u3.th === 2, '結果不明之後判定沒有送出：兩張照片回到清單與畫面');
+  CTRL.replyMode = ''; CTRL.sendMode = '';
+  await page.evaluate(() => { ATT.list = []; }); await page.evaluate(() => document.getElementById('back').click()); await run(500);
+  // 稿送出還在等時按底部發送：不會送第二次
+  pend.id = 'AP-9'; await page.evaluate((c) => { OV.at = 0; openThread(c); }, A); await run(7000);
+  let relW; CTRL.sendHold2 = new Promise((r) => { relW = r; }); CTRL.attReqs = [];
+  await page.evaluate(() => document.getElementById('btnSend').click()); await run(500);
+  await page.evaluate(() => { document.getElementById('manualText').value = '第二顆'; document.getElementById('manualSend').click(); }); await run(500);
+  const w2 = await page.evaluate(() => (document.getElementById('manualMsg') || {}).textContent || '');
+  relW(); CTRL.sendHold2 = null; await run(2000);
+  ok(CTRL.attReqs.length === 1 && CTRL.attReqs[0].op === 'send' && /上一則還在送/.test(w2), '稿送出還在等結果時按底部發送：不送第二次，提示上一則還在送');
+  // 稿換新、擬稿中再變回有稿：縮圖一直看得到、張數不變
+  pend.id = 'AP-10'; await page.evaluate((c) => { OV.at = 0; openThread(c); }, A); await run(7000);
+  await addPhotos('manualAtt', 2);
+  const k1 = await page.evaluate(() => { const keep = THREAD.pending; THREAD.pending = null; THREAD.queue = [{ id: 'q1', kind: 'feedback', state: 'running', tries: 1, startedAt: '' }]; forcePaint(['pend']); paintRegions(THREAD, ['pend']); window.__keepP = keep; return 1; }); await run(300);
+  const k2 = await thumbs2();
+  await page.evaluate(() => { THREAD.queue = []; THREAD.pending = window.__keepP; forcePaint(['pend']); paintRegions(THREAD, ['pend']); }); await run(300);
+  const k3 = await thumbs2();
+  ok(k1 && k2.d === 0 && k2.c === 2 && k3.d === 2 && k3.c === 0, '稿區變成擬稿中再變回有稿：縮圖一直看得到（輸入列兩張→稿裡兩張）');
+  await page.evaluate(() => { ATT.list = []; });
   CTRL.acceptDialogs = false;
   const thumbs = [...html.matchAll(/render\/image\/public\/'\) \+ '\?width=\d+([^']*)'/g)];
   ok(thumbs.length >= 2 && thumbs.every((m) => /&resize=contain/.test(m[1])) && !/\.att \.it img\{[^}]*object-fit:cover/.test(html), '自己組的縮圖網址都帶 resize=contain（照片不裁切），附件縮圖不用 cover');
