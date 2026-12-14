@@ -38,7 +38,9 @@ const threads = {
   [EO]: base(EO, { name: '阿己', kind: 'employee', emp: { id: 'E7', nick: '阿己', name: '', left: false, label: '阿己' }, messages: msgs([[30000, 'in', '我想請假']]) }),
   [EB]: base(EB, { name: '阿戊', kind: 'employee', isEmp: true, role: '員工', emp: contacts[4].emp, messages: msgs([[30, 'in', '明天幾點']]) }),
 };
-const CTRL = { ai: 'fail', hold: null };
+const CTRL = { ai: 'fail', hold: null, todo: 'off', learned: 'ok', exOff: 0 };
+const TODO = [['t1', 'promise', '回覆時間', '2026-12-13'], ['t2', 'quote_unsigned', '報價沒簽回', '2026-12-16'], ['t3', 'payment', '款項未收', '2026-12-10'], ['t4', 'manual', '自己的事', null]].map((x) => ({ id: x[0], kind: x[1], title: x[2], detail: '', contactId: '', contactName: '', clientName: '', status: 'open', dueDate: x[3], snoozeUntil: null, auto: x[1] !== 'manual' }));
+function todoCounts() { const c = { open: { promise: 0, quote_unsigned: 0, no_reply: 0, payment: 0, invoice: 0, manual: 0 }, overdue: 0 }; TODO.forEach((x) => { c.open[x.kind]++; if (x.dueDate && x.dueDate < '2026-12-14') c.overdue++; }); return c; }
 const PENDS = { [A]: pend, [F]: pendF, [EP]: pendEP };
 function mock(b) {
   const ib = b.inbox, app = b.app;
@@ -49,6 +51,14 @@ function mock(b) {
     if (app.op === 'staffFwdPending') return { ok: true, items: [], recent: [], today: '2026-12-14' };
     if (app.op === 'ownerChatWho') return { ok: true, isOwner: true, canAdd: true, tiers: ['standard'], defaultTier: 'standard' };
   }
+  if (app && /^todo/.test(app.op)) {
+    if (CTRL.todo === 'off') return { ok: false, error: 'op_invalid' };
+    if (app.op === 'todoList') return { ok: true, counts: todoCounts(), items: app.status === 'open' ? TODO.slice(0, app.limit || 200) : [], sources: {} };
+    if (app.op === 'todoUpdate') return CTRL.todo === 'fail' ? { ok: false, error: 'save_failed', message: '沒有改成功' } : { ok: true };
+  }
+  if (app && app.op === 'learnedOverview') return CTRL.learned === 'fail' ? { ok: false, error: 'data_read_failed', message: '讀不到' } : { ok: true, habits: { store: 4, contact: 1, pending: 0 }, notes: 2, examples: { active: 10 - CTRL.exOff, disabled: CTRL.exOff } };
+  if (app && app.op === 'exampleList') return { ok: true, total: 1, items: [{ id: '00000000-0000-4000-8000-000000000001', date: '2026-12-10T02:00:00Z', status: 'approved', customer: '可以換盆嗎', draft: 'A', final: 'B', edited: true, disabled: CTRL.exOff > 0 }], more: false };
+  if (app && app.op === 'exampleSetDisabled') { CTRL.exOff = app.disabled ? 1 : 0; return { ok: true, id: app.id, disabled: app.disabled }; }
   return { ok: false, error: 'op_invalid' };   // appConfig、csStats 等新接口：模擬後端還沒上線
 }
 const SB = `window.supabase = { createClient: function () { var ses = { access_token: 't', user: { id: 'u', email: 'owner@example.com' } }; return { auth: { getSession: function () { return Promise.resolve({ data: { session: ses } }); }, signOut: function () { return Promise.resolve({}); }, onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; } } }; } };
@@ -79,6 +89,38 @@ window.Capacitor = { isNativePlatform: function () { return true; }, Plugins: { 
   await page.goto(PAGE); const run = async (ms) => { await page.clock.runFor(ms); await page.waitForTimeout(300); };
   await run(5000);
   ok(await page.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'a', '沒選過配色的人預設白色（a）');
+  // 底部導覽四顆、清單篩選搬到收件匣頂端：行為跟搬家前一樣（各篩選的清單筆數）
+  const nav = await page.evaluate(() => [].filter.call(document.querySelectorAll('#yz-bottomnav button'), (b) => b.getBoundingClientRect().width > 0).map((b) => b.textContent.trim()).join('、'));
+  ok(nav === '收件匣、待辦、AI 討論、設定', '底部導覽四顆：' + nav);
+  const tabsR = await page.evaluate(() => { const r = {}; ['all', 'staff', 'sched', 'todo'].forEach((t) => { const b = document.querySelector('.tabs button[data-tab="' + t + '"]'); r[t + 'Vis'] = b.getBoundingClientRect().height >= 36; b.click(); r[t] = t === 'sched' ? document.querySelectorAll('#contacts .sched').length : document.querySelectorAll('#contacts .ct').length; r[t + 'On'] = b.classList.contains('on'); }); return r; });
+  const isEmpN = contacts.filter((c) => c.isEmp).length;
+  ok(tabsR.allVis && tabsR.staffVis && tabsR.schedVis && tabsR.todoVis && tabsR.todoOn, '四個清單篩選在手機上看得到、點了會亮');
+  ok(tabsR.staff === isEmpN && tabsR.all === contacts.length - isEmpN && tabsR.sched === 0, '篩選結果跟搬家前同一套：員工 ' + tabsR.staff + '、全部 ' + tabsR.all + '、已排程 ' + tabsR.sched);
+  // 後端還沒有待辦與摘要：首頁不顯示入口與摘要卡，待辦頁寫準備中，不壞
+  await page.evaluate(() => document.getElementById('tdOpen2').click()); await run(1500);
+  const tdOff = await page.evaluate(() => ({ off: !!document.getElementById('tdOff'), entry: document.getElementById('tdEntry').innerHTML, dg: document.getElementById('digestCard').innerHTML }));
+  ok(tdOff.off && !tdOff.entry && !tdOff.dg, '待辦接口不存在：待辦頁寫準備中，首頁入口與摘要卡不顯示');
+  // 待辦件數＝清單筆數；改狀態失敗會還原
+  CTRL.todo = 'on'; await page.evaluate(() => document.getElementById('tdReload').click()); await run(1500);
+  const tdc = await page.evaluate(() => { const r = {}; ['all', 'promise', 'payment', 'manual', 'overdue'].forEach((k) => { const b = document.querySelector('[data-tdkind="' + k + '"]'); r[k] = Number(b.querySelector('b').textContent); b.click(); r[k + 'Rows'] = document.querySelectorAll('#tdList .td-it').length; }); document.querySelector('[data-tdkind="all"]').click(); return r; });
+  ok(['all', 'promise', 'payment', 'manual', 'overdue'].every((k) => tdc[k] === tdc[k + 'Rows']) && tdc.all === 4 && tdc.overdue === 2, '待辦各分類件數等於清單筆數（全部 ' + tdc.all + '、逾期 ' + tdc.overdue + '）');
+  CTRL.todo = 'fail';
+  await page.evaluate(() => document.querySelector('[data-tdst="done"][data-id="t1"]').click()); await run(1000);
+  const tdf = await page.evaluate(() => ({ back: !!document.querySelector('[data-tdid="t1"]'), n: Number(document.querySelector('[data-tdkind="all"] b').textContent), msg: document.getElementById('tdMsg').textContent }));
+  ok(tdf.back && tdf.n === 4 && /沒有改成.*還原/.test(tdf.msg), '改狀態失敗：那一筆回到清單、件數還原、明講沒改成');
+  CTRL.todo = 'on';
+  await page.evaluate(() => document.getElementById('tdClose').click()); await run(300);
+  // 學到的東西：讀失敗不顯示 0；範例停用後頂端數字同步
+  CTRL.learned = 'fail'; await page.evaluate(() => { document.getElementById('stOpen2').click(); }); await run(800); await page.evaluate(() => document.getElementById('stLn').click()); await run(1500);
+  const lf = await page.evaluate(() => ({ err: !!document.getElementById('lnOvErr'), ov: !!document.getElementById('lnOv'), txt: document.getElementById('lnBody').innerText }));
+  ok(lf.err && !lf.ov && !/\b0\b/.test(lf.txt.split('習慣')[0]), '學到的東西讀不到：寫讀不到加重試，不顯示 0');
+  CTRL.learned = 'ok'; await page.evaluate(() => document.getElementById('lnOvRetry').click()); await run(1000);
+  await page.evaluate(() => document.querySelector('[data-lnseg="examples"]').click()); await run(1000);
+  const ex0 = await page.evaluate(() => document.getElementById('lnOv').innerText);
+  await page.evaluate(() => document.querySelector('[data-lnex]').click()); await run(1500);
+  const ex1 = await page.evaluate(() => ({ ov: document.getElementById('lnOv').innerText, btn: document.querySelector('[data-lnex]').textContent }));
+  ok(/10\s*定稿範例/.test(ex0) && /9\s*定稿範例（停用 1）/.test(ex1.ov) && ex1.btn === '恢復使用', '範例停用後按鈕變恢復使用、頂端數字同步');
+  await page.evaluate(() => { document.getElementById('lnClose').click(); }); await run(300); await page.evaluate(() => { if (window.yzSt && yzSt.isOpen()) yzSt.close(); }); await run(300);
   // 首頁三組件數＝點下去篩出的筆數
   for (const g of ['pend', 'reply', 'long']) {
     const r = await page.evaluate((g0) => { const card = document.querySelector('#groupCards [data-g="' + g0 + '"]'); const n = Number(card.querySelector('b').textContent); card.click(); const rows = document.querySelectorAll('#contacts .ct').length; document.querySelector('#groupCards [data-g="' + g0 + '"]').click(); return { n, rows }; }, g);
