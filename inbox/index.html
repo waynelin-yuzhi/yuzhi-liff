@@ -158,7 +158,7 @@
   .loading{padding:18px 8px;color:var(--muted);font-size:13px}
   .att{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
   .att .it{position:relative;flex:0 0 auto;border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:4px;font-size:11px;color:var(--body);max-width:120px}
-  .att .it img{display:block;width:84px;height:84px;object-fit:cover;border-radius:4px}
+  .att .it img{display:block;width:84px;height:84px;object-fit:contain;background:var(--surface-2);border-radius:4px}   /* 照片不裁切（Wayne 規矩） */
   .att .it .x{position:absolute;top:-6px;right:-6px;background:var(--brick);color:var(--on-accent);border:none;border-radius:50%;width:18px;height:18px;font-size:11px;line-height:18px;cursor:pointer;padding:0}
   .attbtn{font-size:12px}
   input[type=text],select{padding:6px 8px;border:1px solid var(--line);font-family:inherit;font-size:13px;background:var(--surface);color:var(--ink)}
@@ -755,6 +755,13 @@ body.ln-open{overflow:hidden}
 .oc-ans-row{display:flex;align-items:center;gap:8px;flex:1}
 .oc-answering{flex-direction:column;align-items:stretch}
 .oc-ans-note{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-weight:600;color:var(--danger-ink)}
+.dm-ask{align-items:flex-start}
+.dm-ask-t{flex:1;min-width:0;display:block;line-height:1.6;overflow-wrap:anywhere}
+.dm-ask-q{display:block}
+.dm-ask-q.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.dm-ask-n{margin-left:6px;font-weight:600}
+.dm-ask-all{margin:0 0 0 20px;padding:0}
+.dm-ask-more{display:inline-block;margin-top:2px;font-size:13px;color:var(--accent-ink)}
 </style>
 </head>
 <body>
@@ -1510,7 +1517,7 @@ body.ln-open{overflow:hidden}
     unsureClear(cid, 'draft');
     if (STASH_ARM && STASH_ARM.cid === cid) delete STASH_ARM.left.pend;
     if (cur === cid) {
-      if (!document.getElementById('draft') || apGone(shownAp())) { dirty = false; ATT.draft = []; if (REDRAW_DUE[cid]) delete REDRAW_DUE[cid].pend; SHOWN_P = null; var pb = document.getElementById('pendBox'); if (pb) pb.innerHTML = ''; }   // 畫面上是另一張新稿時不動它的修改與附件   // 已處理的稿不留在畫面上：看到的就是會送出去的
+      if (!document.getElementById('draft') || apGone(shownAp())) { dirty = false; ATT.compose = ATT.compose.concat(ATT.draft); ATT.draft = []; if (REDRAW_DUE[cid]) delete REDRAW_DUE[cid].pend; SHOWN_P = null; var pb = document.getElementById('pendBox'); if (pb) pb.innerHTML = ''; }   // 畫面上是另一張新稿時不動它的修改與附件   // 已處理的稿不留在畫面上：看到的就是會送出去的
     }
     if (note) DONE_NOTE[cid] = { t: note, at: Date.now() };
     showDoneNote(); if (cur === cid) stashSave();
@@ -2079,7 +2086,7 @@ body.ln-open{overflow:hidden}
       + '<div class="small" style="margin-top:8px">收件員工</div><select id="fwdEmp" style="width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface)"><option value="">載入中…</option></select>'
       + '<div class="small" style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:6px"><span>交代內容（可以直接打，送出前可再改）<span class="pill tag" id="fwdCat" style="display:none;margin-left:4px"></span></span><button type="button" class="btn ghost small" id="fwdUseAi" style="display:none">用客服擬的</button></div><textarea id="fwdText" rows="6" style="width:100%" placeholder="可以先自己打；客服擬好會自動填進來，你打過字就不會蓋掉"></textarea>'
       + '<div class="small muted" id="fwdAiPrev" style="display:none;white-space:pre-wrap;margin-top:4px;padding:6px 8px;border:1px dashed var(--line);border-radius:6px"></div>'
-      + (photos.length ? '<div class="small" style="margin-top:8px">附客戶照片</div><div style="display:flex;gap:6px;flex-wrap:wrap">' + photos.map(function (ph, k) { return '<label style="display:block;width:84px"><img src="' + esc(ph.url.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/') + '?width=200') + '" style="width:84px;height:84px;object-fit:cover;border-radius:6px;display:block"><input type="checkbox" class="fwdPh" value="' + esc(ph.url) + '"' + (ph.on ? ' checked' : '') + '> 附上</label>'; }).join('') + '</div>' : '')
+      + (photos.length ? '<div class="small" style="margin-top:8px">附客戶照片</div><div style="display:flex;gap:6px;flex-wrap:wrap">' + photos.map(function (ph, k) { return '<label style="display:block;width:84px"><img src="' + esc(ph.url.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/') + '?width=200&resize=contain') + '" style="width:84px;height:84px;object-fit:contain;background:var(--surface-2);border-radius:6px;display:block"><input type="checkbox" class="fwdPh" value="' + esc(ph.url) + '"' + (ph.on ? ' checked' : '') + '> 附上</label>'; }).join('') + '</div>' : '')
       + '<div class="small muted" id="fwdMsg" style="margin-top:8px"></div>'
       + '<div class="actions" style="margin-top:10px"><button class="btn main" id="fwdGo" disabled>送出給員工</button><button class="btn ghost" id="fwdCancel">取消</button></div><div class="small muted" style="margin-top:6px">送出後這個框會關掉，可以繼續做別的；結果顯示在畫面下方。<span id="fwdWin">' + esc(fwdWinText()) + '</span> 以外送出的，會等下個上班時段才傳，對話裡看得到，也可以提早傳或取消。</div></div>';
     var close = function () { box.remove(); };
@@ -2319,7 +2326,7 @@ body.ln-open{overflow:hidden}
       var dayNow = String(m.ts || '').slice(0, 10), daySep = (/^\d{4}-\d\d-\d\d$/.test(dayNow) && dayNow !== dayPrev) ? '<div class="msg event day"><span>' + esc(dayLabel(dayNow)) + '</span></div>' : ''; if (daySep) dayPrev = dayNow;
       if (m.kind === 'event') return daySep + '<div class="msg event">' + esc(m.text) + '</div>';
       var body = m.kind === 'card' ? '<span class="pill">卡片</span> ' + esc(m.text.replace('[卡片]', '').trim()) : esc(m.text);
-      if (m.kind === 'image' && m.img && STORAGE_OK.test(m.img)) body = '<a class="imgZoom" href="' + esc(m.img) + '" target="_blank"><img src="' + esc(m.img.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/') + '?width=600') + '" style="max-width:220px;border-radius:6px;display:block"></a>';
+      if (m.kind === 'image' && m.img && STORAGE_OK.test(m.img)) body = '<a class="imgZoom" href="' + esc(m.img) + '" target="_blank"><img src="' + esc(m.img.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/') + '?width=600&resize=contain') + '" style="max-width:220px;border-radius:6px;display:block"></a>';
       else if (m.kind === 'image' && m.mediaId) body = '（照片）<button class="btn link photoLoad" data-mid="' + esc(m.mediaId) + '" data-i="' + i + '">載入照片</button>';
       var ours = m.side === 'out' || m.side === 'owner' || m.side === 'employee';
       var fwd = (!ours && (m.kind === 'text' || m.kind === 'image')) ? ' <a href="#" class="fwdStaff" data-i="' + i + '" style="color:var(--accent);text-decoration:none;margin-left:8px">轉給員工</a>' : '';
@@ -2427,6 +2434,14 @@ body.ln-open{overflow:hidden}
   }
   var LV_TXT = { green: ['綠燈', '客服可以自己回'], yellow: ['黃燈', 'LINE 已用文字問你，回「好」也能發'], red: ['紅燈', '一定要你核可'] };
   // 新做法（稿帶 askIds 且看得到 AI 討論）只留一行加「去討論」；舊稿或後端還沒上線、或不是核可人，照舊用表格回答
+  function askLineHtml(p) {   // 稿上那一行直接寫出問題（Wayne：要看得到詢問的內容）；問題文字取自 ownerQuestions，一律跳脫
+    var qs = (Array.isArray(p.ownerQuestions) ? p.ownerQuestions : []).map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean).slice(0, 3);
+    if (!qs.length) return '<span class="dm-ask-t">客服有 ' + p.askIds.length + ' 件事想問你</span>';
+    var more = qs.length > 1 || qs[0].length > 40;
+    return '<span class="dm-ask-t"><span class="dm-ask-q clamp" id="dmAskQ">客服想問你：' + esc(qs[0]) + (qs.length > 1 ? '<b class="dm-ask-n">等 ' + qs.length + ' 題</b>' : '') + '</span>'
+      + (qs.length > 1 ? '<ol class="dm-ask-all" id="dmAskAll" hidden>' + qs.map(function (q) { return '<li>' + esc(q) + '</li>'; }).join('') + '</ol>' : '')
+      + (more ? '<a href="#" class="dm-ask-more" id="dmAskMore">展開</a>' : '') + '</span>';
+  }
   function askNew(p) { return !!(p && Array.isArray(p.askIds) && p.askIds.length && window.yzOc && yzOc.isOwner && yzOc.isOwner()); }
   function draftWhyHtml(p) {   // 燈號徽章（色塊加文字）＋第一條原因；放行等級整句另起一行，第一次打開就看得到
     var lv = p.policy && p.policy.level, L = LV_TXT[lv];
@@ -2539,7 +2554,7 @@ body.ln-open{overflow:hidden}
     ['policy', 'exec', 'reminder', 'addendum', 'addendumList'].forEach(function (k) { if (np[k] !== undefined) sp[k] = np[k]; });
     renderAddArea(sp);
     var w = document.getElementById('dmWhy'); if (w) w.innerHTML = draftWhyHtml(Object.assign({}, sp, { alertLines: np.alertLines || sp.alertLines }));
-    var bs = document.getElementById('btnSend'); if (bs && !bs.classList.contains('busy') && !(sp.payNotice)) bs.textContent = (dirty ? '修改後送出' : '送出') + (sp.exec && sp.exec.short ? '並' + sp.exec.short : '');
+    var bs = document.getElementById('btnSend'); if (bs && !bs.classList.contains('busy') && !(sp.payNotice)) bs.textContent = (dirty ? '修改後送出' : '送出') + (sp.exec && sp.exec.short ? '並' + sp.exec.short : '') + attSuffix();
   }
   function renderPending(t) {
     var p = t.pending, pb = document.getElementById('pendBox'); SHOWN_P = p || null;
@@ -2589,7 +2604,7 @@ body.ln-open{overflow:hidden}
       + '<div id="addArea">' + addAreaHtml(p) + '</div>'
       + (/^規格卡沒附上/.test(p.context || '') ? '<div class="small" style="color:var(--danger-ink);font-weight:600;margin:6px 0">' + esc(String(p.context).split('\n')[0]) + '</div>' : '')
       + alertLinesHtml(p.alertLines)
-      + (askNew(p) ? '<div class="dm-ask" id="dmAsk"><span>客服有 ' + p.askIds.length + ' 件事想問你</span><button type="button" class="btn small" id="dmAskGo">去討論</button></div>' : '')
+      + (askNew(p) ? '<div class="dm-ask" id="dmAsk">' + askLineHtml(p) + '<button type="button" class="btn small" id="dmAskGo">去討論</button></div>' : '')
       + (!askNew(p) && (p.ownerQuestions || []).length ? '<div class="fbbox on" id="oqBox" style="margin-bottom:8px"><div class="small" style="margin-bottom:4px"><b>客服想問你</b>：答了就用你的答案重擬完整回覆（下面是目前的過渡稿，也可以直接核可）</div>' + p.ownerQuestions.map(function (q, i) { return '<div class="row"><span class="small" style="flex:1">' + (i + 1) + '. ' + esc(q) + '</span></div><input id="oqA' + i + '" placeholder="你的答案" style="width:100%;box-sizing:border-box;margin-bottom:6px">'; }).join('') + '<div class="row"><label class="small"><input type="checkbox" id="oqLearn"> 這些資訊以後也適用（學成常見問答）</label></div><div class="row"><button class="btn" id="oqSend">回答並重擬</button></div></div>' : '')
       + (isPay ? payBoxHtml(p.payNotice) : '')
       + '<textarea id="draft" rows="1" data-ap="' + esc(p.id) + '"' + (isPay ? ' placeholder="按上面一句，或自己打要回客人的話"' : '') + '>' + esc(isPay ? '' : p.text) + '</textarea><div class="dm-live" id="dmLive"></div><div class="dm-split"><a href="#" class="splitBtn" data-for="draft">＋ 切下一則泡泡</a>　游標處插入「---」一行＝客戶會收到下一則泡泡（同一次送出）' + (String(p.text || '').indexOf('\n---') >= 0 ? '；引用回覆會自動帶' : '') + '</div>' + ((p.quickReplies || []).length ? '<div class="small muted" style="margin-top:4px">客戶端快速回覆按鈕：' + p.quickReplies.map(function (x) { return '<span class="pill">' + esc(x) + '</span>'; }).join(' ') + '</div>' : '')
@@ -2610,8 +2625,9 @@ body.ln-open{overflow:hidden}
     var cl = document.getElementById('cardsLazy');
     if (cl) cl.ontoggle = function () { if (!cl.open || cl.getAttribute('data-loaded')) return; cl.setAttribute('data-loaded', '1'); var cb0 = document.getElementById('cardsBox'); if (cb0) cb0.innerHTML = '<span class="spin"></span>載入中…小卡預覽要向後台取，後台慢的時候會等比較久。預覽只是給你看的，載不出來不影響送出。'; var cfail = function (m) { var b = document.getElementById('cardsBox'); if (!b) return; cl.removeAttribute('data-loaded'); b.innerHTML = esc(m) + ' <a href="#" id="cardsRetry">再試一次</a>'; var rt = document.getElementById('cardsRetry'); if (rt) rt.onclick = function (ev) { ev.preventDefault(); cl.ontoggle(); }; }; api({ app: { op: 'cardsPreview', apId: p.id } }).then(function (r) { var box = document.getElementById('cardsBox'); if (!box) return; if (!r || !r.ok) { cfail('小卡預覽讀取失敗（' + friendlyErr((r && (r.detail || r.error)) || '後台沒回應') + '）。'); return; } p.cards = r.cards || []; box.innerHTML = p.cards.map(function (cd) { return '<div class="small muted" style="margin-top:6px">' + esc(cd.title || '') + '</div>' + (cd.img && String(cd.img).indexOf('data:image/') === 0 ? '<img src="' + esc(cd.img) + '" style="max-width:240px;border:1px solid var(--line);border-radius:6px">' : (cd.html ? '<div style="border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--surface);max-width:330px">' + cd.html + '</div>' : '')); }).join('') || '（沒有可預覽的小卡）'; }).catch(function (e) { cfail('小卡預覽讀取失敗（' + friendlyErr(e && e.message) + '）。'); }); };
     bindAddArea(p); bindDraftV2(t, p);
+    var dam = document.getElementById('dmAskMore'); if (dam) dam.onclick = function (ev) { ev.preventDefault(); var q = document.getElementById('dmAskQ'), all = document.getElementById('dmAskAll'), open = dam.textContent === '展開'; if (all) { all.hidden = !open; if (q) q.hidden = open; } else if (q) q.classList.toggle('clamp', !open); dam.textContent = open ? '收起' : '展開'; tcStick(false); };
     var dag = document.getElementById('dmAskGo'); if (dag) dag.onclick = function () { yzOc.openAsk(String(p.askIds[0]), String((p.askMessageIds || [])[0] || ''), t.contactId); };
-    var ta = document.getElementById('draft'); ta.oninput = function () { if (isPay) payGate(); dirty = ta.value !== p.text; document.getElementById('btnSend').textContent = (dirty && !isPay ? '修改後送出' : '送出') + (p.exec && p.exec.short ? '並' + p.exec.short : ''); try { if (dirty) localStorage.setItem('yz_draft:' + cur, JSON.stringify({ ap: p.id, text: ta.value, at: Date.now() })); else localStorage.removeItem('yz_draft:' + cur); } catch (eLs) {} resendTextSync(cur, p.id, ta.value); };
+    var ta = document.getElementById('draft'); ta.oninput = function () { if (isPay) payGate(); dirty = ta.value !== p.text; document.getElementById('btnSend').textContent = (dirty && !isPay ? '修改後送出' : '送出') + (p.exec && p.exec.short ? '並' + p.exec.short : '') + attSuffix(); try { if (dirty) localStorage.setItem('yz_draft:' + cur, JSON.stringify({ ap: p.id, text: ta.value, at: Date.now() })); else localStorage.removeItem('yz_draft:' + cur); } catch (eLs) {} resendTextSync(cur, p.id, ta.value); };
     function payGate() { if (!isPay) return; var bs = document.getElementById('btnSend'), hint = document.getElementById('payHint'), blk = payBlocked(p.payNotice, ta.value); if (bs) bs.disabled = blk; if (hint) hint.style.display = blk ? '' : 'none'; document.querySelectorAll('.payPick').forEach(function (b) { var r = (p.payNotice.replies || []).filter(function (x) { return x.key === b.getAttribute('data-key'); })[0]; b.classList.toggle('on', !!r && ta.value === r.text); }); }
     if (isPay) {
       document.querySelectorAll('.payPick').forEach(function (b) { b.onclick = function () { var r = (p.payNotice.replies || []).filter(function (x) { return x.key === b.getAttribute('data-key'); })[0]; if (!r) return; var isFixed = (p.payNotice.replies || []).some(function (x) { return x.text === ta.value; }); if (isFixed) ta.value = r.text; else if (!pasteBack(ta, r.text)) return;   /* 框裡是他自己打或改過的字：先問再換 */ var rk = document.getElementById('remKeep'); if (rk) rk.checked = r.key !== 'received'; ta.oninput(); try { ta.focus(); } catch (eF) {} }; });
@@ -2666,12 +2682,12 @@ body.ln-open{overflow:hidden}
         else return;
       }
       if (!confirm((at ? '排程在 ' + at + ' ' : (nightOk ? '現在（靜默時段）' : '現在')) + (edited && !isPay ? '用修改後的版本送出？客服會學這次修改。' : '送出這則給客戶？'))) return; busy(this, true, '送出中'); inflightOn('ap:' + p.id, this); localSendOn(p.id); var uPrev = unsureGet(cur).draft; if (uPrev && uPrev.ap === p.id && uPrev.resend) { unsureClear(cur, 'draft'); var unB = document.getElementById('unsureNote'); if (unB) unB.remove(); }   /* 「確定沒送、再送一次」的標記：送出真的發出去才清 */ document.getElementById('pendMsg').textContent = '送出中，結果回來前不用再按。'; var sendBtn = this;
-      var cid0 = cur, taTxt = String(ta.value || ''), sentTxt = edited ? taTxt : p.text, attD = ATT.draft.slice();   // 按下當時就記住是哪位、送了什麼：回應回來時他可能已切到別位（2026-11-18 第四輪審查）
+      var cid0 = cur, taTxt = String(ta.value || ''), sentTxt = edited ? taTxt : p.text, attD = attAll();   // 畫面上所有還沒送的附件都跟著這一次   // 按下當時就記住是哪位、送了什麼：回應回來時他可能已切到別位（2026-11-18 第四輪審查）
       var pmNow = function () { return (cur === cid0 && document.getElementById('pendMsg')) || awaySink(cid0, 'pend'); };   // 還在這位就寫畫面；已切走就存成那位的結果留言
       var pm = pmNow(), here = function () { return cur === cid0; };
       run('csInboxSend', [{ apId: p.id, contactId: cid0, text: edited ? taTxt : null, publishAt: at, attachments: attD, nightOk: nightOk, keepMods: modKeep(), keepReminder: (function () { var rk = document.getElementById('remKeep'); return rk ? !!rk.checked : false; })() }], function (r) {
       inflightOff('ap:' + p.id); localSendOff(p.id); pm = pmNow(); r = asResp(r);
-      if (r.ok) { localSendOk([p.id]); delete KEEP_AT[cid0]; try { localStorage.removeItem('yz_draft:' + cid0); } catch (eL1) {} var doneT = r.quietGuard ? ('靜默時段，已排在 ' + r.publishAt + ' 送出') : ('完成：' + r.status + (r.publishAt ? '（' + r.publishAt + '）' : '')); if (here()) pm.textContent = doneT; apDone([p.id], cid0, doneT); laterRefresh(cid0, ['pend'], r.quietGuard ? 2500 : 1200); return; }
+      if (r.ok) { attDrop(attD); localSendOk([p.id]); delete KEEP_AT[cid0]; try { localStorage.removeItem('yz_draft:' + cid0); } catch (eL1) {} var doneT = r.quietGuard ? ('靜默時段，已排在 ' + r.publishAt + ' 送出') : ('完成：' + r.status + (r.publishAt ? '（' + r.publishAt + '）' : '')); if (here()) pm.textContent = doneT; apDone([p.id], cid0, doneT); laterRefresh(cid0, ['pend'], r.quietGuard ? 2500 : 1200); return; }
       busy(sendBtn, false);   // 失敗不動 dirty：改過的稿要留著，「改成現在送出」才會帶修改版
       if (r.error === 'publishAt_past') {   // 流程不准斷在半路：就地給一鍵現在送，不要叫他回頭改時間
         if (!here()) { noteAway(cid0, 'pend', '這張稿還沒送出：預定時間已經過了，回來後請改時間或改成現在送出。'); return; }
@@ -2682,7 +2698,7 @@ body.ln-open{overflow:hidden}
       }
       var lineOld = r.error === 'line_send_failed' && !lineRejected(r);   // 舊後台：LINE 沒回應也回 line_send_failed（detail HTTP -1），稿被退回待核可
       if (r.error === 'line_send_unknown' || lineOld) {   // LINE 沒回應、可能已送到：不說失敗、不說重新確認，走結果不明（兩個按鈕由他決定）；不套 7 分鐘的可以再按
-        delete KEEP_AT[cid0]; apDone([p.id], cid0, null);
+        attDrop(attD); delete KEEP_AT[cid0]; apDone([p.id], cid0, null);
         unsureMark(cid0, 'draft', sentTxt, p.id, 'ap', tSend, { msg: lineOld ? LINE_UNKNOWN_MANUAL : LINE_UNKNOWN_DRAFT, approved: true, rolledBack: lineOld }); if (here()) unsureResolve(cid0, THREAD, undefined); else toast('（' + cname(cid0) + '）送出時 LINE 沒有回應，回到這位時請先確認再決定');
         laterRefresh(cid0, null, 1500); return;
       }
@@ -2697,7 +2713,7 @@ body.ln-open{overflow:hidden}
           busy(sendBtn, true, '送出中'); inflightOn('ap:' + p.id, sendBtn); localSendOn(p.id);
           run('csInboxReply', [{ contactId: cid0, text: myTxt, force: true, forceApId: forceApId, forceScheduled: !!forceSched, scheduleAt: mAt2, nightOk: !!nightOk2, attachments: attD }], function (r2) {
             inflightOff('ap:' + p.id); localSendOff(p.id); busy(sendBtn, false); pm = pmNow(); r2 = asResp(r2);
-            if (r2.ok) { localSendOk([p.id, forceApId]); delete KEEP_AT[cid0]; try { localStorage.removeItem('yz_draft:' + cid0); } catch (eL2) {} var mineT = (r2.scheduled ? '已排程 ' + (r2.sendAt || mAt2) + ' 送出你改的文字' : '已用你改的文字送出') + '，客服新稿已撤。'; if (here()) pm.textContent = mineT; apDone([p.id, forceApId], cid0, mineT); laterRefresh(cid0, ['pend'], 1500); return; }
+            if (r2.ok) { attDrop(attD); localSendOk([p.id, forceApId]); delete KEEP_AT[cid0]; try { localStorage.removeItem('yz_draft:' + cid0); } catch (eL2) {} var mineT = (r2.scheduled ? '已排程 ' + (r2.sendAt || mAt2) + ' 送出你改的文字' : '已用你改的文字送出') + '，客服新稿已撤。'; if (here()) pm.textContent = mineT; apDone([p.id, forceApId], cid0, mineT); laterRefresh(cid0, ['pend'], 1500); return; }
             if (!here() && /^(pending_exists|scheduled_exists|quiet_hours)$/.test(String(r2.error || ''))) { pm.textContent = '你改的文字還沒送出（需要你決定要不要送），回來後請再按一次送出。'; return; }   // 要他決定的問題不在別人的畫面上問
             if (r2.error === 'pending_exists' && r2.apId) { if (confirm('客服又換了一份新稿（' + r2.apId + '）。一樣用你的文字送出並撤掉它？')) sendMine(r2.apId, forceSched, mAt2, nightOk2); else pm.textContent = '你的文字還在框裡；新稿 ' + r2.apId + ' 在下方。'; return; }
             if (r2.error === 'scheduled_exists') { if (confirm('這位已有排程中的訊息。仍要送出你的文字？')) sendMine(forceApId, true, mAt2, nightOk2); else pm.textContent = '未送出，你的文字還在框裡。'; return; }
@@ -2707,7 +2723,7 @@ body.ln-open{overflow:hidden}
             mineUnsure(); return;   // 沒認出的錯誤：可能已送到，跟逾時同一條路
           }, function (e) { inflightOff('ap:' + p.id); localSendOff(p.id); busy(sendBtn, false); if (noSession(e)) return; mineUnsure(); });
           var mineUnsure = function () {   // 結果不明：舊稿已被取代，從畫面拿掉；字只放在提示裡由他決定，不留在可直接送出的框
-            apDone([p.id], cid0, null); unsureMark(cid0, 'draft', myTxt, p.id, 'text', tSendMine);
+            attDrop(attD); apDone([p.id], cid0, null); unsureMark(cid0, 'draft', myTxt, p.id, 'text', tSendMine);
             if (here()) unsureResolve(cid0, THREAD, undefined); else toast('（' + cname(cid0) + '）送出沒有收到確定結果，回到這位時請先確認再決定');
             laterRefresh(cid0, null, 3000);
           };
@@ -2752,14 +2768,14 @@ body.ln-open{overflow:hidden}
     mb.cpDot = cpDot;
     document.getElementById('manualWhen').onclick = function () { document.getElementById('manualWhenBox').classList.toggle('on'); };
     renderAtt('compose'); document.getElementById('manualAtt').onclick = function () { pickAtt('compose', 'manualMsg'); };
-    document.getElementById('manualSend').onclick = function () { if (inflight('m:' + cur)) return; var tSendM = Date.now(), cid0 = cur, mBtn = this; var txt = document.getElementById('manualText').value.trim(); if (!txt && !ATT.compose.length) return; if (!txt) txt = ATT.compose.some(function (a) { return a.kind !== 'image'; }) ? '附上檔案，請查收。' : '附上照片，請查收。'; var mAt = document.getElementById('manualAt').value; mAt = mAt ? mAt.replace('T', ' ') : ''; var mNight = false; if (!confirm((mAt ? '排程在 ' + mAt + ' 發給' + whoC + '？' : '現在發給' + whoC + '？') + '\n\n' + txt)) return; busy(mBtn, true, '發送中'); var attC = ATT.compose.slice(), nImg = attC.filter(function (a) { return a.kind === 'image'; }).length;   // 按下當時就記住是哪位、送了什麼（第四輪審查）
+    document.getElementById('manualSend').onclick = function () { if (inflight('m:' + cur)) return; var tSendM = Date.now(), cid0 = cur, mBtn = this; var txt = document.getElementById('manualText').value.trim(); if (!txt && !attAll().length) return; if (!txt) txt = attAll().some(function (a) { return a.kind !== 'image'; }) ? '附上檔案，請查收。' : '附上照片，請查收。'; var mAt = document.getElementById('manualAt').value; mAt = mAt ? mAt.replace('T', ' ') : ''; var mNight = false; if (!confirm((mAt ? '排程在 ' + mAt + ' 發給' + whoC + '？' : '現在發給' + whoC + '？') + '\n\n' + txt)) return; busy(mBtn, true, '發送中'); var attC = attAll(), nImg = attC.filter(function (a) { return a.kind === 'image'; }).length;   // 按下當時就記住是哪位、送了什麼（第四輪審查）
       var here = function () { return cur === cid0; };
       var clearSent = function () {   // 結果不明：框裡就是剛送的字就清掉，「沒送到，貼回框裡」是放回去的唯一路；附件也拿掉，避免直接再按就重發
         if (!here()) {   // 已切走：A 的分頁暫存裡就是剛送的字（正規化後相同）才拿掉；他等待期間新打的不同的字不動
           try { var sA = JSON.parse(sessionStorage.getItem('yz_edit:' + cid0) || 'null'), fA = (sA && sA.f) || {}, dropK = []; if (fA['#manualText'] && normTxt(fA['#manualText'].v) === normTxt(txt)) dropK.push('#manualText'); if (fA['#manualAt'] && String(fA['#manualAt'].v || '').replace('T', ' ') === mAt) dropK.push('#manualAt'); if (dropK.length) stashDrop(cid0, dropK); } catch (eCs2) {}
           return;
         }
-        var mt = document.getElementById('manualText'); if (mt && (normTxt(mt.value) === normTxt(txt) || !normTxt(mt.value))) mt.value = ''; var ma = document.getElementById('manualAt'); if (ma && String(ma.value || '').replace('T', ' ') === mAt) ma.value = ''; ATT.compose = []; renderAtt('compose'); stashSave();
+        var mt = document.getElementById('manualText'); if (mt && (normTxt(mt.value) === normTxt(txt) || !normTxt(mt.value))) mt.value = ''; var ma = document.getElementById('manualAt'); if (ma && String(ma.value || '').replace('T', ' ') === mAt) ma.value = ''; attDrop(attC); stashSave();
       };
       var sendManual = function (force, forceApId, forceSched) { inflightOn('m:' + cid0, mBtn); run('csInboxReply', [{ contactId: cid0, text: txt, scheduleAt: mAt, nightOk: mNight, attachments: attC, force: !!force, forceApId: forceApId || '', forceScheduled: !!forceSched }], function (r) {
         inflightOff('m:' + cid0); r = asResp(r); var needAsk = r && (r.error === 'quiet_hours' || r.error === 'pending_exists' || r.error === 'scheduled_exists' || r.error === 'pending_changed');
@@ -2773,7 +2789,7 @@ body.ln-open{overflow:hidden}
           busy(mBtn, false); unsureMark(cid0, 'manual', txt, '', '', tSendM, lineNoReply ? { msg: LINE_UNKNOWN_MANUAL } : null); clearSent(); var mmU = here() ? document.getElementById('manualMsg') : null; if (mmU) mmU.textContent = ''; if (here()) unsureResolve(cid0, THREAD, undefined); else toast('（' + cname(cid0) + '）' + (lineNoReply ? '送出時 LINE 沒有回應' : '送出沒有收到確定結果') + '，回到這位時請先確認再決定'); return;
         }
         if (r.ok && !r.scheduled && nImg && Number(r.imagesSent || 0) < nImg) r.note = '照片只送出 ' + Number(r.imagesSent || 0) + '/' + nImg + '，其餘失敗';
-        if (r.ok) { unsureClear(cid0, 'manual'); if (here()) { ATT.compose = []; renderAtt('compose'); var mtO = document.getElementById('manualText'); if (mtO) mtO.value = ''; var maC = document.getElementById('manualAt'); if (maC) maC.value = ''; stashSave(); } else stashDrop(cid0, ['#manualText', '#manualAt']); laterRefresh(cid0, ['compose'], 1500); }
+        if (r.ok) { unsureClear(cid0, 'manual'); if (here()) { attDrop(attC); var mtO = document.getElementById('manualText'); if (mtO) mtO.value = ''; var maC = document.getElementById('manualAt'); if (maC) maC.value = ''; stashSave(); } else stashDrop(cid0, ['#manualText', '#manualAt']); laterRefresh(cid0, ['compose'], 1500); }
         busy(mBtn, false);
         tellIn(cid0, 'manualMsg', 'compose', r.ok ? ((r.scheduled ? ('已排程 ' + r.sendAt) : '已送出') + (r.note ? '（' + r.note + '）' : '')) : ('失敗：' + (r.detail || r.error) + '，這段沒有送出'), !r.ok || !!r.note);   // 已切走時：單純成功不留言，部分失敗與確定失敗要留言
       }, function (e) { inflightOff('m:' + cid0); busy(mBtn, false); if (noSession(e)) return; unsureMark(cid0, 'manual', txt, '', '', tSendM); clearSent(); if (here()) sayIn(cid0, 'manualMsg', NO_REPLY_MSG); else toast('（' + cname(cid0) + '）送出沒有收到結果，回到這位時會自動確認'); laterRefresh(cid0, null, 3000); }); }; sendManual(false, '', false); };
@@ -2790,7 +2806,7 @@ body.ln-open{overflow:hidden}
       if (THREAD && THREAD.pending && !confirm('這位還有一份待核可稿（' + THREAD.pending.id + '），主動擬稿會取代它。要繼續嗎？')) return;
       if (THREAD && (THREAD.scheduled || []).length) { alert('這位已有排程要發的訊息（' + THREAD.scheduled.map(function (x) { return x.at; }).join('、') + '），請先到「已排程」取消，再主動擬稿。'); return; }
       var btn = this, cid0 = cur; busy(btn, true, '擬稿中'); var t0B = Date.now(); document.getElementById('briefMsg').textContent = '客服擬稿中，好了會自己出現在對話最下面';
-      var attC = (ATT.compose || []).map(function (a) { return { url: a.url, preview: a.preview || '', name: a.name || '' }; });   // 上面附加的照片／檔案跟著需求進稿（2026-10-07）
+      var attB = attAll(), attC = attB.map(function (a) { return { url: a.url, preview: a.preview || '', name: a.name || '' }; });   // 上面附加的照片／檔案跟著需求進稿（2026-10-07）
       api({ compose: { contactId: cid0, brief: brief, scheduleAt: at, attachments: attC } }).then(function (r) {
         if (!r || r.ok === false) { busy(btn, false); document.getElementById('briefMsg').textContent = '失敗：' + friendlyErr((r && (r.detail || r.error)) || '?'); return; }
         var runId = r.runId || ''; var tries = 0; (function waitRun() {
@@ -2798,7 +2814,7 @@ body.ln-open{overflow:hidden}
           var bmT = document.getElementById('briefMsg'); if (bmT && /^客服擬稿中/.test(bmT.textContent)) bmT.textContent = '客服擬稿中（已等 ' + Math.round((Date.now() - t0B) / 1000) + ' 秒），好了會自己出現在對話最下面';
           api({ inbox: { op: 'lastRun', contactId: cid0, runId: runId } }).then(function (x) {
             var run = x && x.run; var fresh = !!(run && runId && run.id === runId);
-            if (fresh && run.status && run.status !== 'error' && run.ap_id) { document.getElementById('briefMsg').textContent = '稿好了，在對話最下面'; document.getElementById('briefText').value = ''; ATT.compose = []; renderAtt('compose'); document.getElementById('briefBox').classList.remove('on'); var baC = document.getElementById('briefAt'); if (baC) baC.value = ''; stashSave(); loadList(function () { forcePaint(['pend', 'compose']); openThread(cid0, true); }, true); return; }
+            if (fresh && run.status && run.status !== 'error' && run.ap_id) { document.getElementById('briefMsg').textContent = '稿好了，在對話最下面'; document.getElementById('briefText').value = ''; attDrop(attB); document.getElementById('briefBox').classList.remove('on'); var baC = document.getElementById('briefAt'); if (baC) baC.value = ''; stashSave(); loadList(function () { forcePaint(['pend', 'compose']); openThread(cid0, true); }, true); return; }
             var qC = x && x.queue; if (fresh && run.status === 'error' && qC && (qC.state === 'waiting' || qC.state === 'running')) { document.getElementById('briefMsg').textContent = '後台慢了一下，自動重試中（第 ' + (Number(qC.tries || 1) + (qC.state === 'waiting' ? 1 : 0)) + ' 次）'; if (tries < 45) setTimeout(waitRun, 6000); else busy(btn, false); return; }
             if (fresh && (run.status === 'error' || run.status === 'skipped')) { busy(btn, false); var errC = String(run.error || ''); var why = run.skip_reason || (errC.indexOf('scheduled_exists') >= 0 ? '這位有排程要發的訊息，請先取消排程' : (errC.indexOf('status_unknown') >= 0 ? '查不到既有稿的狀態，請再試一次' : '客服這次沒擬成，請再試一次')); document.getElementById('briefMsg').textContent = '沒有擬出來：' + why; return; }
             if (tries < 45) setTimeout(waitRun, 6000); else { busy(btn, false); var bm = document.getElementById('briefMsg'); if (bm) bm.textContent = '還在擬，稍後按 ↻ 看'; }
@@ -2836,8 +2852,20 @@ body.ln-open{overflow:hidden}
     im.onerror = function () { cb(null); try { URL.revokeObjectURL(ou); } catch (e3) {} };
     im.src = ou;
   }
-  function renderAtt(who) { var box = document.getElementById('att-' + who); if (!box) return; box.innerHTML = attHtml(ATT[who], who); box.querySelectorAll('[data-att]').forEach(function (b) { b.onclick = function () { ATT[who].splice(Number(b.getAttribute('data-i')), 1); renderAtt(who); }; }); var mbA = document.getElementById('manualBox'); if (who === 'compose' && mbA && mbA.cpDot) mbA.cpDot(); }
-  function pickAtt(who, msgId) {
+  // 附件只有一個區（2026-12-14 Wayne 實案：用＋加的照片沒跟稿一起送）：畫面上有稿時，所有還沒送的附件都顯示在稿裡、稿的送出鈕寫出會一起送幾個；沒有稿才顯示在輸入列。送出時兩份一起帶
+  function attAll() { return ATT.draft.concat(ATT.compose); }
+  function attDrop(list) { var gone = function (a) { return (list || []).indexOf(a) >= 0; }; ATT.draft = ATT.draft.filter(function (a) { return !gone(a); }); ATT.compose = ATT.compose.filter(function (a) { return !gone(a); }); renderAtt(); }
+  function attWhere() { return document.getElementById('draft') && document.getElementById('att-draft') && shownAp() ? 'draft' : 'compose'; }
+  function attSuffix() { var all = attAll(), n = all.length; if (!n) return ''; var imgs = all.filter(function (a) { return a.kind === 'image'; }).length; return '（含 ' + n + (imgs === n ? ' 張照片' : ' 個附件') + '）'; }
+  function renderAtt() {
+    var on = attWhere(), boxOn = document.getElementById('att-' + on), boxOff = document.getElementById('att-' + (on === 'draft' ? 'compose' : 'draft'));
+    if (boxOff) boxOff.innerHTML = '';
+    if (boxOn) { boxOn.innerHTML = attHtml(ATT.draft, 'draft') + attHtml(ATT.compose, 'compose'); boxOn.querySelectorAll('[data-att]').forEach(function (b) { b.onclick = function () { ATT[b.getAttribute('data-att')].splice(Number(b.getAttribute('data-i')), 1); renderAtt(); }; }); }
+    var bs = document.getElementById('btnSend'); if (bs && !bs.classList.contains('busy')) bs.textContent = String(bs.textContent).replace(/（含 \d+ (張照片|個附件)）$/, '') + attSuffix();
+    var mbA = document.getElementById('manualBox'); if (mbA && mbA.cpDot) mbA.cpDot();
+  }
+  function pickAtt(who, msgId) {   // 不管從哪顆按鈕加：有稿就是稿的附件，沒有稿才掛在輸入列
+    who = attWhere(); msgId = who === 'draft' ? 'pendMsg' : 'manualMsg';
     attTarget = who; var cidAtPick = cur; var inp = document.getElementById('attFile'); inp.value = '';
     inp.onchange = function () {
       var files = Array.prototype.slice.call(inp.files || []); if (!files.length) return;
