@@ -509,7 +509,7 @@ body.gk-open{overflow:hidden}
 .cal-dest{margin-top:10px;font-size:12px;line-height:1.6;color:var(--body)}
 .cal-done{margin-top:10px;padding:12px;border:1px solid var(--line);border-left:3px solid var(--moss);border-radius:6px;background:var(--surface);font-size:14px;line-height:1.7;color:var(--ink)}
 .cal-done .actions .btn{flex:1 1 140px}
-/* ── 智能客服改版（2026-12-14）：對話頁＝一個不捲的直向容器，只有對話區一層捲；頂部三顆浮動鈕；這位的資料收進面板；底部一列輸入 ── */
+/* 智能客服改版（2026-12-14）：對話頁＝一個不捲的直向容器，只有對話區一層捲；頂部三顆浮動鈕；這位的資料收進面板；底部一列輸入 */
 .threadcard{overflow:hidden;position:relative}
 .tc-top{position:absolute;top:0;left:0;right:0;z-index:6;display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;pointer-events:none;background:linear-gradient(var(--bg) 55%,transparent)}
 .tc-top>*{pointer-events:auto}
@@ -2066,7 +2066,7 @@ body.gk-open{overflow:hidden}
     if (m.side === 'out') return { cls: 'out', who: 'system', label: esc(BUBBLE.outName) };
     return { cls: ours ? 'out' : 'in', who: 'other', label: m.senderName ? esc(m.senderName) : esc(BUBBLE.otherDefault) };
   }
-  // ── 對話頁版面（2026-12-14 改版）：頂部浮動鈕、這位的資料面板、動作選單、只捲對話區、回到最新、鍵盤時跟著縮
+  // 對話頁版面（2026-12-14 改版）：頂部浮動鈕、這位的資料面板、動作選單、只捲對話區、回到最新、鍵盤時跟著縮
   var TCS = { bottom: true }, WEEK = ['日', '一', '二', '三', '四', '五', '六'];
   function timeOnly(ts) { var s0 = String(ts || ''); return /^\d{4}-\d\d-\d\d \d\d:\d\d/.test(s0) ? s0.slice(11, 16) : s0; }
   function dayLabel(d) {
@@ -2296,7 +2296,7 @@ body.gk-open{overflow:hidden}
       + (inh ? '<div style="margin-top:3px">這則沿用了舊稿 ' + esc(inh) + ' 的附掛，請確認附掛對不對</div>' : '')
       + '<div style="margin-top:4px;font-size:11px;opacity:.85">系統只提醒、不會自動加卡或拿卡；請在附掛清單勾選調整。</div></div>';
   }
-  // ── 稿訊息（2026-12-14 改版）：上方一行「為什麼要你看」、下方送出與預定時間、再一排快捷修改（即時改稿 aiChat，改好仍是還沒送出）
+  // 稿訊息（2026-12-14 改版）：上方一行「為什麼要你看」、下方送出與預定時間、再一排快捷修改（即時改稿 aiChat，改好仍是還沒送出）
   var QR_DEFAULT = [{ key: 'softer', label: '語氣軟一點', instruction: '語氣再軟一點、更有溫度，內容與事實不要變' }, { key: 'shorter', label: '再短一點', instruction: '再短一點，只留重點，事實與承諾不要變' }, { key: 'formal', label: '正式一點', instruction: '改得正式一點、有禮貌，內容與事實不要變' }, { key: 'casual', label: '口語一點', instruction: '改得口語一點、像真人在 LINE 上講話，內容與事實不要變' }];
   var APPCFG = { loaded: false, brand: null, quickRevise: null, waitLongHours: null, themes: null };
   function loadAppConfig() {   // 後端新接口；還沒上線（未知 op、錯誤、逾時）就安靜用預設，不跳錯
