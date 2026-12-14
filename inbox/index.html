@@ -4516,9 +4516,9 @@ var yzOc = (function () {
   function pickAsk(i, askId) {   // 分不清是哪一位：用同一句話加 askId 重送
     var m = S.msgs[i]; if (!m || m._picked || S.busy) return;
     var u = null; for (var k = i - 1; k >= 0; k--) { if (S.msgs[k].role === 'user') { u = S.msgs[k]; break; } }
-    if (!u) return; m._picked = askId; render(false);
+    if (!u) return;
     var p = u.payload ? Object.assign({}, u.payload) : { text: u.text, mentions: u.mentions.map(function (x) { return { contactId: x.contactId, name: x.name }; }), quotes: u.quotes.map(qCopy), tier: S.tier };
-    p.askId = askId; send(p);
+    p.askId = askId; send(p, { before: function () { m._picked = askId; } });   // 真的送出才記已選
   }
   function learnAct(btn) {
     var askId = btn.getAttribute('data-ask'), scope = btn.getAttribute('data-learn'), m = null;
@@ -4644,19 +4644,40 @@ var yzOc = (function () {
   }
 
   // ── 送出
-  function send(payload) {   /* payload＝重送時帶原本那句 */
-    if (S.busy) return;
-    var ta = $('ocText'), p = payload || { text: String(ta.value || '').trim(), mentions: S.mentions.slice(), quotes: S.quotes.map(qCopy), tier: S.tier };
+  function askClosedForSend(id) {   // 跟卡片同一個判斷：清單新鮮、那件不在開著的清單、而且提問不比清單新才算已關
+    var m0 = null; S.msgs.forEach(function (x) { if (x.ask && !x.ask.needPick && x.ask.id === id) m0 = x; });
+    if (m0) return askState(m0.ask, m0) !== 'open';
+    return askListOk() && !askOpenId(id);
+  }
+  function origNote(text, p) { return text + '原句沒有放回輸入框（你已經打了新的字），原句是：「' + p.text + '」'; }
+  function send(payload, opt) {   /* payload＝重送時帶原本那句；opt.noAsk＝這一次照一般對話送出；opt.before＝確定要送出時才執行（重送拿掉舊的那則） */
+    if (S.busy) return false;
+    opt = opt || {};
+    var ta = $('ocText'), p = payload ? Object.assign({}, payload) : { text: String(ta.value || '').trim(), mentions: S.mentions.slice(), quotes: S.quotes.map(qCopy), tier: S.tier };
     if (!p.quotes) p.quotes = [];
-    if (!p.text) { say(ERR.text_required, 'err'); return; }
-    if (p.text.length > 2000) { say(ERR.text_too_long, 'err'); return; }
+    if (!p.text) { say(ERR.text_required, 'err'); return false; }
+    if (p.text.length > 2000) { say(ERR.text_too_long, 'err'); return false; }
+    // 提問編號：在任何狀態變動之前決定；那件已關就不送，不動訊息清單、等回覆狀態與輸入框
+    if (opt.noAsk) { p.noAsk = true; delete p.askId; }
+    else if (!payload && S.answering) p.askId = S.answering.askId;
+    if (p.askId && p.askId !== 'none' && !p.noAsk && askClosedForSend(p.askId)) {
+      var back = !payload || !String(ta.value || '').trim();
+      if (payload && back) ta.value = p.text;
+      S.answering = null; S.ansNote = { text: back ? '這件已經處理了，這句還沒送出。' : origNote('這件已經處理了，這句還沒送出。', p), plain: true }; renderAnswering();
+      return false;
+    }
+    if (opt.before) opt.before();
     say(''); rememberAps();
     var mine = normMsg({ role: 'user', askId: p.askId || '', text: p.text, at: new Date().toISOString(), mentions: p.mentions.slice(), quotes: p.quotes.map(qCopy) }); mine.local = true; mine.payload = p;
     var think = normMsg({ role: 'assistant' }); think.thinking = true;
     S.msgs.push(mine, think); S.busy = true; var my = ++S.seq;
     if (!payload) { ta.value = ''; ta.style.height = ''; S.mentions = []; S.quotes = []; renderChips(); renderQuotes(); }
     render();
-    var done = function () { S.busy = false; var k = S.msgs.indexOf(think); if (k >= 0) S.msgs.splice(k, 1); setTimeout(runJump, 0); };
+    var done = function () { clearTimeout(S.busyT); S.busy = false; var k = S.msgs.indexOf(think); if (k >= 0) S.msgs.splice(k, 1); setTimeout(runJump, 0); };
+    S.busyT = setTimeout(function () {   // 保險：請求逾時（75 秒）再多 10 秒還沒結束，就收尾，不讓送出鍵永遠停在等回覆
+      if (my !== S.seq || !S.busy) return; S.seq++; done();
+      mine.failed = '這句沒有送出，請再試一次。'; mine.unsure = true; render();
+    }, 85000);
     var putBack = function () {   /* 回 true＝引用小卡也放回去了（順序跟送出時一樣） */
       var k = S.msgs.indexOf(mine); if (k >= 0) S.msgs.splice(k, 1);
       var clean = !String(ta.value || '').trim() && !S.quotes.length;
@@ -4667,25 +4688,16 @@ var yzOc = (function () {
       return p.quotes.length > 0;
     };
     var notBack = false, LOST_NOTE = '　剛才那句沒有送出，也沒有放回輸入框（你已經在打新的內容或掛了新的引用），需要的話請重新輸入。';
-    if (!payload && S.plainNext) { p.noAsk = true; S.plainNext = false; }   // 他按了「照一般對話送出」：後端跳過自動判斷
-    else if (!payload && S.answering) p.askId = S.answering.askId;
-    if (p.askId && p.askId !== 'none' && !p.noAsk && askListOk() && !askOpenId(p.askId)) {   // 回的那件已關：不送、字留著，讓他自己決定（絕不默默改成一般對話）
-      if (payload && !String(ta.value || '').trim()) ta.value = p.text;
-      S.answering = null; S.ansNote = { text: '這件已經處理了，這句還沒送出。', plain: true }; renderAnswering(); return;
-    }
+    var closedNote = function (t) { S.answering = null; S.ansNote = { text: notBack ? origNote(t, p) : t, plain: true }; renderAnswering(); };
     call(Object.assign({ op: 'ownerChatSend', text: p.text, tier: p.tier }, p.askId ? { askId: p.askId } : {}, p.noAsk ? { noAsk: true } : {}, p.mentions.length ? { mentions: p.mentions.map(function (m) { return m.contactId; }) } : {}, p.quotes.length ? { quotes: p.quotes.map(qApi) } : {})).then(function (d) {
       if (my !== S.seq) return; done();
-      if (d.ok === true && d.ask && d.ask.closed === true) {   // 後端收了這句但搶不到那件（已被處理）：當成沒回答成功，字放回、顯示那句
-        putBack(); render();
-        S.answering = null; S.ansNote = { text: String(d.reply || '這件已經處理了') + '（這句還沒算成回答）', plain: true }; renderAnswering(); return;
-      }
+      if (d.ok === true && d.ask && d.ask.closed === true) { putBack(); render(); closedNote(String(d.reply || '這件已經處理了') + '（這句還沒算成回答）'); return; }   // 收了這句但搶不到那件＝沒回答成功
       if (d.ok === true) {
         delete mine.local; if (objs(d.quotes).length) mine.quotes = objs(d.quotes);
         if (p.askId && S.answering && S.answering.askId === p.askId) { S.answering = null; renderAnswering(); }
         var m = normMsg({ id: d.messageId, role: 'assistant', ask: d.ask, learnOffer: d.learnOffer, text: d.reply, at: new Date().toISOString(), actions: d.actions, actionItems: d.actionItems, proposals: d.proposals, known: d.known, pendingActions: d.pendingActions, pendingActionItems: d.pendingActionItems, calendarOffers: d.calendarOffers, timedOut: d.timedOut, tier: d.tier });
         if (m.timedOut && !didSome(m)) { m.retry = true; m.payload = p; }
         if (d.saved === false) m.unsaved = true;
-        if (m.learnOffer) { var aa = askById(m.learnOffer.askId); if (aa) aa.status = 'answered'; }
         S.msgs.push(m); progAdd(m, true); loadAsks();
         if (costOk(d.costAlert)) S.cost = d.costAlert;
         render();
@@ -4695,7 +4707,7 @@ var yzOc = (function () {
         return;
       }
       var qb = putBack(); render();
-      if (p.askId && p.askId !== 'none' && d.error === 'ask_closed') { if (!String(ta.value || '').trim()) ta.value = p.text; S.answering = null; S.ansNote = { text: errText(d) || '這件已經處理了，這句還沒送出。', plain: true }; renderAnswering(); return; }   // 重送也一樣：後端說這件已關就把字放回，不改走一般對話   /* 後端明確沒收：這句不留在對話裡，字放回輸入框；不是核可人（owner_only）時畫面已經收掉，不顯示錯誤 */
+      if (p.askId && p.askId !== 'none' && d.error === 'ask_closed') { closedNote(errText(d) || '這件已經處理了，這句還沒送出。'); return; }   // 重送也一樣：後端說這件已關就把字放回，不改走一般對話   /* 後端明確沒收：這句不留在對話裡，字放回輸入框；不是核可人（owner_only）時畫面已經收掉，不顯示錯誤 */
       var qe = quoteErr(d, p, qb);
       if (qe) { say(qe, 'err'); return; }
       if (d.error !== 'owner_only') say(errText(d) + (notBack ? LOST_NOTE : ''), 'err');
@@ -4710,7 +4722,7 @@ var yzOc = (function () {
   }
 
   // ── 開關
-  function hide() { menuOff(); S.open = false; S.answering = null; S.ansNote = null; S.plainNext = false; renderAnswering(); S.jump = null; if (box) box.classList.remove('on'); document.body.classList.remove('oc-open'); pick(false); }
+  function hide() { menuOff(); S.open = false; S.answering = null; S.ansNote = null; renderAnswering(); S.jump = null; if (box) box.classList.remove('on'); document.body.classList.remove('oc-open'); pick(false); }
   function open(opt) {
     if (!box || !S.owner) return;
     if (!S.open) { S.open = true; S.openAt = Date.now(); box.classList.add('on'); document.body.classList.add('oc-open'); try { history.pushState({ yzOc: 1 }, ''); S.pushed = true; } catch (e) { S.pushed = false; } }
@@ -4809,7 +4821,7 @@ var yzOc = (function () {
     longPress($('chat'), '.msg[data-mid]', function (el) { var mid = el.getAttribute('data-mid'); return ['問 AI', function () { askMsg(mid); }]; });
     longPress($('ocList'), '.msg[data-mid]', function (el) { var mid = el.getAttribute('data-mid'); return ['引用', function () { quoteChat(mid); }]; });
     $('ocAsks').onclick = function (ev) { var b = ev.target.closest && ev.target.closest('[data-askgo]'); if (b) jumpAsk(b.getAttribute('data-askgo'), b.getAttribute('data-mid')); };
-    $('ocAnswering').onclick = function (ev) { var t = ev.target; if (!t.closest) return; if (t.closest('#ocAnsX')) { S.answering = null; renderAnswering(); } else if (t.closest('#ocAnsOk')) { S.ansNote = null; renderAnswering(); } else if (t.closest('#ocAnsPlain')) { if (S.busy) { say('上一句還在等回覆，等一下再送。'); return; } S.ansNote = null; S.answering = null; S.plainNext = true; renderAnswering(); send(); } };
+    $('ocAnswering').onclick = function (ev) { var t = ev.target; if (!t.closest) return; if (t.closest('#ocAnsX')) { S.answering = null; renderAnswering(); } else if (t.closest('#ocAnsOk')) { S.ansNote = null; renderAnswering(); } else if (t.closest('#ocAnsPlain')) { if (S.busy) { say('上一句還在等回覆，等一下再送。'); return; } if (send(null, { noAsk: true }) !== false) { S.ansNote = null; renderAnswering(); } } };   // 「照一般對話送出」用一次性參數，送不出去不留任何狀態
     setInterval(function () { if (S.owner && !document.hidden && !gateOn()) loadAsks(); }, 60000);
     $('ocChips').onclick = function (ev) { var b = ev.target.closest && ev.target.closest('[data-rm]'); if (!b) return; S.mentions.splice(Number(b.getAttribute('data-rm')), 1); renderChips(); };
     $('ocList').onclick = function (ev) {
@@ -4824,7 +4836,7 @@ var yzOc = (function () {
       if ((a = t.closest && t.closest('.oc-qchat'))) { ev.preventDefault(); var tg = $('ocList').querySelector('.msg[data-mid="' + String(a.getAttribute('data-mid')).replace(/[^0-9]/g, '') + '"]'); if (tg) tg.scrollIntoView({ block: 'center' }); else say('那一則在更早的對話裡，請按上面的「看更早的對話」。'); return; }
       if ((a = t.closest && t.closest('.oc-goto'))) { ev.preventDefault(); var cid = a.getAttribute('data-cid'); hide(); try { if (S.pushed) { S.pushed = false; history.back(); } } catch (e) {} setTimeout(function () { openThread(cid); }, 0); return; }
       if ((a = t.closest && t.closest('.oc-hbgo'))) { ev.preventDefault(); if (window.yzHb) yzHb.open({ focus: a.getAttribute('data-hid') }); return; }
-      if ((a = t.closest && t.closest('.oc-retry'))) { ev.preventDefault(); var m = S.msgs[Number(a.getAttribute('data-i'))]; if (!m || !m.payload || S.busy || (m.role !== 'user' && didSome(m))) return; var pl = m.payload; if (m.role === 'user') S.msgs.splice(S.msgs.indexOf(m), 1); else m.retry = false; send(pl); return; }
+      if ((a = t.closest && t.closest('.oc-retry'))) { ev.preventDefault(); var m = S.msgs[Number(a.getAttribute('data-i'))]; if (!m || !m.payload || S.busy || (m.role !== 'user' && didSome(m))) return; var pl = m.payload; send(pl, { before: function () { if (m.role === 'user') { var km = S.msgs.indexOf(m); if (km >= 0) S.msgs.splice(km, 1); } else m.retry = false; } }); return; }   // 確定要送才拿掉舊的那則
       if ((a = t.closest && t.closest('.oc-reload'))) { ev.preventDefault(); load(false); return; }
       if (t.id === 'ocMore') { var first = S.msgs.filter(function (x) { return x.at && !x.local; })[0]; if (first) load(false, first.at); }
     };

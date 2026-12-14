@@ -78,6 +78,7 @@ function mock(b) {
   if (app && app.op === 'pushSettingsGet' && CTRL.nsOn) return { ok: true, settings: { mode: 'normal', kinds: { msg: true, approval: true, overdue: true, task: true, ack: false, ask: true }, quietEnabled: false, quietStart: '22:00', quietEnd: '08:00', urgentBypass: true, preview: true, overdueMin: 120, workStart: '09:00', workEnd: '18:00', workDays: [1, 2, 3, 4, 5], ackRelay: true, askPreview: true }, modeDefaults: {} };
   if (app && app.op === 'ownerChatLoad') { if (app.around) CTRL.arounds.push(app.around); return { ok: true, messages: ASKMSGS.concat(CTRL.extraMsgs), hasMore: false, tiers: ['standard'], defaultTier: 'standard' }; }
   if (app && app.op === 'ownerAskList' && CTRL.askFail) return { ok: false, error: 'data_read_failed', message: '讀不到' };
+  if (app && app.op === 'ownerAskList' && CTRL.noA) return { ok: true, items: [{ id: 'q-F', contactId: F, name: '庚客戶', question: '資料要寄到哪裡？', askedAt: '2026-12-14T01:05:00Z', messageId: '502' }], total: 1 };
   if (app && app.op === 'ownerAskList') return { ok: true, items: [{ id: 'q-A', contactId: A, name: '甲客戶', question: '下週二下午可以嗎？', customerText: '請問下週可以來嗎', apId: 'AP-1', askedAt: '2026-12-14T01:00:00Z', messageId: '501' }, { id: 'q-F', contactId: F, name: '庚客戶', question: '資料要寄到哪裡？', customerText: '資料寄了', apId: 'AP-2', askedAt: '2026-12-14T01:05:00Z', messageId: '502' }], total: 2 };
   if (app && app.op === 'ownerChatSend') { CTRL.sends.push(app); if (CTRL.askClosedOk && app.askId) return { ok: true, messageId: '990', reply: '這件已經處理了', ask: { closed: true } }; if (CTRL.askClosed && app.askId) return { ok: false, error: 'ask_closed', message: '這件已經處理了，這句還沒送出。' }; if (!app.askId && !app.noAsk && app.text === '好') return { ok: true, messageId: '601', reply: '你是在回答哪一位？', ask: { needPick: true, choices: [{ askId: 'q-A', name: '甲客戶', question: '下週二下午可以嗎？' }, { askId: 'q-F', name: '庚客戶', question: '資料要寄到哪裡？' }, { askId: 'none', name: '都不是，我在講別的事' }] } }; return { ok: true, messageId: String(700 + CTRL.sends.length), reply: '好，我照這樣重擬。', learnOffer: app.askId ? { askId: app.askId, offerId: 'o' + CTRL.sends.length } : null }; }
   if (app && app.op === 'ownerAskLearn') { CTRL.learns.push(app); return { ok: true, status: 'saved' }; }
@@ -98,6 +99,7 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
     if (u.includes(ENGINE)) {
       const b = JSON.parse(route.request().postData() || '{}');
       if (b.app && b.app.op === 'todoUpdate' && CTRL.todoHold) await CTRL.todoHold;
+      if (b.app && b.app.op === 'ownerChatSend' && CTRL.sendAbort) { CTRL.sendAbort = false; return route.abort(); }
       if (b.app && b.app.op === 'ownerChatSend' && CTRL.sendHold) await CTRL.sendHold;
       if (b.app && b.app.op === 'aiChat') {
         if (CTRL.hold) await CTRL.hold;
@@ -377,6 +379,29 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   const nsT = await page.evaluate(() => { const b = document.getElementById('nsBody').innerText; return { ask: b.indexOf('客服有事想問你'), prev: b.indexOf('通知上顯示提問內容') }; });
   ok(nsT.ask >= 0 && nsT.prev > nsT.ask, '通知設定：有「客服有事想問你」，下面接「通知上顯示提問內容」（後端有欄位才顯示）');
   await page.evaluate(() => yzNs.close()); await run(300); CTRL.nsOn = false;
+  // 第三次修正輪：清單已關那件時「再送一次」不動狀態、照一般對話送出空字不留狀態、等回覆保險收尾
+  await page.evaluate(() => yzOc.open()); await run(1500);
+  await page.evaluate(() => { document.querySelector('[data-askans="q-A"]').click(); document.getElementById('ocText').value = '甲的答案（會斷線）'; }); CTRL.sendAbort = true;
+  await page.evaluate(() => document.getElementById('ocSend').click()); await run(1500);
+  const hasRetry = await page.evaluate(() => !!document.querySelector('#ocList .oc-retry'));
+  CTRL.noA = true; await page.evaluate(() => yzOc.loadAsks()); await run(800);
+  const nR = CTRL.sends.length;
+  await page.evaluate(() => { document.getElementById('ocText').value = ''; [].slice.call(document.querySelectorAll('#ocList .oc-retry')).pop().click(); }); await run(800);
+  const rb = await page.evaluate(() => ({ btnOff: document.getElementById('ocSend').disabled, think: !!document.querySelector('#ocList .oc-think'), txt: document.getElementById('ocText').value, note: document.getElementById('ocAnswering').innerText, failedStill: /甲的答案（會斷線）/.test(document.getElementById('ocList').innerText) }));
+  ok(hasRetry && CTRL.sends.length === nR && !rb.btnOff && !rb.think && rb.txt === '甲的答案（會斷線）' && /已經處理/.test(rb.note) && rb.failedStill, '那件已關時按「再送一次」：沒送出、送出鍵沒停用、沒有思考泡泡、字放回輸入框、原本那則還在');
+  await page.evaluate(() => { document.getElementById('ocText').value = ''; document.getElementById('ocAnsPlain').click(); }); await run(500);
+  const nP = CTRL.sends.length;
+  await page.evaluate(() => { document.querySelector('[data-askans="q-F"]').click(); document.getElementById('ocText').value = '庚的答案'; document.getElementById('ocSend').click(); }); await run(1500);
+  const lastF = CTRL.sends[CTRL.sends.length - 1];
+  ok(CTRL.sends.length === nP + 1 && lastF.askId === 'q-F' && !lastF.noAsk, '「照一般對話送出」在輸入框空的時候不送也不留狀態，之後回答別件照樣帶編號');
+  CTRL.noA = false;
+  await page.evaluate(() => { const of = window.fetch; window.__of2 = of; window.fetch = function (u, o) { try { if (JSON.parse(o.body).app.op === 'ownerChatSend') return new Promise(function () {}); } catch (e) {} return of.apply(this, arguments); }; });   // 連逾時中止都不回應的請求
+  await page.evaluate(() => { document.getElementById('ocText').value = '這句會卡住'; document.getElementById('ocSend').click(); }); await run(1000);
+  const stuck = await page.evaluate(() => document.getElementById('ocSend').disabled);
+  await run(86000);
+  const wd = await page.evaluate(() => ({ btnOff: document.getElementById('ocSend').disabled, think: !!document.querySelector('#ocList .oc-think'), txt: document.getElementById('ocList').innerText }));
+  ok(stuck && !wd.btnOff && !wd.think && /這句沒有送出，請再試一次/.test(wd.txt), '等回覆超過時間沒結束：保險自動收尾，送出鍵解開並寫「這句沒有送出，請再試一次」');
+  await page.evaluate(() => { window.fetch = window.__of2; document.getElementById('ocClose').click(); }); await run(300);
   // 後端新接口還沒上線：設定頁成效寫還沒有資料、不顯示 0
   await page.evaluate(() => document.getElementById('stOpen2').click()); await run(2000);
   const st = await page.evaluate(() => document.getElementById('stStats').innerText);
