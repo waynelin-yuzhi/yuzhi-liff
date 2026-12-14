@@ -85,6 +85,8 @@ function mock(b) {
   if (app && app.op === 'send') { CTRL.attReqs.push(app); return CTRL.sendMode === 'unknown' ? { ok: false, error: 'weird_error' } : CTRL.sendFail ? { ok: false, error: 'not_found', detail: '找不到這張稿' } : { ok: true, status: '已核可' }; }
   if (app && app.op === 'reply') { CTRL.attReqs.push(app); return CTRL.replyMode === 'unknown' ? { ok: false, error: 'weird_error' } : { ok: true, sentTo: app.contactId, imagesSent: (app.attachments || []).length }; }
   if (app && app.op === 'reject') return { ok: true };
+  if (b.compose) { CTRL.composeReqs = (CTRL.composeReqs || []).concat([b.compose]); return { ok: true, runId: 'r-brief' }; }
+  if (b.media && b.media.op === 'upload' && CTRL.dupUrl) return { ok: true, url: CTRL.dupUrl, preview: CTRL.dupUrl, kind: 'image', name: 'dup.jpg' };
   if (b.media && b.media.op === 'upload') { CTRL.up = (CTRL.up || 0) + 1; return { ok: true, url: 'https://example.test/u' + CTRL.up + '.jpg', preview: 'https://example.test/u' + CTRL.up + '.jpg', kind: 'image', name: 'u' + CTRL.up + '.jpg' }; }
   return { ok: false, error: 'op_invalid' };   // appConfig、csStats 等新接口：模擬後端還沒上線
 }
@@ -470,6 +472,48 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   const k3 = await thumbs2();
   ok(k1 && k2.d === 0 && k2.c === 2 && k3.d === 2 && k3.c === 0, '稿區變成擬稿中再變回有稿：縮圖一直看得到（輸入列兩張→稿裡兩張）');
   await page.evaluate(() => { ATT.list = []; });
+  // 主動聯繫：需求交出去後照片移出清單；稿自帶的照片不會再被清單重複送
+  await page.evaluate(() => document.getElementById('back').click()); await run(500);
+  await page.evaluate((c) => openThread(c), B); await run(7000);
+  await addPhotos('manualAtt', 1);
+  await page.evaluate(() => { document.getElementById('btnBrief').click(); document.getElementById('briefText').value = '提醒明天到場，附照片'; document.getElementById('briefSend').click(); }); await run(1500);
+  const br = await page.evaluate(() => ({ n: ATT.list.length, th: document.querySelectorAll('#att-draft .it, #att-compose .it').length }));
+  ok(((CTRL.composeReqs || [])[0] || {}).attachments.length === 1 && br.n === 0 && br.th === 0, '主動聯繫：照片跟著需求交出去後移出清單，畫面不留');
+  await page.evaluate(() => document.getElementById('back').click()); await run(500);
+  pend.id = 'AP-21'; pend.images = ['https://example.test/dup.jpg']; await page.evaluate((c) => { OV.at = 0; openThread(c); }, A); await run(7000);
+  CTRL.dupUrl = 'https://example.test/dup.jpg'; await addPhotos('manualAtt', 1); CTRL.dupUrl = '';
+  CTRL.attReqs = []; await page.evaluate(() => document.getElementById('btnSend').click()); await run(2000);
+  const dupN = await page.evaluate(() => ATT.list.length);
+  ok(dupN === 0 && ((CTRL.attReqs[0] || {}).attachments || []).length === 0, '清單裡跟稿自帶照片相同的不再重複送');
+  pend.images = [];
+  // 結果回來前切到別位、而且確定失敗：照片存進那位自己的暫存，回來時放回
+  pend.id = 'AP-22'; await page.evaluate((c) => { OV.at = 0; openThread(c); }, A); await run(7000);
+  await addPhotos('manualAtt', 2);
+  let relX; CTRL.sendHold2 = new Promise((r) => { relX = r; }); CTRL.sendFail = true;
+  await page.evaluate(() => document.getElementById('btnSend').click()); await run(500);
+  await page.evaluate(() => document.getElementById('back').click()); await run(300);
+  await page.evaluate((c) => openThread(c), B); await run(3000);
+  relX(); CTRL.sendHold2 = null; await run(2000); CTRL.sendFail = false;
+  const away = await page.evaluate((c) => ({ here: ATT.list.length, note: sessionStorage.getItem('yz_note:' + c) || '' }), A);
+  await page.evaluate(() => document.getElementById('back').click()); await run(300);
+  await page.evaluate((c) => openThread(c), A); await run(7000);
+  const backA = await page.evaluate(() => ({ n: ATT.list.length, th: document.querySelectorAll('#att-draft .it, #att-compose .it').length }));
+  ok(away.here === 0 && /2 張照片還在/.test(away.note) && backA.n === 2 && backA.th === 2, '已切走時確定失敗：照片不進別位的清單，留言寫明還在；回到那位時放回畫面');
+  // 結果不明 → 確定沒送出：每次畫紅框都把照片放回（換人再回來也在），紅框寫張數；送出鈕字尾跟著清單
+  CTRL.sendMode = 'unknown';
+  await page.evaluate(() => document.getElementById('btnSend').click()); await run(1000);
+  const sfx = await page.evaluate(() => document.getElementById('btnSend') ? document.getElementById('btnSend').textContent : '');
+  ok(!/（含/.test(sfx), '稿送出結果不明而稿還在：送出鈕不再寫含幾張（清單已空）');
+  CTRL.sendMode = '';
+  await run(8 * 60000);
+  const ns1 = await page.evaluate(() => ({ st: (document.getElementById('unsureNote') || {}).getAttribute ? document.getElementById('unsureNote').getAttribute('data-st') : '', txt: (document.getElementById('unsureNote') || {}).innerText || '', n: ATT.list.length }));
+  await page.evaluate(() => document.getElementById('back').click()); await run(300);
+  await page.evaluate((c) => openThread(c), B); await run(3000);
+  await page.evaluate(() => document.getElementById('back').click()); await run(300);
+  await page.evaluate((c) => openThread(c), A); await run(9000);
+  const ns2 = await page.evaluate(() => ({ txt: (document.getElementById('unsureNote') || {}).innerText || '', st: document.getElementById('unsureNote') ? document.getElementById('unsureNote').getAttribute('data-st') : '', n: ATT.list.length, th: document.querySelectorAll('#att-draft .it, #att-compose .it').length }));
+  ok(ns2.st === 'notSent' && /這次含 2 張照片/.test(ns2.txt) && ns2.n === 2 && ns2.th === 2, '確定沒送出：紅框寫張數、照片放回；換人再回來照片還在');
+  await page.evaluate((c) => { ATT.list = []; localStorage.removeItem('yz_unsure:' + c); }, A);
   CTRL.acceptDialogs = false;
   const thumbs = [...html.matchAll(/render\/image\/public\/'\) \+ '\?width=\d+([^']*)'/g)];
   ok(thumbs.length >= 2 && thumbs.every((m) => /&resize=contain/.test(m[1])) && !/\.att \.it img\{[^}]*object-fit:cover/.test(html), '自己組的縮圖網址都帶 resize=contain（照片不裁切），附件縮圖不用 cover');
