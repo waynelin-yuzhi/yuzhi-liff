@@ -1566,7 +1566,7 @@ body.ln-open{overflow:hidden}
     if (normTxt(el.value) && normTxt(el.value) !== normTxt(text) && !confirm('框裡現在的字會被換掉，要換嗎？')) return false;
     el.value = text; return true;
   }
-  function unsureHtml(u, clue, idp) { return esc(u.msg || UNSURE_MSG) + clue + (u.att && u.att.length ? '（這次含 ' + esc(attCountText(u.att)) + '）' : '') + '：<div style="margin:4px 0;padding:6px;background:var(--danger-bg);border-radius:4px;white-space:pre-wrap;color:var(--body)">' + esc(u.text) + '</div><a href="#" id="' + idp + 'Ok">已經送到了（清掉這段）</a>　<a href="#" id="' + idp + 'Back">沒送到，貼回框裡</a>' + (u.msg ? '' : '　<a href="#" id="' + idp + 'Re">重新確認</a>'); }   // LINE 沒回應的不給重新確認：那種情況系統不寫對話紀錄，查也查不出來
+  function unsureHtml(u, clue, idp) { return esc(u.msg || UNSURE_MSG) + clue + (u.att && u.att.length ? '（這次含 ' + esc(attCountText(u.att)) + '，結果確認前不會再送）' : '') + '：<div style="margin:4px 0;padding:6px;background:var(--danger-bg);border-radius:4px;white-space:pre-wrap;color:var(--body)">' + esc(u.text) + '</div><a href="#" id="' + idp + 'Ok">已經送到了（清掉這段）</a>　<a href="#" id="' + idp + 'Back">沒送到，貼回框裡</a>' + (u.msg ? '' : '　<a href="#" id="' + idp + 'Re">重新確認</a>'); }   // LINE 沒回應的不給重新確認：那種情況系統不寫對話紀錄，查也查不出來
   function bindRecheck(id, cid) { var a = document.getElementById(id); if (a) a.onclick = function (ev) { ev.preventDefault(); RECHECK.at[cid] = 0; a.textContent = unsureRecheck(cid) ? '確認中…' : '重新確認'; }; }
   function resendReadyHtml(d) {   // 按過「再送一次」之後紅框的字：框裡是什麼就寫什麼（上次的內容或他後來改的；上次的預定時間／上次是立刻送／他後來填的或清空的）
     var last = d.publishAt ? '上次是 ' + esc(d.publishAt) : (d.sentNow ? '上次是立刻送' : '');
@@ -1576,7 +1576,7 @@ body.ln-open{overflow:hidden}
       : d.atCleared ? '；預定時間已清空，會立刻送（' + last + '）'
       : (d.sentNow && !d.publishAt) ? '；上次是立刻送，預定時間已清空'
       : (mine && sameAt) ? '；預定時間是上次的 ' + esc(d.publishAt) : '';
-    return '<b>確定沒有送出</b>：' + head + when + (d.att && d.att.length ? '；這次含 ' + attCountText(d.att) + '沒有送出，按送出會一起送' : '') + '，確認後按送出。';
+    return '<b>確定沒有送出</b>：' + head + when + (d.att && d.att.length ? '；這次含 ' + attCountText(d.att) + '也沒有送出，再送一次只會送文字，要附照片請按「把照片放回附件」或重新附加' : '') + '，確認後按送出。';
   }
   function resendSync(cid, ap, fn) {   // 按過「再送一次」之後他又改了東西：記進不明紀錄，之後重畫、換人再回來、整頁重開都以他最後改的為準；紅框文字跟著更新
     try {
@@ -1601,7 +1601,7 @@ body.ln-open{overflow:hidden}
     if (m && mm && !document.getElementById('unsMOk')) {
       mm.innerHTML = unsureHtml(m, sameMsgClue(t, m), 'unsM');
       document.getElementById('unsMOk').onclick = function (ev) { ev.preventDefault(); unsureClear(cid, 'manual'); var mt = document.getElementById('manualText'); if (mt && normTxt(mt.value) === normTxt(m.text)) mt.value = ''; var e = document.getElementById('manualMsg'); if (e) e.textContent = ''; stashSave(); };
-      document.getElementById('unsMBack').onclick = function (ev) { ev.preventDefault(); if (!pasteBack(document.getElementById('manualText'), m.text)) return; attBack(m.att, cid); unsureClear(cid, 'manual'); var e = document.getElementById('manualMsg'); if (e) e.textContent = '已貼回，確認對話紀錄沒有這則再按發送。'; stashSave(); };
+      document.getElementById('unsMBack').onclick = function (ev) { ev.preventDefault(); if (!pasteBack(document.getElementById('manualText'), m.text)) return; unsureClear(cid, 'manual'); var e = document.getElementById('manualMsg'); if (e) e.textContent = '已貼回，確認對話紀錄沒有這則再按發送。'; stashSave(); };
       bindRecheck('unsMRe', cid);
     }
     var d = o.draft; if (!d) { var un0 = document.getElementById('unsureNote'); if (un0) un0.remove(); return; }
@@ -1622,7 +1622,7 @@ body.ln-open{overflow:hidden}
     var box = document.createElement('div'); box.id = 'unsureNote'; box.setAttribute('data-st', state); box.className = 'small'; box.style.cssText = 'margin-top:8px;padding:8px 10px;border:1px solid var(--danger-ink);border-radius:8px;background:var(--danger-bg);color:var(--danger-ink)';
     if (state === 'notSent') {   // 確定沒送：留紅框、給再送一次（照樣走送出前的確認視窗）
       var ready = function () { return resendReadyHtml(d); };
-      box.innerHTML = (d.resend ? ready() : '<b>確定沒有送出</b>：這張稿還在待核可，客戶沒有收到' + (d.att && d.att.length ? '（這次含 ' + attCountText(d.att) + '沒有送出）' : '') + '。<a href="#" id="unsDAgain" style="color:var(--danger-ink);font-weight:600">再送一次' + (d.att && d.att.length ? '（含 ' + attCountText(d.att) + '）' : '') + '</a>') + (d.att && d.att.length ? '　<a href="#" id="unsDAttBack" style="color:var(--danger-ink)">把照片放回附件</a>' : ''); pb.insertBefore(box, pb.firstChild);
+      box.innerHTML = (d.resend ? ready() : '<b>確定沒有送出</b>：這張稿還在待核可，客戶沒有收到。' + (d.att && d.att.length ? '這次含 ' + attCountText(d.att) + '也沒有送出。再送一次只會送文字；要附照片請按下面「把照片放回附件」或重新附加。' : '') + '<a href="#" id="unsDAgain" style="color:var(--danger-ink);font-weight:600">再送一次</a>') + (d.att && d.att.length ? '<div style="margin-top:4px"><a href="#" id="unsDAttBack" style="color:var(--danger-ink);font-weight:600">把照片放回附件</a></div>' : ''); pb.insertBefore(box, pb.firstChild);
       var ab = document.getElementById('unsDAttBack'); if (ab) ab.onclick = function (ev) { ev.preventDefault(); attBack(d.att, cid); try { var oB = unsureGet(cid); if (oB.draft) { oB.draft.att = []; localStorage.setItem('yz_unsure:' + cid, JSON.stringify(oB)); } } catch (eB) {} d.att = []; box.innerHTML = d.resend ? ready() : '<b>確定沒有送出</b>：這張稿還在待核可，客戶沒有收到。照片已放回附件。<a href="#" id="unsDAgain" style="color:var(--danger-ink);font-weight:600">再送一次</a>'; var ag2 = document.getElementById('unsDAgain'); if (ag2 && againFn) ag2.onclick = againFn; };   // 他自己按才放回，並清掉紀錄裡那批，之後重送不會再帶
       var againFn = null, ag = document.getElementById('unsDAgain'); if (ag) ag.onclick = againFn = function (ev) {   // 只把上次的字與預定時間放回框裡，由他自己按送出；標記等送出真的發出去才清
         ev.preventDefault(); var ta = document.getElementById('draft');
@@ -1664,7 +1664,7 @@ body.ln-open{overflow:hidden}
     };
     document.getElementById('unsDBack').onclick = function (ev) { ev.preventDefault(); var ta = document.getElementById('draft'); var toDraft = !!(ta && shownAp() === d.ap && !d.approved);   /* 已核可的稿不能再送：一律貼到手動回覆框 */   // 稿區是另一張稿：貼到手動回覆框，不貼進新稿
       if (!pasteBack(toDraft ? ta : document.getElementById('manualText'), d.text)) return;
-      if (toDraft && ta.oninput) ta.oninput(); attBack(d.att, cid); unsureClear(cid, 'draft'); box.remove(); stashSave(); };
+      if (toDraft && ta.oninput) ta.oninput(); unsureClear(cid, 'draft');   /* 只貼回文字；照片要在確定沒送出時按「把照片放回附件」 */ box.remove(); stashSave(); };
   }
   // 結果不明的自動回查（2026-11-20）：回到前景、整頁重載、標記後幾秒各查一次。只重抓對話串與待核可（唯讀），絕不重送
   var RECHECK = { at: {} }, MDONE = {};
@@ -2681,8 +2681,8 @@ body.ln-open{overflow:hidden}
         else if (confirm('確定現在就送給客戶？')) nightOk = true;
         else return;
       }
-      if (!confirm((at ? '排程在 ' + at + ' ' : (nightOk ? '現在（靜默時段）' : '現在')) + (edited && !isPay ? '用修改後的版本送出？客服會學這次修改。' : '送出這則給客戶？') + (function () { var u0 = unsureGet(cur).draft, all = ATT.list.concat(u0 && u0.ap === p.id && Array.isArray(u0.att) ? u0.att : []); return all.length ? '\n\n會一起送 ' + attCountText(all) + '。' : ''; })())) return; busy(this, true, '送出中'); SENDLK.at = Date.now(); inflightOn('ap:' + p.id, this); localSendOn(p.id); var uPrev = unsureGet(cur).draft, recAtt = []; if (uPrev && uPrev.ap === p.id) { recAtt = Array.isArray(uPrev.att) ? uPrev.att : []; unsureClear(cur, 'draft'); var unB = document.getElementById('unsureNote'); if (unB) unB.remove(); }   /* 這張稿的不明紀錄：任何一次送出都視同重送，帶上紀錄裡的照片並當下清掉紀錄，之後重畫不會再放回或再送 */   /* 「確定沒送、再送一次」的標記：送出真的發出去才清 */ document.getElementById('pendMsg').textContent = '送出中，結果回來前不用再按。'; var sendBtn = this;
-      var cid0 = cur, taTxt = String(ta.value || ''), sentTxt = edited ? taTxt : p.text, attD = (function () { var seen = {}, out = []; recAtt.concat(attTake()).forEach(function (a) { if (a && a.url && !seen[a.url] && (p.images || []).indexOf(a.url) < 0) { seen[a.url] = 1; out.push(a); } }); return out; })();   // 這一批移出清單交給這一次送出保管   // 按下當時就記住是哪位、送了什麼：回應回來時他可能已切到別位（2026-11-18 第四輪審查）
+      if (!confirm((at ? '排程在 ' + at + ' ' : (nightOk ? '現在（靜默時段）' : '現在')) + (edited && !isPay ? '用修改後的版本送出？客服會學這次修改。' : '送出這則給客戶？') + (ATT.list.length ? '\n\n會一起送 ' + attCountText(ATT.list) + '。' : ''))) return; busy(this, true, '送出中'); SENDLK.at = Date.now(); inflightOn('ap:' + p.id, this); localSendOn(p.id); var uPrev = unsureGet(cur).draft; if (uPrev && uPrev.ap === p.id && uPrev.resend) { unsureClear(cur, 'draft'); var unB = document.getElementById('unsureNote'); if (unB) unB.remove(); }   /* 「確定沒送、再送一次」的標記：送出真的發出去才清（不明紀錄裡的照片一律不帶） */   /* 「確定沒送、再送一次」的標記：送出真的發出去才清 */ document.getElementById('pendMsg').textContent = '送出中，結果回來前不用再按。'; var sendBtn = this;
+      var cid0 = cur, taTxt = String(ta.value || ''), sentTxt = edited ? taTxt : p.text, attD = attTake().filter(function (a) { return (p.images || []).indexOf(a.url) < 0; });   // 只送清單裡現有的；結果不明那批永遠不再帶出   // 這一批移出清單交給這一次送出保管   // 按下當時就記住是哪位、送了什麼：回應回來時他可能已切到別位（2026-11-18 第四輪審查）
       var pmNow = function () { return (cur === cid0 && document.getElementById('pendMsg')) || awaySink(cid0, 'pend'); };   // 還在這位就寫畫面；已切走就存成那位的結果留言
       var pm = pmNow(), here = function () { return cur === cid0; };
       run('csInboxSend', [{ apId: p.id, contactId: cid0, text: edited ? taTxt : null, publishAt: at, attachments: attD, nightOk: nightOk, keepMods: modKeep(), keepReminder: (function () { var rk = document.getElementById('remKeep'); return rk ? !!rk.checked : false; })() }], function (r) {
@@ -2737,6 +2737,7 @@ body.ln-open{overflow:hidden}
         var stB = String(r.detail || '').replace(/^目前狀態\s*/, '').trim();
         pm.textContent = r.error === 'bad_status' ? (/發佈中/.test(stB) ? '這張稿正在送出中，這次沒有再送一次。請稍後看對話紀錄，不要補發。' : ('這張稿目前狀態是「' + stB + '」' + (/已核可|已發佈|已排程|已發送/.test(stB) ? '，代表先前已經送出或排好了，這次沒有再送一次。請看對話紀錄，不要補發。' : '，這次沒有送。')))
           : r.error === 'not_found' ? '找不到這張稿，這次沒有送。' : ('沒有送出：' + String(r.detail || r.error) + '。稿還在待核可。');
+        if (attD.length) pm.textContent += '（這次附的 ' + attCountText(attD) + '沒有送出，還在附件裡）';
         return;
       }   // 送出前就被擋下：講原因（textContent 寫入）
       unsureMark(cid0, 'draft', sentTxt, p.id, 'ap', tSend, { publishAt: at || '', sentNow: !at, att: attD }); if (here()) pm.textContent = '這次沒有收到確定結果，可能已經送到客戶，正在重新確認（對話紀錄有我方那則＝已送出）…'; else toast('（' + cname(cid0) + '）送出沒有收到確定結果，回到這位時請先確認再決定'); laterRefresh(cid0, null, 3000);

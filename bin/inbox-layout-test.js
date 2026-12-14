@@ -83,7 +83,7 @@ function mock(b) {
   if (app && app.op === 'ownerAskList') return { ok: true, items: [{ id: 'q-A', contactId: A, name: '甲客戶', question: '下週二下午可以嗎？', customerText: '請問下週可以來嗎', apId: 'AP-1', askedAt: '2026-12-14T01:00:00Z', messageId: '501' }, { id: 'q-F', contactId: F, name: '庚客戶', question: '資料要寄到哪裡？', customerText: '資料寄了', apId: 'AP-2', askedAt: '2026-12-14T01:05:00Z', messageId: '502' }], total: 2 };
   if (app && app.op === 'ownerChatSend') { CTRL.sends.push(app); if (CTRL.askClosedOk && app.askId) return { ok: true, messageId: '990', reply: '這件已經處理了', ask: { closed: true } }; if (CTRL.askClosed && app.askId) return { ok: false, error: 'ask_closed', message: '這件已經處理了，這句還沒送出。' }; if (!app.askId && !app.noAsk && app.text === '好') return { ok: true, messageId: '601', reply: '你是在回答哪一位？', ask: { needPick: true, choices: [{ askId: 'q-A', name: '甲客戶', question: '下週二下午可以嗎？' }, { askId: 'q-F', name: '庚客戶', question: '資料要寄到哪裡？' }, { askId: 'none', name: '都不是，我在講別的事' }] } }; return { ok: true, messageId: String(700 + CTRL.sends.length), reply: '好，我照這樣重擬。', learnOffer: app.askId ? { askId: app.askId, offerId: 'o' + CTRL.sends.length } : null }; }
   if (app && app.op === 'ownerAskLearn') { CTRL.learns.push(app); return { ok: true, status: 'saved' }; }
-  if (app && app.op === 'send') { CTRL.attReqs.push(app); return CTRL.sendMode === 'unknown' ? { ok: false, error: 'weird_error' } : CTRL.sendFail ? { ok: false, error: 'not_found', detail: '找不到這張稿' } : { ok: true, status: '已核可' }; }
+  if (app && app.op === 'send') { CTRL.attReqs.push(app); return CTRL.sendMode === 'unknown' ? { ok: false, error: 'weird_error' } : CTRL.sendMode === 'bad' ? { ok: false, error: 'bad_status', detail: '目前狀態 已核可' } : CTRL.sendFail ? { ok: false, error: 'not_found', detail: '找不到這張稿' } : { ok: true, status: '已核可' }; }
   if (app && app.op === 'reply') { CTRL.attReqs.push(app); return CTRL.replyMode === 'unknown' ? { ok: false, error: 'weird_error' } : { ok: true, sentTo: app.contactId, imagesSent: (app.attachments || []).length }; }
   if (app && app.op === 'reject') return { ok: true };
   if (b.compose) { CTRL.composeReqs = (CTRL.composeReqs || []).concat([b.compose]); return { ok: true, runId: 'r-brief' }; }
@@ -453,7 +453,7 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   const u2 = await page.evaluate(() => ATT.list.length);
   await page.evaluate(() => document.getElementById('unsMBack').click()); await run(500);
   const u3 = await page.evaluate(() => ({ n: ATT.list.length, th: document.querySelectorAll('#att-draft .it, #att-compose .it').length }));
-  ok(u2 === 0 && u3.n === 2 && u3.th === 2, '結果不明之後判定沒有送出：兩張照片回到清單與畫面');
+  ok(u2 === 0 && u3.n === 0 && u3.th === 0, '結果不明之後按「沒送到，貼回框裡」：只貼回文字，照片不自動帶回');
   CTRL.replyMode = ''; CTRL.sendMode = '';
   await page.evaluate(() => { ATT.list = []; }); await page.evaluate(() => document.getElementById('back').click()); await run(500);
   // 稿送出還在等時按底部發送：不會送第二次
@@ -518,22 +518,45 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   await page.evaluate(() => document.getElementById('back').click()); await run(300);
   await page.evaluate((c) => openThread(c), A); await run(9000);
   const ns2 = await page.evaluate(() => ({ txt: (document.getElementById('unsureNote') || {}).innerText || '', st: document.getElementById('unsureNote') ? document.getElementById('unsureNote').getAttribute('data-st') : '', n: ATT.list.length, th: document.querySelectorAll('#att-draft .it, #att-compose .it').length }));
-  ok(ns2.st === 'notSent' && /這次含 2 張照片沒有送出/.test(ns2.txt) && /再送一次（含 2 張照片）/.test(ns2.txt) && ns2.n === 0 && ns2.th === 0, '確定沒送出：照片不自動放回清單，紅框寫這次含 2 張照片沒有送出、再送一次含 2 張');
-  // 擋件情境：紅框還在時直接按稿的送出（後台卡住）→ 切走再回來：清單空、沒有確定沒送出的框 → 送出成功後清單空、下一則手動回覆不帶照片
-  let relY; CTRL.sendHold2 = new Promise((r) => { relY = r; }); CTRL.attReqs = [];
-  await page.evaluate(() => document.getElementById('btnSend').click()); await run(500);
-  await page.evaluate(() => document.getElementById('back').click()); await run(300);
-  await page.evaluate((c) => openThread(c), B); await run(3000);
+  ok(ns2.st === 'notSent' && /這次含 2 張照片也沒有送出。再送一次只會送文字/.test(ns2.txt) && !/再送一次（含/.test(ns2.txt) && ns2.n === 0 && ns2.th === 0, '確定沒送出：照片不自動放回，紅框照實寫再送一次只會送文字');
+  // 「再送一次」不帶紀錄裡的照片
+  CTRL.attReqs = [];
+  await page.evaluate(() => document.getElementById('unsDAgain').click()); await run(300);
+  const hasBack = await page.evaluate(() => !!document.getElementById('unsDAttBack'));
+  await page.evaluate(() => document.getElementById('btnSend').click()); await run(3000);
+  const rs = (CTRL.attReqs.filter((x) => x.op === 'send')[0]) || {};
+  ok(rs.op === 'send' && (rs.attachments || []).length === 0 && await page.evaluate(() => ATT.list.length === 0), '「再送一次」送出時不帶紀錄裡的照片');
+  await page.evaluate((c) => { ATT.list = []; localStorage.removeItem('yz_unsure:' + c); }, A);
+  // 「把照片放回附件」只在確定沒送出時出現，按了放回一次、再按沒有第二次
+  pend.id = 'AP-23'; await page.evaluate((c) => { OV.at = 0; document.getElementById('back').click(); }); await run(300);
+  await page.evaluate((c) => openThread(c), A); await run(7000);
+  await addPhotos('manualAtt', 2); CTRL.sendMode = 'unknown';
+  await page.evaluate(() => document.getElementById('btnSend').click()); await run(9000); CTRL.sendMode = '';
+  const pb0 = await page.evaluate(() => ({ st: document.getElementById('unsureNote') ? document.getElementById('unsureNote').getAttribute('data-st') : '', btn: !!document.getElementById('unsDAttBack') }));
+  await run(8 * 60000);
   await page.evaluate(() => document.getElementById('back').click()); await run(300);
   await page.evaluate((c) => openThread(c), A); await run(9000);
-  const mid = await page.evaluate(() => ({ n: ATT.list.length, box: !!document.querySelector('#unsureNote[data-st="notSent"]') }));
-  relY(); CTRL.sendHold2 = null; await run(3000);
-  const sentAtt = ((CTRL.attReqs.filter((x) => x.op === 'send')[0]) || {}).attachments || [];
-  const after = await page.evaluate(() => ATT.list.length);
+  const pb1 = await page.evaluate(() => ({ st: document.getElementById('unsureNote') ? document.getElementById('unsureNote').getAttribute('data-st') : '', btn: !!document.getElementById('unsDAttBack') }));
+  await page.evaluate(() => document.getElementById('unsDAttBack').click()); await run(300);
+  const pb2 = await page.evaluate(() => ({ n: ATT.list.length, btn: !!document.getElementById('unsDAttBack') }));
+  await page.evaluate(() => document.getElementById('back').click()); await run(300);
+  await page.evaluate((c) => openThread(c), A); await run(9000);
+  const pb3 = await page.evaluate(() => ({ n: ATT.list.length, btn: !!document.getElementById('unsDAttBack') }));
+  ok(pb0.st !== 'notSent' && !pb0.btn && pb1.st === 'notSent' && pb1.btn && pb2.n === 2 && !pb2.btn && !pb3.btn && pb3.n === 0, '「把照片放回附件」只在確定沒送出時出現；按了放回一次，之後不會再出現或再放回');
+  await page.evaluate((c) => { ATT.list = []; localStorage.removeItem('yz_unsure:' + c); }, A);
+  // 擋件情境：帶照片送出逾時 → 直接再按稿的送出 → 後台回先前已送出 → 清單裡沒有第一次那批 → 下一則手動回覆不帶照片
+  pend.id = 'AP-24'; await page.evaluate(() => { OV.at = 0; document.getElementById('back').click(); }); await run(300);
+  await page.evaluate((c) => openThread(c), A); await run(7000);
+  await addPhotos('manualAtt', 2); CTRL.sendMode = 'unknown';
+  await page.evaluate(() => document.getElementById('btnSend').click()); await run(9000);
+  CTRL.sendMode = 'bad'; CTRL.attReqs = [];
+  await page.evaluate(() => document.getElementById('btnSend').click()); await run(3000); CTRL.sendMode = '';
+  const bs2 = ((CTRL.attReqs.filter((x) => x.op === 'send')[0]) || {}).attachments || [];
+  const left = await page.evaluate(() => ATT.list.length);
   CTRL.attReqs = [];
   await page.evaluate(() => { document.getElementById('manualText').value = '下一則'; document.getElementById('manualSend').click(); }); await run(2000);
-  const nextR = (CTRL.attReqs.filter((x) => x.op === 'reply').pop() || {});
-  ok(sentAtt.length === 2 && mid.n === 0 && !mid.box && after === 0 && nextR.op === 'reply' && (nextR.attachments || []).length === 0, '紅框在時直接按送出：帶上紀錄裡兩張並當下清掉紀錄；送出中切走再回來清單空、沒有紅框；成功後下一則不帶照片');
+  const nx = (CTRL.attReqs.filter((x) => x.op === 'reply').pop() || {});
+  ok(bs2.length === 0 && left === 0 && nx.op === 'reply' && (nx.attachments || []).length === 0, '擋件情境：逾時後直接再按送出、後台回先前已送出：第一次那批不會回到清單，下一則不帶照片');
   await page.evaluate((c) => { ATT.list = []; localStorage.removeItem('yz_unsure:' + c); }, A);
   CTRL.acceptDialogs = false;
   const thumbs = [...html.matchAll(/render\/image\/public\/'\) \+ '\?width=\d+([^']*)'/g)];
