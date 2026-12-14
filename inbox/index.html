@@ -1302,7 +1302,7 @@ body.ln-open{overflow:hidden}
     if (OV.stale) return null;
     var mine = ovPendingAll(cid), ovp = mine[0];
     if (!ovp || !ovp.text) return null;
-    return { id: ovp.id, ts: ovp.ts, from: ovp.from, title: ovp.title, text: ovp.text, context: ovp.context || '', brief: ovp.brief || '', confidence: ovp.confidence, cards: [], mods: ovp.mods || [], queued: mine.length - 1, attach: Number(ovp.attach || ovp.cards || 0), publishAt: ovp.publishAt || '', suggestAt: ovp.suggestAt || '', images: ovp.images || [], fileLines: ovp.fileLines || [], quickReplies: ovp.quickReplies || [], ownerQuestions: ovp.ownerQuestions || [], askIds: ovp.askIds || [], alertLines: ovp.alertLines || [], payNotice: ovp.payNotice || null, attachWarnings: ovp.attachWarnings, inheritedFrom: ovp.inheritedFrom, linkCard: ovp.linkCard || null, proposalLinks: ovp.proposalLinks || [], policy: ovp.policy || null, exec: ovp.exec || null, reminder: ovp.reminder || null, addendum: ovp.addendum || null, addendumList: ovp.addendumList || [] };   // 放行等級、送出同時、提醒也帶上：第一次打開就看得到（盤點 B3 第 1 條）
+    return { id: ovp.id, ts: ovp.ts, from: ovp.from, title: ovp.title, text: ovp.text, context: ovp.context || '', brief: ovp.brief || '', confidence: ovp.confidence, cards: [], mods: ovp.mods || [], queued: mine.length - 1, attach: Number(ovp.attach || ovp.cards || 0), publishAt: ovp.publishAt || '', suggestAt: ovp.suggestAt || '', images: ovp.images || [], fileLines: ovp.fileLines || [], quickReplies: ovp.quickReplies || [], ownerQuestions: ovp.ownerQuestions || [], askIds: ovp.askIds || [], askMessageIds: ovp.askMessageIds || [], alertLines: ovp.alertLines || [], payNotice: ovp.payNotice || null, attachWarnings: ovp.attachWarnings, inheritedFrom: ovp.inheritedFrom, linkCard: ovp.linkCard || null, proposalLinks: ovp.proposalLinks || [], policy: ovp.policy || null, exec: ovp.exec || null, reminder: ovp.reminder || null, addendum: ovp.addendum || null, addendumList: ovp.addendumList || [] };   // 放行等級、送出同時、提醒也帶上：第一次打開就看得到（盤點 B3 第 1 條）
   }
   // 「正在編輯」一律掃描畫面上的輸入元件，不靠寫死的 id 清單：新加的欄位才不會漏（2026-11-18 Wayne 回報改到一半被重畫）
   var REGION_BOX = { dossier: 'dossier', pend: 'pendBox', compose: 'manualBox' };
@@ -2607,7 +2607,7 @@ body.ln-open{overflow:hidden}
     var cl = document.getElementById('cardsLazy');
     if (cl) cl.ontoggle = function () { if (!cl.open || cl.getAttribute('data-loaded')) return; cl.setAttribute('data-loaded', '1'); var cb0 = document.getElementById('cardsBox'); if (cb0) cb0.innerHTML = '<span class="spin"></span>載入中…小卡預覽要向後台取，後台慢的時候會等比較久。預覽只是給你看的，載不出來不影響送出。'; var cfail = function (m) { var b = document.getElementById('cardsBox'); if (!b) return; cl.removeAttribute('data-loaded'); b.innerHTML = esc(m) + ' <a href="#" id="cardsRetry">再試一次</a>'; var rt = document.getElementById('cardsRetry'); if (rt) rt.onclick = function (ev) { ev.preventDefault(); cl.ontoggle(); }; }; api({ app: { op: 'cardsPreview', apId: p.id } }).then(function (r) { var box = document.getElementById('cardsBox'); if (!box) return; if (!r || !r.ok) { cfail('小卡預覽讀取失敗（' + friendlyErr((r && (r.detail || r.error)) || '後台沒回應') + '）。'); return; } p.cards = r.cards || []; box.innerHTML = p.cards.map(function (cd) { return '<div class="small muted" style="margin-top:6px">' + esc(cd.title || '') + '</div>' + (cd.img && String(cd.img).indexOf('data:image/') === 0 ? '<img src="' + esc(cd.img) + '" style="max-width:240px;border:1px solid var(--line);border-radius:6px">' : (cd.html ? '<div style="border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--surface);max-width:330px">' + cd.html + '</div>' : '')); }).join('') || '（沒有可預覽的小卡）'; }).catch(function (e) { cfail('小卡預覽讀取失敗（' + friendlyErr(e && e.message) + '）。'); }); };
     bindAddArea(p); bindDraftV2(t, p);
-    var dag = document.getElementById('dmAskGo'); if (dag) dag.onclick = function () { yzOc.openAsk(String(p.askIds[0]), '', t.contactId); };
+    var dag = document.getElementById('dmAskGo'); if (dag) dag.onclick = function () { yzOc.openAsk(String(p.askIds[0]), String((p.askMessageIds || [])[0] || ''), t.contactId); };
     var ta = document.getElementById('draft'); ta.oninput = function () { if (isPay) payGate(); dirty = ta.value !== p.text; document.getElementById('btnSend').textContent = (dirty && !isPay ? '修改後送出' : '送出') + (p.exec && p.exec.short ? '並' + p.exec.short : ''); try { if (dirty) localStorage.setItem('yz_draft:' + cur, JSON.stringify({ ap: p.id, text: ta.value, at: Date.now() })); else localStorage.removeItem('yz_draft:' + cur); } catch (eLs) {} resendTextSync(cur, p.id, ta.value); };
     function payGate() { if (!isPay) return; var bs = document.getElementById('btnSend'), hint = document.getElementById('payHint'), blk = payBlocked(p.payNotice, ta.value); if (bs) bs.disabled = blk; if (hint) hint.style.display = blk ? '' : 'none'; document.querySelectorAll('.payPick').forEach(function (b) { var r = (p.payNotice.replies || []).filter(function (x) { return x.key === b.getAttribute('data-key'); })[0]; b.classList.toggle('on', !!r && ta.value === r.text); }); }
     if (isPay) {
@@ -4173,7 +4173,7 @@ var yzOc = (function () {
   }
   function normMsg(m) {
     var t = m.tier, o = { id: String(m.id || ''), role: m.role === 'user' ? 'user' : 'assistant', text: String(m.text == null ? '' : m.text), at: String(m.at || ''), mentions: arr(m.mentions), actions: arr(m.actions), actionItems: objs(m.actionItems),
-      proposals: objs(m.proposals), known: arr(m.known), pendingActions: arr(m.pendingActions), pendingActionItems: objs(m.pendingActionItems), pendingResults: objs(m.pendingResults), quotes: objs(m.quotes), calendarOffers: objs(m.calendarOffers), timedOut: !!m.timedOut, late: !!m.late, lateFor: String(m.lateFor || ''), error: !!m.error, ask: normAsk(m.ask), learnOffer: (m.learnOffer && typeof m.learnOffer === 'object' && m.learnOffer.askId) ? { askId: String(m.learnOffer.askId), offerId: String(m.learnOffer.offerId || ''), chosen: m.learnOffer.chosen ? String(m.learnOffer.chosen) : '' } : null };
+      proposals: objs(m.proposals), known: arr(m.known), pendingActions: arr(m.pendingActions), pendingActionItems: objs(m.pendingActionItems), pendingResults: objs(m.pendingResults), quotes: objs(m.quotes), calendarOffers: objs(m.calendarOffers), timedOut: !!m.timedOut, late: !!m.late, lateFor: String(m.lateFor || ''), error: !!m.error, askId: String(m.askId || (m.meta && m.meta.askId) || ''), ask: normAsk(m.ask), learnOffer: (m.learnOffer && typeof m.learnOffer === 'object' && m.learnOffer.askId) ? { askId: String(m.learnOffer.askId), offerId: String(m.learnOffer.offerId || ''), chosen: m.learnOffer.chosen ? String(m.learnOffer.chosen) : '' } : null };
     if (t && typeof t === 'object') { o.tier = String(t.used || ''); o.tierAuto = !!t.auto; } else o.tier = String(t || '');
     return o;
   }
@@ -4415,17 +4415,21 @@ var yzOc = (function () {
   function didSome(m) { return m.actions.length > 0 || m.actionItems.some(function (x) { return x && x.ok === true; }); }
   // 客服提問（2026-12-14，對話式「客服想問你」）：提問是 AI 討論裡帶 ask 的一則訊息；回答、選擇、要不要學都綁在各自的 askId 上。
   // 後端還沒有 ownerAskList 等動作時：等你回答列不顯示、首頁不顯示，訊息裡沒有 ask 就照舊畫。
-  var ASK_ST = { answered: '已回答', dismissed: '不用回答了', expired: '已過期（那張稿已處理或換了新稿）' };
+  var ASK_ST = { closed: '已處理', answered: '已回答', dismissed: '不用回答了', expired: '已過期（那張稿已處理或換了新稿）' };
   function normAsk(a) {
     if (!a || typeof a !== 'object') return null;
-    if (a.needPick) return { needPick: true, choices: objs(a.choices).filter(function (c) { return c.askId; }).slice(0, 6) };
+    if (a.needPick) return { needPick: true, pickedAskId: String(a.pickedAskId || ''), choices: objs(a.choices).filter(function (c) { return c.askId; }).slice(0, 6) };
     var qs = arr(a.questions).map(String).filter(Boolean).slice(0, 3); if (!qs.length && a.question) qs = [String(a.question)];
     return { id: String(a.id || ''), contactId: String(a.contactId || ''), name: String(a.name || ''), apId: String(a.apId || ''), customerMessageId: String(a.customerMessageId || ''), customerText: String(a.customerText || ''), questions: qs, status: String(a.status || 'open') };
   }
   function askById(id) { for (var i = S.msgs.length - 1; i >= 0; i--) { var a = S.msgs[i].ask; if (a && !a.needPick && a.id === id) return a; } return null; }
-  function askState(a) { var x = arr(S.asks).filter(function (y) { return y.id === a.id; })[0]; return (S.asksLoaded && !x && a.status === 'open') ? a.status : a.status; }
+  function askListOk() { return !!(S.asksLoaded && !S.askErr); }
+  function askOpenId(id) { return asksOpen().some(function (x) { return x.id === id; }); }
+  function askState(a) {   // 卡上顯示的狀態：後端說開著，但已讀到的提問清單裡沒有它＝已在別處處理
+    var st = a.status || 'open'; if (st === 'open' && askListOk() && !askOpenId(a.id)) return 'closed'; return st;
+  }
   function askCardHtml(m, i) {
-    var a = m.ask, st = a.status, open = st === 'open', who = a.name || (a.contactId ? cname(a.contactId) : '');
+    var a = m.ask, st = askState(a), open = st === 'open', who = a.name || (a.contactId ? cname(a.contactId) : '');
     var lines = String(a.customerText || ''), long = lines.split('\n').length > 3 || lines.length > 90;
     return '<div class="oc-ask' + (open ? '' : ' done') + '" data-askid="' + esc(a.id) + '">'
       + '<div class="oc-ask-h">' + (a.contactId ? '<a href="#" class="oc-ask-who oc-goto" data-cid="' + esc(a.contactId) + '">' + esc(who || '客戶') + '</a>' : '<span class="oc-ask-who">' + esc(who || '客戶') + '</span>') + (open ? '' : '<span class="oc-ask-st">' + esc(ASK_ST[st] || st) + '</span>') + '</div>'
@@ -4433,10 +4437,18 @@ var yzOc = (function () {
       + '<ol class="oc-ask-list">' + a.questions.map(function (q) { return '<li>' + esc(q) + '</li>'; }).join('') + '</ol>'
       + (open ? '<button type="button" class="btn small" data-askans="' + esc(a.id) + '">回答這件</button>' : '') + '</div>';
   }
+  function pickedOf(m, i) {   // 已選：後端記的 pickedAskId；或這則之後已經有帶編號的老闆訊息
+    if (m._picked) return m._picked; if (m.ask && m.ask.pickedAskId) return m.ask.pickedAskId;
+    for (var k = i + 1; k < S.msgs.length; k++) { var u = S.msgs[k]; if (u.role === 'user' && (u.askId || (u.payload && u.payload.askId))) return u.askId || u.payload.askId; }
+    return '';
+  }
   function pickHtml(m, i) {
     var a = m.ask; if (!a || !a.needPick || !a.choices.length) return '';
-    if (m._picked) { var c0 = a.choices.filter(function (c) { return c.askId === m._picked; })[0]; return '<div class="oc-act">已選：' + esc((c0 && (c0.name || c0.question)) || '那一件') + '</div>'; }
-    return '<div class="oc-btns oc-pick-ask">' + a.choices.map(function (c) { return '<button type="button" class="btn ghost small" data-askpick="' + esc(c.askId) + '" data-i="' + i + '">' + esc((c.name || '客戶') + (c.question ? '：' + String(c.question).slice(0, 24) : '')) + '</button>'; }).join('') + '</div>';
+    var got = pickedOf(m, i);
+    if (got) { var c0 = a.choices.filter(function (c) { return c.askId === got; })[0]; return '<div class="oc-act oc-picked">已選：' + esc((c0 && (c0.name || c0.question)) || '那一件') + '</div>'; }
+    var cs = askListOk() ? a.choices.filter(function (c) { return askOpenId(c.askId); }) : a.choices;   // 已經不是開著的不畫按鈕
+    if (!cs.length) return '<div class="oc-act">這幾件都已經處理了。</div>';
+    return '<div class="oc-btns oc-pick-ask">' + cs.map(function (c) { return '<button type="button" class="btn ghost small" data-askpick="' + esc(c.askId) + '" data-i="' + i + '">' + esc((c.name || '客戶') + (c.question ? '：' + String(c.question).slice(0, 24) : '')) + '</button>'; }).join('') + '</div>';
   }
   function learnHtml(m) {
     var o = m.learnOffer; if (!o || !o.askId) return '';
@@ -4446,11 +4458,13 @@ var yzOc = (function () {
   function asksOpen() { return arr(S.asks).filter(function (x) { return x && x.id && (!x.status || x.status === 'open'); }); }
   function loadAsks() {
     if (!S.owner || S.askOff) return Promise.resolve();
-    return call({ op: 'ownerAskList' }).then(function (d) {
-      if (d.ok === true && Array.isArray(d.items)) { S.asks = objs(d.items); S.asksLoaded = true; }
+    return S.askP = call({ op: 'ownerAskList' }).then(function (d) {
+      if (d.ok === true && Array.isArray(d.items)) { S.asks = objs(d.items); S.asksLoaded = true; S.askErr = false; }
       else if (d.ok === false && /op_invalid|unknown|not_supported/.test(String(d.error || ''))) { S.askOff = true; S.asks = []; }
-      renderAsks(); try { renderList(); } catch (e) {}
-    }, function () {});
+      else S.askErr = true;
+      if (S.answering && askListOk() && !askOpenId(S.answering.askId)) { S.answering = null; renderAnswering(); say('剛才在回的那件已經處理了。'); }
+      renderAsks(); if (S.open) render(false); try { renderList(); } catch (e) {}
+    }, function () { S.askErr = true; });
   }
   function renderAsks() {
     var el = $('ocAsks'), list = asksOpen(); if (!el) return;
@@ -4463,23 +4477,34 @@ var yzOc = (function () {
     el.innerHTML = a ? '<span>正在回：' + esc(a.name || '客戶') + '的提問</span><button type="button" id="ocAnsX" aria-label="不回這件了">取消</button>' : '';
   }
   function startAnswer(id) {
-    var a = askById(id) || arr(S.asks).filter(function (x) { return x.id === id; })[0]; if (!a || (a.status && a.status !== 'open')) return;
+    var a = askById(id) || arr(S.asks).filter(function (x) { return x.id === id; })[0]; if (!a || askState(a) !== 'open') return false;
     S.answering = { askId: id, name: a.name || cname(a.contactId) }; renderAnswering();
     var ta = $('ocText'); try { if (ta) ta.focus({ preventScroll: true }); } catch (e) {}
+    return true;
   }
   function flashMsg(el) { if (!el) return; el.scrollIntoView({ block: 'center' }); el.classList.add('oc-flash'); setTimeout(function () { el.classList.remove('oc-flash'); }, 1800); }
-  function jumpAsk(askId, messageId) {   // 跳到那一件：已載入就捲過去；不在就用 around 載入那一段；後端不支援就請他往上翻
+  function askMiss(askId, messageId) {   // 找不到那一件：只有確定清單讀到了而且沒有它，才說已處理
+    if (askListOk()) { say('這件已經處理了，不用再回答。'); return; }
+    var m = $('ocMsg'); if (!m) return; m.className = 'ns-msg err'; m.innerHTML = '一時讀不到這件提問，請稍後再試。<button type="button" class="btn link" id="ocAskRetry">重試</button>';
+    var b = $('ocAskRetry'); if (b) b.onclick = function () { say(''); loadAsks().then(function () { jumpAsk(askId, messageId); }); };
+  }
+  function jumpAsk(askId, messageId) {   // 跳到那一件並自動設成回答那一件：已載入就捲過去；不在就用 around 載入；正在等回覆時先記著，回覆回來再跳
     var list = $('ocList'), sel = askId ? '.oc-ask[data-askid="' + String(askId).replace(/"/g, '') + '"]' : '';
-    var el = sel && list ? list.querySelector(sel) : null; if (el) { flashMsg(el); return true; }
+    var land = function (el) { flashMsg(el); var id = askId || (el && el.getAttribute('data-askid')) || ''; if (id && !startAnswer(id) && S.answering && S.answering.askId !== id) { S.answering = null; renderAnswering(); } };
+    var el = sel && list ? list.querySelector(sel) : null; if (el) { land(el); return true; }
     var mid = String(messageId || (arr(S.asks).filter(function (x) { return x.id === askId; })[0] || {}).messageId || '').replace(/[^0-9]/g, '');
-    if (mid && list) { var e2 = list.querySelector('.msg[data-mid="' + mid + '"]'); if (e2) { flashMsg(e2); return true; } }
-    if (!mid) { say('找不到那一件，可能已經處理掉了。'); return false; }
+    if (mid && list) { var e2 = list.querySelector('.msg[data-mid="' + mid + '"]'); if (e2) { land(e2.querySelector('.oc-ask') || e2); return true; } }
+    if (S.answering && S.answering.askId !== askId) { S.answering = null; renderAnswering(); }   // 要進的那一件還沒出現：先不留著上一件的回答條
+    if (!mid) { if (!S.asksLoaded && !S.askErr && S.askP && !S.askOff) { S.askP.then(function () { if (S.asksLoaded) jumpAsk(askId, ''); else askMiss(askId, ''); }); return false; } askMiss(askId, ''); return false; }
+    if (S.busy) { S.jump = { askId: askId, messageId: mid }; return false; }   // 有一句在等回覆：不換掉畫面上的對話
     call({ op: 'ownerChatLoad', limit: 30, around: mid }).then(function (d) {
-      if (d.ok === true && Array.isArray(d.messages) && d.messages.some(function (x) { return String(x && x.id) === mid; })) { applyLoad(d, false); render(false); var e3 = (sel && $('ocList').querySelector(sel)) || $('ocList').querySelector('.msg[data-mid="' + mid + '"]'); flashMsg(e3); }
+      if (S.busy) { S.jump = { askId: askId, messageId: mid }; return; }
+      if (d.ok === true && Array.isArray(d.messages) && d.messages.some(function (x) { return String(x && x.id) === mid; })) { applyLoad(d, false); render(false); var e3 = (sel && $('ocList').querySelector(sel)) || $('ocList').querySelector('.msg[data-mid="' + mid + '"]'); land(e3); }
       else say('那一件在更早的對話裡，請按上面的「看更早的對話」。');
-    }, function () { say('那一件在更早的對話裡，請按上面的「看更早的對話」。'); });
+    }, function () { askMiss(askId, mid); });
     return false;
   }
+  function runJump() { if (S.jump && !S.busy && S.open) { var jp = S.jump; S.jump = null; jumpAsk(jp.askId, jp.messageId); } }
   function pickAsk(i, askId) {   // 分不清是哪一位：用同一句話加 askId 重送
     var m = S.msgs[i]; if (!m || m._picked || S.busy) return;
     var u = null; for (var k = i - 1; k >= 0; k--) { if (S.msgs[k].role === 'user') { u = S.msgs[k]; break; } }
@@ -4618,12 +4643,12 @@ var yzOc = (function () {
     if (!p.text) { say(ERR.text_required, 'err'); return; }
     if (p.text.length > 2000) { say(ERR.text_too_long, 'err'); return; }
     say(''); rememberAps();
-    var mine = normMsg({ role: 'user', text: p.text, at: new Date().toISOString(), mentions: p.mentions.slice(), quotes: p.quotes.map(qCopy) }); mine.local = true; mine.payload = p;
+    var mine = normMsg({ role: 'user', askId: p.askId || '', text: p.text, at: new Date().toISOString(), mentions: p.mentions.slice(), quotes: p.quotes.map(qCopy) }); mine.local = true; mine.payload = p;
     var think = normMsg({ role: 'assistant' }); think.thinking = true;
     S.msgs.push(mine, think); S.busy = true; var my = ++S.seq;
     if (!payload) { ta.value = ''; ta.style.height = ''; S.mentions = []; S.quotes = []; renderChips(); renderQuotes(); }
     render();
-    var done = function () { S.busy = false; var k = S.msgs.indexOf(think); if (k >= 0) S.msgs.splice(k, 1); };
+    var done = function () { S.busy = false; var k = S.msgs.indexOf(think); if (k >= 0) S.msgs.splice(k, 1); setTimeout(runJump, 0); };
     var putBack = function () {   /* 回 true＝引用小卡也放回去了（順序跟送出時一樣） */
       var k = S.msgs.indexOf(mine); if (k >= 0) S.msgs.splice(k, 1);
       var clean = !String(ta.value || '').trim() && !S.quotes.length;
@@ -4635,6 +4660,7 @@ var yzOc = (function () {
     };
     var notBack = false, LOST_NOTE = '　剛才那句沒有送出，也沒有放回輸入框（你已經在打新的內容或掛了新的引用），需要的話請重新輸入。';
     if (!payload && S.answering) p.askId = S.answering.askId;
+    if (p.askId && askListOk() && !askOpenId(p.askId)) { delete p.askId; if (S.answering) { S.answering = null; renderAnswering(); } say('那件已經處理了，這句照一般對話送出，不會算成回答那件。'); }
     call(Object.assign({ op: 'ownerChatSend', text: p.text, tier: p.tier }, p.askId ? { askId: p.askId } : {}, p.mentions.length ? { mentions: p.mentions.map(function (m) { return m.contactId; }) } : {}, p.quotes.length ? { quotes: p.quotes.map(qApi) } : {})).then(function (d) {
       if (my !== S.seq) return; done();
       if (d.ok === true) {
@@ -4667,12 +4693,12 @@ var yzOc = (function () {
   }
 
   // ── 開關
-  function hide() { menuOff(); S.open = false; if (box) box.classList.remove('on'); document.body.classList.remove('oc-open'); pick(false); }
+  function hide() { menuOff(); S.open = false; S.answering = null; renderAnswering(); S.jump = null; if (box) box.classList.remove('on'); document.body.classList.remove('oc-open'); pick(false); }
   function open(opt) {
     if (!box || !S.owner) return;
     if (!S.open) { S.open = true; box.classList.add('on'); document.body.classList.add('oc-open'); try { history.pushState({ yzOc: 1 }, ''); S.pushed = true; } catch (e) { S.pushed = false; } }
     say(''); renderTier(); renderChips(); renderQuotes(); render();
-    if (opt && (opt.askId || opt.messageId)) { S.jump = { askId: String(opt.askId || ''), messageId: String(opt.messageId || '') }; if (S.loaded && S.busy) { jumpAsk(S.jump.askId, S.jump.messageId); S.jump = null; } }   // 不忙時等 load 讀完重畫後才跳（不然會被重畫捲回最底）
+    if (opt && (opt.askId || opt.messageId)) { S.jump = { askId: String(opt.askId || ''), messageId: String(opt.messageId || '') }; if (S.loaded && S.busy) { var jb = S.jump; S.jump = null; jumpAsk(jb.askId, jb.messageId); } }   // 不忙時等 load 讀完重畫後才跳（不然會被重畫捲回最底）
     renderAsks(); renderAnswering(); loadAsks();
     if (opt && opt.mention) addMention(opt.mention);
     if (opt && opt.quote) { addQuote(opt.quote); var ta0 = $('ocText'); try { if (ta0) ta0.focus({ preventScroll: true }); } catch (eF) {} }
