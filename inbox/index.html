@@ -5854,7 +5854,7 @@ var yzTd = (function () {
   ['tdOpen', 'tdOpen2'].forEach(function (id) { var el = document.getElementById(id); if (el) el.onclick = open; });
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && T.open && !document.querySelector('#stBox.on,#ocBox.on,#lnBox.on,#hbBox.on')) close(); });
 
-  // ── 首頁：待辦入口（待辦 N 件、逾期 M）與每日摘要卡
+  // 首頁：待辦入口（待辦 N 件、逾期 M）與每日摘要卡
   function setSum(c) { if (!c || !c.open) return; var n = 0; KINDS.forEach(function (k) { n += Number(c.open[k[0]]) || 0; }); HOME.sum = { n: n, over: Number(c.overdue) || 0 }; HOME.at = Date.now(); paintHome(); }
   function loadSum(force) {
     if (!force && HOME.at && Date.now() - HOME.at < 60000) return; HOME.at = Date.now();
