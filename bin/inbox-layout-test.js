@@ -452,8 +452,8 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   await page.evaluate(() => { document.getElementById('manualText').value = '這段會不明'; document.getElementById('manualSend').click(); }); await run(2000);
   const u2 = await page.evaluate(() => ATT.list.length);
   await page.evaluate(() => document.getElementById('unsMBack').click()); await run(500);
-  const u3 = await page.evaluate(() => ({ n: ATT.list.length, th: document.querySelectorAll('#att-draft .it, #att-compose .it').length }));
-  ok(u2 === 0 && u3.n === 0 && u3.th === 0, '結果不明之後按「沒送到，貼回框裡」：只貼回文字，照片不自動帶回');
+  const u3 = await page.evaluate(() => ({ n: ATT.list.length, th: document.querySelectorAll('#att-draft .it, #att-compose .it').length, msg: (document.getElementById('manualMsg') || {}).textContent || '' }));
+  ok(u2 === 0 && u3.n === 0 && u3.th === 0 && /這次附的 2 張照片沒有放回，要附請重新附加/.test(u3.msg), '結果不明之後按「沒送到，貼回框裡」：只貼回文字，照片不自動帶回並寫明');
   CTRL.replyMode = ''; CTRL.sendMode = '';
   await page.evaluate(() => { ATT.list = []; }); await page.evaluate(() => document.getElementById('back').click()); await run(500);
   // 稿送出還在等時按底部發送：不會送第二次
@@ -525,6 +525,7 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   const hasBack = await page.evaluate(() => !!document.getElementById('unsDAttBack'));
   await page.evaluate(() => document.getElementById('btnSend').click()); await run(3000);
   const rs = (CTRL.attReqs.filter((x) => x.op === 'send')[0]) || {};
+  ok(hasBack, '按了「再送一次」後紅框換內容，「把照片放回附件」照樣在');
   ok(rs.op === 'send' && (rs.attachments || []).length === 0 && await page.evaluate(() => ATT.list.length === 0), '「再送一次」送出時不帶紀錄裡的照片');
   await page.evaluate((c) => { ATT.list = []; localStorage.removeItem('yz_unsure:' + c); }, A);
   // 「把照片放回附件」只在確定沒送出時出現，按了放回一次、再按沒有第二次

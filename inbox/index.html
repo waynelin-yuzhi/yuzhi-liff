@@ -1578,12 +1578,22 @@ body.ln-open{overflow:hidden}
       : (mine && sameAt) ? '；預定時間是上次的 ' + esc(d.publishAt) : '';
     return '<b>確定沒有送出</b>：' + head + when + (d.att && d.att.length ? '；這次含 ' + attCountText(d.att) + '也沒有送出，再送一次只會送文字，要附照片請按「把照片放回附件」或重新附加' : '') + '，確認後按送出。';
   }
+  function notSentHtml(d) { return '<b>確定沒有送出</b>：這張稿還在待核可，客戶沒有收到。' + (d.att && d.att.length ? '這次含 ' + attCountText(d.att) + '也沒有送出。再送一次只會送文字；要附照片請按下面「把照片放回附件」或重新附加。' : '') + '<a href="#" id="unsDAgain" style="color:var(--danger-ink);font-weight:600">再送一次</a>'; }
+  function attBackBtn(box, d, cid, rebind) {   // 紅框每次換內容後都套用：紀錄裡有照片就附上「把照片放回附件」並綁好；按了放回一次、清掉紀錄裡那批
+    if (!box || !d || !Array.isArray(d.att) || !d.att.length) return;
+    var w = document.createElement('div'); w.style.marginTop = '4px'; w.innerHTML = '<a href="#" id="unsDAttBack" style="color:var(--danger-ink);font-weight:600">把照片放回附件</a>'; box.appendChild(w);
+    w.firstChild.onclick = function (ev) {
+      ev.preventDefault(); attBack(d.att, cid);
+      try { var oB = unsureGet(cid); if (oB.draft) { oB.draft.att = []; localStorage.setItem('yz_unsure:' + cid, JSON.stringify(oB)); } } catch (eB) {}
+      d.att = []; box.innerHTML = (d.resend ? resendReadyHtml(d) : notSentHtml(d)) + '<div style="margin-top:4px">照片已放回附件。</div>'; if (rebind) rebind();
+    };
+  }
   function resendSync(cid, ap, fn) {   // 按過「再送一次」之後他又改了東西：記進不明紀錄，之後重畫、換人再回來、整頁重開都以他最後改的為準；紅框文字跟著更新
     try {
       var o = unsureGet(cid), d = o.draft; if (!d || d.ap !== ap || !d.resend) return;
       var before = JSON.stringify(d); fn(d); if (JSON.stringify(d) === before) return;
       localStorage.setItem('yz_unsure:' + cid, JSON.stringify(o));
-      var box = document.getElementById('unsureNote'); if (box && cur === cid && box.getAttribute('data-st') === 'notSent') box.innerHTML = resendReadyHtml(d);
+      var box = document.getElementById('unsureNote'); if (box && cur === cid && box.getAttribute('data-st') === 'notSent') { box.innerHTML = resendReadyHtml(d); attBackBtn(box, d, cid); }
     } catch (eRs) {}
   }
   function resendAtSync(cid, ap, v) {   // 預定時間：填了不同的時間＝atKept；上次有時間、他清空＝atCleared（想改成立刻送）；跟上次一樣＝兩個都不記
@@ -1601,7 +1611,7 @@ body.ln-open{overflow:hidden}
     if (m && mm && !document.getElementById('unsMOk')) {
       mm.innerHTML = unsureHtml(m, sameMsgClue(t, m), 'unsM');
       document.getElementById('unsMOk').onclick = function (ev) { ev.preventDefault(); unsureClear(cid, 'manual'); var mt = document.getElementById('manualText'); if (mt && normTxt(mt.value) === normTxt(m.text)) mt.value = ''; var e = document.getElementById('manualMsg'); if (e) e.textContent = ''; stashSave(); };
-      document.getElementById('unsMBack').onclick = function (ev) { ev.preventDefault(); if (!pasteBack(document.getElementById('manualText'), m.text)) return; unsureClear(cid, 'manual'); var e = document.getElementById('manualMsg'); if (e) e.textContent = '已貼回，確認對話紀錄沒有這則再按發送。'; stashSave(); };
+      document.getElementById('unsMBack').onclick = function (ev) { ev.preventDefault(); if (!pasteBack(document.getElementById('manualText'), m.text)) return; unsureClear(cid, 'manual'); var e = document.getElementById('manualMsg'); if (e) e.textContent = '已貼回，確認對話紀錄沒有這則再按發送。' + (m.att && m.att.length ? '這次附的 ' + attCountText(m.att) + '沒有放回，要附請重新附加。' : ''); stashSave(); };
       bindRecheck('unsMRe', cid);
     }
     var d = o.draft; if (!d) { var un0 = document.getElementById('unsureNote'); if (un0) un0.remove(); return; }
@@ -1622,8 +1632,8 @@ body.ln-open{overflow:hidden}
     var box = document.createElement('div'); box.id = 'unsureNote'; box.setAttribute('data-st', state); box.className = 'small'; box.style.cssText = 'margin-top:8px;padding:8px 10px;border:1px solid var(--danger-ink);border-radius:8px;background:var(--danger-bg);color:var(--danger-ink)';
     if (state === 'notSent') {   // 確定沒送：留紅框、給再送一次（照樣走送出前的確認視窗）
       var ready = function () { return resendReadyHtml(d); };
-      box.innerHTML = (d.resend ? ready() : '<b>確定沒有送出</b>：這張稿還在待核可，客戶沒有收到。' + (d.att && d.att.length ? '這次含 ' + attCountText(d.att) + '也沒有送出。再送一次只會送文字；要附照片請按下面「把照片放回附件」或重新附加。' : '') + '<a href="#" id="unsDAgain" style="color:var(--danger-ink);font-weight:600">再送一次</a>') + (d.att && d.att.length ? '<div style="margin-top:4px"><a href="#" id="unsDAttBack" style="color:var(--danger-ink);font-weight:600">把照片放回附件</a></div>' : ''); pb.insertBefore(box, pb.firstChild);
-      var ab = document.getElementById('unsDAttBack'); if (ab) ab.onclick = function (ev) { ev.preventDefault(); attBack(d.att, cid); try { var oB = unsureGet(cid); if (oB.draft) { oB.draft.att = []; localStorage.setItem('yz_unsure:' + cid, JSON.stringify(oB)); } } catch (eB) {} d.att = []; box.innerHTML = d.resend ? ready() : '<b>確定沒有送出</b>：這張稿還在待核可，客戶沒有收到。照片已放回附件。<a href="#" id="unsDAgain" style="color:var(--danger-ink);font-weight:600">再送一次</a>'; var ag2 = document.getElementById('unsDAgain'); if (ag2 && againFn) ag2.onclick = againFn; };   // 他自己按才放回，並清掉紀錄裡那批，之後重送不會再帶
+      box.innerHTML = d.resend ? ready() : notSentHtml(d); pb.insertBefore(box, pb.firstChild);
+      attBackBtn(box, d, cid, function () { var ag2 = document.getElementById('unsDAgain'); if (ag2 && againFn) ag2.onclick = againFn; });
       var againFn = null, ag = document.getElementById('unsDAgain'); if (ag) ag.onclick = againFn = function (ev) {   // 只把上次的字與預定時間放回框裡，由他自己按送出；標記等送出真的發出去才清
         ev.preventDefault(); var ta = document.getElementById('draft');
         if (!ta || shownAp() !== d.ap) { box.textContent = '稿區已經換了，請看下面目前的稿再決定。'; return; }
@@ -1640,7 +1650,7 @@ body.ln-open{overflow:hidden}
           else if (saN && curN) { saN.value = ''; delete KEEP_AT[cid]; }   /* 不動 defaultValue：稿有建議時間時，空白要算編輯中 */
         }
         try { var oR = unsureGet(cid); if (oR.draft) { oR.draft.resend = true; oR.draft.atKept = d.atKept; oR.draft.atCleared = false; delete oR.draft.textMine; localStorage.setItem('yz_unsure:' + cid, JSON.stringify(oR)); } } catch (eR) {}
-        d.resend = true; box.innerHTML = ready(); stashSave(); try { ta.focus({ preventScroll: true }); } catch (eF) {}
+        d.resend = true; box.innerHTML = ready(); attBackBtn(box, d, cid); stashSave(); try { ta.focus({ preventScroll: true }); } catch (eF) {}
       };
       return;
     }
@@ -1664,7 +1674,7 @@ body.ln-open{overflow:hidden}
     };
     document.getElementById('unsDBack').onclick = function (ev) { ev.preventDefault(); var ta = document.getElementById('draft'); var toDraft = !!(ta && shownAp() === d.ap && !d.approved);   /* 已核可的稿不能再送：一律貼到手動回覆框 */   // 稿區是另一張稿：貼到手動回覆框，不貼進新稿
       if (!pasteBack(toDraft ? ta : document.getElementById('manualText'), d.text)) return;
-      if (toDraft && ta.oninput) ta.oninput(); unsureClear(cid, 'draft');   /* 只貼回文字；照片要在確定沒送出時按「把照片放回附件」 */ box.remove(); stashSave(); };
+      if (toDraft && ta.oninput) ta.oninput(); unsureClear(cid, 'draft');   /* 只貼回文字；照片要在確定沒送出時按「把照片放回附件」 */ box.remove(); if (d.att && d.att.length) { var pmB = document.getElementById(toDraft ? 'pendMsg' : 'manualMsg'); if (pmB) pmB.textContent = '已貼回文字。這次附的 ' + attCountText(d.att) + '沒有放回，要附請重新附加。'; } stashSave(); };
   }
   // 結果不明的自動回查（2026-11-20）：回到前景、整頁重載、標記後幾秒各查一次。只重抓對話串與待核可（唯讀），絕不重送
   var RECHECK = { at: {} }, MDONE = {};
