@@ -3297,6 +3297,7 @@ var yzNs = (function () {
 
     h += '<div class="ns-sec" id="nsKindSec"><h3>要通知哪些事</h3>';
     KINDS.forEach(function (k) { if (k[3] && !(s.kinds && k[0] in s.kinds)) return; h += sw('data-kind="' + k[0] + '"', !!(s.kinds && s.kinds[k[0]]), k[1], k[2]); });
+    if (typeof s.askPreview === 'boolean' && s.kinds && 'ask' in s.kinds) h += sw('data-bool="askPreview"', s.askPreview, '通知上顯示提問內容', '開著時通知會寫出客戶名稱與問題，關掉只寫「某某有事想問你」。');   // 後端有這個欄位才顯示
     h += sw('data-bool="preview"', !!s.preview, '通知顯示訊息內容', '關掉後通知只寫「傳來新訊息」，不露出客戶寫了什麼。');
     h += sw('data-bool="ackRelay"', !!s.ackRelay, '簡短回覆也由語音助理轉告', '客戶回確認話時，同時請語音助理告訴你。');
     h += '<div class="ns-row"><span class="ns-t">等多久算太久<div class="ns-d">工作時段內累計，15 到 1440 分鐘。</div></span><span class="ns-ctl"><input type="number" id="nsOverdue" min="15" max="1440" step="1" value="' + esc(s.overdueMin) + '"> 分鐘</span></div>';
@@ -4674,6 +4675,10 @@ var yzOc = (function () {
     }
     call(Object.assign({ op: 'ownerChatSend', text: p.text, tier: p.tier }, p.askId ? { askId: p.askId } : {}, p.noAsk ? { noAsk: true } : {}, p.mentions.length ? { mentions: p.mentions.map(function (m) { return m.contactId; }) } : {}, p.quotes.length ? { quotes: p.quotes.map(qApi) } : {})).then(function (d) {
       if (my !== S.seq) return; done();
+      if (d.ok === true && d.ask && d.ask.closed === true) {   // 後端收了這句但搶不到那件（已被處理）：當成沒回答成功，字放回、顯示那句
+        putBack(); render();
+        S.answering = null; S.ansNote = { text: String(d.reply || '這件已經處理了') + '（這句還沒算成回答）', plain: true }; renderAnswering(); return;
+      }
       if (d.ok === true) {
         delete mine.local; if (objs(d.quotes).length) mine.quotes = objs(d.quotes);
         if (p.askId && S.answering && S.answering.askId === p.askId) { S.answering = null; renderAnswering(); }
@@ -4690,7 +4695,7 @@ var yzOc = (function () {
         return;
       }
       var qb = putBack(); render();
-      if (p.askId && p.askId !== 'none' && /ask/i.test(String(d.error || ''))) { if (!String(ta.value || '').trim()) ta.value = p.text; S.answering = null; S.ansNote = { text: errText(d) || '這件已經處理了，這句還沒送出。', plain: true }; renderAnswering(); return; }   // 重送也一樣：後端說這件已關就把字放回，不改走一般對話   /* 後端明確沒收：這句不留在對話裡，字放回輸入框；不是核可人（owner_only）時畫面已經收掉，不顯示錯誤 */
+      if (p.askId && p.askId !== 'none' && d.error === 'ask_closed') { if (!String(ta.value || '').trim()) ta.value = p.text; S.answering = null; S.ansNote = { text: errText(d) || '這件已經處理了，這句還沒送出。', plain: true }; renderAnswering(); return; }   // 重送也一樣：後端說這件已關就把字放回，不改走一般對話   /* 後端明確沒收：這句不留在對話裡，字放回輸入框；不是核可人（owner_only）時畫面已經收掉，不顯示錯誤 */
       var qe = quoteErr(d, p, qb);
       if (qe) { say(qe, 'err'); return; }
       if (d.error !== 'owner_only') say(errText(d) + (notBack ? LOST_NOTE : ''), 'err');

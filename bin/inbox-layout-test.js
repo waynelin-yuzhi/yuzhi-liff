@@ -75,10 +75,11 @@ function mock(b) {
   if (app && app.op === 'exampleList') return { ok: true, total: 1, items: [{ id: '00000000-0000-4000-8000-000000000001', date: '2026-12-10T02:00:00Z', status: 'approved', customer: '可以換盆嗎', draft: 'A', final: 'B', edited: true, disabled: CTRL.exOff > 0 }], more: false };
   if (app && app.op === 'exampleSetDisabled') { CTRL.exOff = app.disabled ? 1 : 0; return { ok: true, id: app.id, disabled: app.disabled }; }
   if (app && (app.op === 'pushRegister' || app.op === 'pushViewing')) return { ok: true };
+  if (app && app.op === 'pushSettingsGet' && CTRL.nsOn) return { ok: true, settings: { mode: 'normal', kinds: { msg: true, approval: true, overdue: true, task: true, ack: false, ask: true }, quietEnabled: false, quietStart: '22:00', quietEnd: '08:00', urgentBypass: true, preview: true, overdueMin: 120, workStart: '09:00', workEnd: '18:00', workDays: [1, 2, 3, 4, 5], ackRelay: true, askPreview: true }, modeDefaults: {} };
   if (app && app.op === 'ownerChatLoad') { if (app.around) CTRL.arounds.push(app.around); return { ok: true, messages: ASKMSGS.concat(CTRL.extraMsgs), hasMore: false, tiers: ['standard'], defaultTier: 'standard' }; }
   if (app && app.op === 'ownerAskList' && CTRL.askFail) return { ok: false, error: 'data_read_failed', message: '讀不到' };
   if (app && app.op === 'ownerAskList') return { ok: true, items: [{ id: 'q-A', contactId: A, name: '甲客戶', question: '下週二下午可以嗎？', customerText: '請問下週可以來嗎', apId: 'AP-1', askedAt: '2026-12-14T01:00:00Z', messageId: '501' }, { id: 'q-F', contactId: F, name: '庚客戶', question: '資料要寄到哪裡？', customerText: '資料寄了', apId: 'AP-2', askedAt: '2026-12-14T01:05:00Z', messageId: '502' }], total: 2 };
-  if (app && app.op === 'ownerChatSend') { CTRL.sends.push(app); if (CTRL.askClosed && app.askId) return { ok: false, error: 'ask_closed', message: '這件已經處理了，這句還沒送出。' }; if (!app.askId && !app.noAsk && app.text === '好') return { ok: true, messageId: '601', reply: '你是在回答哪一位？', ask: { needPick: true, choices: [{ askId: 'q-A', name: '甲客戶', question: '下週二下午可以嗎？' }, { askId: 'q-F', name: '庚客戶', question: '資料要寄到哪裡？' }, { askId: 'none', name: '都不是，我在講別的事' }] } }; return { ok: true, messageId: String(700 + CTRL.sends.length), reply: '好，我照這樣重擬。', learnOffer: app.askId ? { askId: app.askId, offerId: 'o' + CTRL.sends.length } : null }; }
+  if (app && app.op === 'ownerChatSend') { CTRL.sends.push(app); if (CTRL.askClosedOk && app.askId) return { ok: true, messageId: '990', reply: '這件已經處理了', ask: { closed: true } }; if (CTRL.askClosed && app.askId) return { ok: false, error: 'ask_closed', message: '這件已經處理了，這句還沒送出。' }; if (!app.askId && !app.noAsk && app.text === '好') return { ok: true, messageId: '601', reply: '你是在回答哪一位？', ask: { needPick: true, choices: [{ askId: 'q-A', name: '甲客戶', question: '下週二下午可以嗎？' }, { askId: 'q-F', name: '庚客戶', question: '資料要寄到哪裡？' }, { askId: 'none', name: '都不是，我在講別的事' }] } }; return { ok: true, messageId: String(700 + CTRL.sends.length), reply: '好，我照這樣重擬。', learnOffer: app.askId ? { askId: app.askId, offerId: 'o' + CTRL.sends.length } : null }; }
   if (app && app.op === 'ownerAskLearn') { CTRL.learns.push(app); return { ok: true, status: 'saved' }; }
   return { ok: false, error: 'op_invalid' };   // appConfig、csStats 等新接口：模擬後端還沒上線
 }
@@ -332,6 +333,11 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   const afterBlocked = CTRL.sends.length;
   CTRL.askClosed = false; await page.evaluate(() => document.getElementById('ocAnsPlain').click()); await run(1500);
   const plain = CTRL.sends[CTRL.sends.length - 1];
+  await page.evaluate(() => { document.querySelector('[data-askans="q-F"]').click(); document.getElementById('ocText').value = '給庚的答案'; }); await run(100);
+  CTRL.askClosedOk = true; await page.evaluate(() => document.getElementById('ocSend').click()); await run(1500); CTRL.askClosedOk = false;
+  const co = await page.evaluate(() => ({ txt: document.getElementById('ocText').value, note: document.getElementById('ocAnswering').innerText, bar: /正在回/.test(document.getElementById('ocAnswering').innerText) }));
+  ok(co.txt === '給庚的答案' && /這件已經處理了/.test(co.note) && !co.bar, '後端回 ok 但搶不到那件（ask.closed）：當成沒回答成功，字留著、顯示那句');
+  await page.evaluate(() => { const x = document.getElementById('ocAnsOk'); if (x) x.click(); document.getElementById('ocText').value = '這是給甲的答案'; document.querySelector('[data-askans="q-A"]').click(); }); await run(100);
   ok(CTRL.sends[nS2].askId === 'q-A' && afterBlocked === nS2 + 1 && cl.txt === '這是給甲的答案' && /已經處理/.test(cl.note) && cl.btn && plain.noAsk === true && !plain.askId && plain.text === '這是給甲的答案', '那件已關：字留在輸入框、不自己改走一般對話；按「照一般對話送出」才送並帶 noAsk');
   CTRL.extraMsgs = [{ id: '801', role: 'assistant', text: '你是在回答哪一位？', at: '2026-12-14T02:00:00Z', ask: { needPick: true, pickedAskId: 'q-F', choices: [{ askId: 'q-A', name: '甲客戶' }, { askId: 'q-F', name: '庚客戶' }] } },
     { id: '802', role: 'assistant', text: '你是在回答哪一位？', at: '2026-12-14T02:01:00Z', ask: { needPick: true, choices: [{ askId: 'q-A', name: '甲客戶' }, { askId: 'q-F', name: '庚客戶' }] } },
@@ -367,6 +373,10 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   const stale = await page.evaluate(() => ({ btn: !!document.querySelector('[data-askans="q-Q"]'), txt: (document.querySelector('.oc-ask[data-askid="q-Q"]') || {}).innerText || '' }));
   ok(stale.btn && !/已處理/.test(stale.txt), '這次打開後清單讀不到（過期）：不把清單外的那件說成已處理');
   CTRL.extraMsgs = []; CTRL.askFail = false; await page.evaluate(() => document.getElementById('ocClose').click()); await run(300);
+  CTRL.nsOn = true; await page.evaluate(() => yzNs.open()); await run(1500);
+  const nsT = await page.evaluate(() => { const b = document.getElementById('nsBody').innerText; return { ask: b.indexOf('客服有事想問你'), prev: b.indexOf('通知上顯示提問內容') }; });
+  ok(nsT.ask >= 0 && nsT.prev > nsT.ask, '通知設定：有「客服有事想問你」，下面接「通知上顯示提問內容」（後端有欄位才顯示）');
+  await page.evaluate(() => yzNs.close()); await run(300); CTRL.nsOn = false;
   // 後端新接口還沒上線：設定頁成效寫還沒有資料、不顯示 0
   await page.evaluate(() => document.getElementById('stOpen2').click()); await run(2000);
   const st = await page.evaluate(() => document.getElementById('stStats').innerText);
