@@ -662,7 +662,7 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   await page.evaluate(() => { document.getElementById('manualText').value = '附照片給乙'; document.getElementById('manualSend').click(); }); await run(2500); CTRL.replyMode = '';
   await run(30000);
   const pt = await barAll();
-  ok(/照片沒有全部送出/.test(pt) && /文字已送出，照片只送出 1／2 張/.test(pt) && !/沒送出/.test(pt) && !/已送出給/.test(pt), '照片部分送出：列上寫文字已送出、照片只送出 1／2 張，30 秒後還在，不寫沒送出、也不當成單純已送出' + (process.env.DBG ? pt : ''));
+  ok(/照片可能沒有全部送到/.test(pt) && /文字已送出；照片確認送到 1／2 張/.test(pt) && !/沒送出/.test(pt) && !/已送出給/.test(pt), '照片部分送出：列上寫文字已送出、照片只送出 1／2 張，30 秒後還在，不寫沒送出、也不當成單純已送出' + (process.env.DBG ? pt : ''));
   await barClear();
   // 保留：1 則結果不明之後再成功送 25 則，結果不明那列還在
   CTRL.replyMode = 'unknown';

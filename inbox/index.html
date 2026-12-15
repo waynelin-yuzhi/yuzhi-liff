@@ -2811,7 +2811,7 @@ body.ln-open{overflow:hidden}
       if (x.state === 'done') return '<div class="sb-row done">已送出給 ' + who + '　' + esc(hhmm(x.doneAt || x.at)) + (x.note ? '<span class="sb-t">　' + esc(x.note) + '</span>' : '') + '</div>';
       if (x.state === 'fail') return '<div class="sb-row fail"><b>沒送出</b>：' + who + '　' + esc(hhmm(x.at)) + '<div class="sb-t">' + esc(x.note || '這則沒有送出') + tx + '</div>' + acts + '</div>';
       if (x.state === 'prior') return '<div class="sb-row prior"><b>先前已送出或排好</b>：' + who + '　' + esc(hhmm(x.at)) + '<div class="sb-t">這次沒有再送一次，請看對話紀錄，不要補發' + tx + '</div>' + acts + '</div>';
-      if (x.state === 'partial') return '<div class="sb-row partial"><b>照片沒有全部送出</b>：' + who + '　' + esc(hhmm(x.doneAt || x.at)) + '<div class="sb-t">' + esc(x.note) + tx + '</div>' + acts + '</div>';
+      if (x.state === 'partial') return '<div class="sb-row partial"><b>照片可能沒有全部送到</b>：' + who + '　' + esc(hhmm(x.doneAt || x.at)) + '<div class="sb-t">' + esc(x.note) + tx + '</div>' + acts + '</div>';
       return '<div class="sb-row unsure"><b>結果不明</b>：' + who + '　' + esc(hhmm(x.at)) + '<div class="sb-t">' + esc(x.note || '可能已經送到，先回到那位看對話紀錄再決定，不會自動重送') + tx + '</div>' + acts + '</div>';
     }
     function place() {   // 手機的對話畫面放進對話卡、清單上方的畫面放在整頁最上面；都是佔位，把內容往下推
@@ -2857,7 +2857,7 @@ body.ln-open{overflow:hidden}
   }
   function sendLogReply(lg, r, here, nImg) {
     if (sendLogPrior(lg, r, here)) return;
-    if (r.ok && !r.scheduled && nImg && Number(r.imagesSent || 0) < nImg) { SENDLOG.set(lg, 'partial', '文字已送出，照片只送出 ' + Number(r.imagesSent || 0) + '／' + nImg + ' 張'); return; }
+    if (r.ok && !r.scheduled && nImg && Number(r.imagesSent || 0) < nImg) { SENDLOG.set(lg, 'partial', '文字已送出；照片確認送到 ' + Number(r.imagesSent || 0) + '／' + nImg + ' 張，其餘可能沒送到，請看對話紀錄再決定要不要補'); return; }
     if (r.ok) { SENDLOG.set(lg, 'done', r.scheduled ? '已排程 ' + (r.sendAt || '') : ''); return; }
     if (/^(quiet_hours|pending_exists|scheduled_exists|pending_changed)$/.test(String(r.error || ''))) { if (here) SENDLOG.drop(lg); else SENDLOG.set(lg, 'fail', '要你回到那位決定'); return; }
     if (!definiteFail(r, REPLY_DEFINITE)) { SENDLOG.set(lg, 'unsure', ''); return; }
