@@ -687,6 +687,128 @@ const until = (p, fn, arg, ms) => p.waitForFunction(fn, arg, { timeout: ms || 80
     await c4.ctx.close();
   }
 
+  // 衝突還沒選就重開頁面：一定再跳衝突、不可蓋掉同事已存的內容
+  for (const variant of ['a', 'b', 'c', 'tab']) {
+    const st = { reqs: [], doc: baseDoc({ recorder: '林班長' }), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
+    const A1 = await open(browser, '?eid=' + ECODE, { st });
+    const B1 = await open(browser, '?eid=' + ECODE, { st });
+    const pa = A1.page, pb = B1.page;
+    await pa.evaluate(() => stopPoll()); await pb.evaluate(() => stopPoll());
+    await pa.fill('#note-1', 'A 的第二項'); await pa.locator('#recorder').click();
+    await until(pa, () => /已儲存/.test(document.querySelector('[data-save="item:i2"]').textContent));
+    await pb.fill('#note-1', 'B 的第二項'); await pb.locator('#recorder').click();
+    await until(pb, () => !!document.querySelector('[data-conflict="item:i2"] .conflict'));
+    let label = '';
+    if (variant === 'a' || variant === 'tab') { await pb.fill('#note-1', 'B 的第二項加長'); await pb.locator('#recorder').click(); await pb.waitForTimeout(1800); label = variant === 'a' ? '（a）衝突框開著時繼續改同一欄' : '另開分頁還原'; }
+    if (variant === 'b') { st.mode[A.save] = 'db'; await pb.fill('#note-0', 'B 改別欄'); await pb.locator('#recorder').click(); await until(pb, () => /儲存失敗/.test(document.querySelector('[data-save="item:i1"]').textContent)); st.mode[A.save] = 'ok'; label = '（b）衝突框開著時改別的欄'; }
+    if (variant === 'c') { await pb.fill('#note-0', 'B 改別欄存好'); await pb.locator('#recorder').click(); await until(pb, () => /已儲存/.test(document.querySelector('[data-save="item:i1"]').textContent)); label = '（c）衝突框開著時別的欄存成功'; }
+    let pr = pb;
+    if (variant === 'tab') { pr = await B1.ctx.newPage(); pr.on('dialog', (d) => d.accept()); await pr.goto(PAGE + '?eid=' + ECODE); }
+    else await pb.reload();
+    await pr.waitForSelector('#app[data-view="edit"]');
+    await pr.evaluate(() => stopPoll());
+    await pr.waitForTimeout(2500);
+    const cf = await pr.evaluate(() => { const c = document.querySelector('[data-conflict="item:i2"] .conflict'); return c ? { th: c.querySelector('.cf-theirs').textContent, mi: c.querySelector('.cf-mine').textContent } : null; });
+    ok(!!cf && cf.th === 'A 的第二項' && /^B 的第二項/.test(cf.mi), label + '：重開後再出現衝突選擇（' + JSON.stringify(cf) + '）');
+    ok(st.doc.items[1].ourNote === 'A 的第二項', label + '：伺服器上 A 的內容沒被蓋');
+    await A1.ctx.close(); await B1.ctx.close();
+  }
+  {
+    // 衝突中我的內容後來跟伺服器一樣了：重開當作已存，不跳衝突
+    const st = { reqs: [], doc: baseDoc({ recorder: '林班長' }), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
+    const A1 = await open(browser, '?eid=' + ECODE, { st });
+    const B1 = await open(browser, '?eid=' + ECODE, { st });
+    await A1.page.evaluate(() => stopPoll()); await B1.page.evaluate(() => stopPoll());
+    await A1.page.fill('#note-1', '同一句'); await A1.page.locator('#recorder').click();
+    await until(A1.page, () => /已儲存/.test(document.querySelector('[data-save="item:i2"]').textContent));
+    await B1.page.fill('#note-1', '另一句'); await B1.page.locator('#recorder').click();
+    await until(B1.page, () => !!document.querySelector('[data-conflict="item:i2"] .conflict'));
+    st.doc.items[1].ourNote = '另一句'; st.doc.rev++;
+    await B1.page.reload(); await B1.page.waitForSelector('#app[data-view="edit"]');
+    ok(!(await B1.page.$('[data-conflict="item:i2"] .conflict')) && await B1.page.inputValue('#note-1') === '另一句', '重開時最新內容已等於我的：當作已存、不跳衝突');
+    await A1.ctx.close(); await B1.ctx.close();
+  }
+
+  // 記錄完成送出到回應之間：整頁不能動；失敗或衝突就解開；成功時有沒存的欄位就列出來
+  {
+    const st = { reqs: [], doc: baseDoc({ recorder: '林班長' }), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
+    const { page, ctx } = await open(browser, '?eid=' + ECODE, { st });
+    await page.evaluate(() => stopPoll());
+    await page.click('#pendingAdd'); await page.fill('#pendingList .pn textarea', '先存一條'); await page.locator('#recorder').click();
+    await until(page, () => /已儲存/.test(document.querySelector('[data-save="pending"]').textContent));
+    let release; st.hold = { [A.finalize]: new Promise((r) => { release = r; }) };
+    st.mode[A.finalize] = 'busy';
+    await page.click('#finalizeBtn'); await page.click('#askYes');
+    await until(page, () => S.finalizing && document.getElementById('note-0').disabled);
+    const lk = await page.evaluate(() => ({ ta: [].every.call(document.querySelectorAll('#app textarea, #app input'), (n) => n.disabled), add: document.getElementById('pendingAdd').disabled, del: [].every.call(document.querySelectorAll('#pendingList .btn'), (b) => b.disabled), lab: [].every.call(document.querySelectorAll('.ph-acts label'), (l) => l.classList.contains('flock')) }));
+    ok(lk.ta && lk.add && lk.del && lk.lab, '記錄完成送出中：文字欄、未盡事宜、加照片都不能動');
+    release(); st.hold = null;
+    await until(page, () => !S.finalizing);
+    ok(!(await page.evaluate(() => document.getElementById('note-0').disabled)) && !(await page.evaluate(() => document.getElementById('pendingAdd').disabled)), '記錄完成失敗後解開，可以繼續改');
+    st.mode[A.finalize] = 'ok';
+    st.hold = { [A.finalize]: new Promise((r) => { release = r; }) };
+    await page.click('#finalizeBtn'); await page.click('#askYes');
+    await until(page, () => S.finalizing && document.getElementById('note-0').disabled);
+    st.mode[A.save] = 'db';
+    await page.evaluate(() => { S.notes.i3 = '送出中偷打的字'; markDirty('item:i3'); doSave(); });
+    await page.waitForTimeout(400);
+    release(); st.hold = null;
+    await page.waitForSelector('#app[data-view="locked"]');
+    ok(/送出中偷打的字/.test(await txt(page, '#lostBox') || ''), '記錄完成成功時還有沒存的欄位：列在未存內容區塊，不無聲清掉');
+    await ctx.close();
+    const s2 = { reqs: [], doc: baseDoc({ recorder: '林班長' }), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
+    const o2 = await open(browser, '?eid=' + ECODE, { st: s2 });
+    await o2.page.evaluate(() => stopPoll());
+    await o2.page.click('#finalizeBtn'); await o2.page.click('#askYes'); await o2.page.waitForSelector('#app[data-view="locked"]');
+    ok(!(await o2.page.$('#lostBox')) && !(await o2.page.evaluate(() => localStorage.getItem(draftKey()))), '記錄完成成功且都存好了：不顯示區塊、清掉暫存');
+    await o2.ctx.close();
+  }
+
+  // 收到 locked 時照片張數跟伺服器比對：已存進去的不列為沒存
+  {
+    const st = { reqs: [], doc: baseDoc({ recorder: '林班長' }), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
+    const { page, ctx } = await open(browser, '?eid=' + ECODE, { st });
+    await page.evaluate(() => stopPoll());
+    st.photoScript = ['storeThenAbort'];
+    await page.evaluate(() => window.__pick('i1', 'album', [[600, 400]]));
+    await until(page, () => !!document.querySelector('.item[data-id="i1"] .tb[data-queue="fail"]'));
+    await page.evaluate(() => S.queue.forEach((q) => clearTimeout(q.retryTimer)));
+    st.mode[A.save] = 'locked';
+    await page.fill('#note-0', '鎖定前的備註'); await page.locator('#recorder').click();
+    await until(page, () => !!document.getElementById('lostBox'));
+    const t = await txt(page, '#lostBox') || '';
+    ok(/鎖定前的備註/.test(t) && !/照片沒有存進這張單/.test(t), '存檔回 locked：已存進伺服器的照片（同 clientId）不列為沒存');
+    await ctx.close();
+  }
+
+  // 暫存已有未存清單後，另一個還在編輯的分頁再打的字也要併進去
+  {
+    const st = { reqs: [], doc: baseDoc({ recorder: '林班長' }), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
+    const T1 = await open(browser, '?eid=' + ECODE, { st });
+    const t1 = T1.page, t2 = await T1.ctx.newPage();
+    t2.on('dialog', (d) => d.accept());
+    await t2.goto(PAGE + '?eid=' + ECODE); await t2.waitForSelector('#app[data-view="edit"]');
+    await t1.evaluate(() => stopPoll()); await t2.evaluate(() => stopPoll());
+    st.mode[A.save] = 'db';
+    await t1.fill('#note-0', '分頁一的字'); await t1.locator('#recorder').click();
+    await until(t1, () => /儲存失敗/.test(document.querySelector('[data-save="item:i1"]').textContent));
+    await t1.evaluate(() => { clearTimeout(S.retryTimer); clearTimeout(S.timer); });
+    await t2.evaluate(() => { clearTimeout(S.retryTimer); clearTimeout(S.timer); });
+    const A2 = await open(browser, '?eid=' + ECODE, { st });
+    await A2.page.evaluate(() => stopPoll());
+    await A2.page.click('#finalizeBtn'); await A2.page.click('#askYes'); await A2.page.waitForSelector('#app[data-view="locked"]');
+    await t1.evaluate(() => pollOnce()); await until(t1, () => !!document.getElementById('lostBox'));
+    await t2.fill('#note-2', '分頁二後來打的字');
+    await t2.evaluate(() => { clearTimeout(S.retryTimer); clearTimeout(S.timer); pollOnce(); });
+    await until(t2, () => !!document.getElementById('lostBox'));
+    const b2 = await txt(t2, '#lostBox') || '';
+    ok(/分頁一的字/.test(b2) && /分頁二後來打的字/.test(b2), '已有未存清單時，另一個分頁的未存內容也併進去');
+    await t1.reload(); await t1.waitForSelector('#app[data-view="locked"]');
+    const b1 = await txt(t1, '#lostBox') || '';
+    ok(/分頁一的字/.test(b1) && /分頁二後來打的字/.test(b1) && (b1.match(/分頁一的字/g) || []).length === 1, '重新整理後兩個分頁的內容都在、沒有重複');
+    await A2.ctx.close(); await T1.ctx.close();
+  }
+
   // 9. LINE 內建瀏覽器：提示並可改用瀏覽器開啟
   {
     const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/14.2.0';

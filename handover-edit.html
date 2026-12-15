@@ -57,6 +57,7 @@
   .btn.warn { color: var(--terra); border-color: var(--terra); }
   label.btn input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
   label.btn { position: relative; }
+  label.btn.flock { background: var(--paper-deep); color: var(--ink-40); pointer-events: none; }
 
   .field { margin-bottom: 12px; }
   .field > label { display: block; font-size: 14px; margin-bottom: 6px; }
@@ -370,7 +371,8 @@ var S = {
   dirty: {}, saving: false, again: false, saveErr: '', savedAt: {}, timer: null, retryTimer: null, retryN: 0,
   finalizing: false, err: '', restored: false, imgRefreshed: false, imgRefreshing: null,
   rev: null, server: null, conflict: {}, baseOf: {}, editing: null, pollTimer: null, polling: false, lockedNote: false,
-  askScope: null, lost: null, unloadOn: false
+  askScope: null, lost: null, unloadOn: false, localAtLock: null,
+  tabId: Math.random().toString(36).slice(2, 10)
 };
 
 function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -594,7 +596,7 @@ function applyLatest(d) {
   if (nr != null && cr != null && nr < cr) return false;
   if (d.stage === 'voided') { stopPoll(); dropDraft(); showInvalid(); return true; }
   if (d.stage && d.stage !== 'draft') {
-    stopPoll(); writeDraft(); notePhotosLost(snapshot(d)); applyDoc(d); collectLost(d);
+    stopPoll(); writeDraft(); captureLocal(); applyDoc(d); collectLost(d);
     S.err = '已由 ' + (S.recorder || '同事') + ' 完成記錄，以下是鎖定的內容。';
     showLocked(); return true;
   }
@@ -696,36 +698,33 @@ function localScopes() {
   Object.keys(S.conflict).forEach(function (k) { o[k] = 1; });
   return Object.keys(o);
 }
+function draftVal(k) { return S.conflict[k] && !S.dirty[k] ? S.conflict[k].mine : k === 'pending' ? S.pending.slice() : k === 'recorder' ? S.recorder : String(S.notes[k.slice(5)] || ''); }
+/* 衝突中的欄位記「衝突發生前的基準版本號」與衝突標記；一般未存欄位記它開始改時的版本號 */
+function draftBase(k) { if (S.conflict[k] && !S.dirty[k]) return S.conflict[k].base; return S.baseOf[k] != null ? S.baseOf[k] : S.rev; }
 function writeDraft(cleared) {
-  if (!DST) return;
+  if (!DST || S.stage !== 'draft') return;
   try {
     var j = readDraft() || {};
     if (j.lost) return;
-    var vals = j.vals || {}, base = j.base || {};
-    (cleared || []).forEach(function (k) { if (!S.dirty[k] && !S.conflict[k] && !(S.inflight && S.inflight[k])) { delete vals[k]; delete base[k]; } });
-    var val = function (k) { return S.conflict[k] && !S.dirty[k] ? S.conflict[k].mine : k === 'pending' ? S.pending : k === 'recorder' ? S.recorder : S.notes[k.slice(5)]; };
-    localScopes().forEach(function (k) { vals[k] = val(k); base[k] = S.baseOf[k] != null ? S.baseOf[k] : S.rev; });
-    if (!Object.keys(vals).length && !(j.lostPhotos && j.lostPhotos.length)) { DST.removeItem(draftKey()); return; }
-    putDraft({ vals: vals, base: base, lostPhotos: j.lostPhotos });
+    var vals = j.vals || {}, base = j.base || {}, conf = j.conf || {};
+    (cleared || []).forEach(function (k) { if (!S.dirty[k] && !S.conflict[k] && !(S.inflight && S.inflight[k])) { delete vals[k]; delete base[k]; delete conf[k]; } });
+    localScopes().forEach(function (k) {
+      vals[k] = draftVal(k); base[k] = draftBase(k);
+      if (S.conflict[k] && !S.dirty[k]) conf[k] = 1; else delete conf[k];
+    });
+    /* 佇列照片的 clientId：每個分頁只替換自己的那幾筆 */
+    var queued = (j.queued || []).filter(function (x) { return x.tab !== S.tabId; }).concat(S.queue.map(function (q) { return { tab: S.tabId, itemId: q.itemId, cid: q.cid }; }));
+    if (!Object.keys(vals).length && !queued.length) { DST.removeItem(draftKey()); return; }
+    putDraft({ vals: vals, base: base, conf: conf, queued: queued });
   } catch (e) {}
 }
-/* 鎖定時佇列裡還沒存進去的照片：記成「第幾項有幾張照片沒有存進這張單」（照片本身不暫存） */
-function notePhotosLost(snap) {
-  var have = {};
-  if (snap) Object.keys(snap.photos).forEach(function (k) { snap.photos[k].forEach(function (p) { if (p.clientId) have[p.clientId] = 1; }); });
-  var per = {};
-  S.queue.forEach(function (q) { if (!have[q.cid]) per[q.itemId] = (per[q.itemId] || 0) + 1; });
-  S.queue.forEach(function (q) { clearTimeout(q.retryTimer); });
+/* 鎖定那一刻先抓住這個分頁記憶體裡的未存內容與佇列照片（之後畫面會換成鎖定版本） */
+function captureLocal() {
+  var v = {};
+  localScopes().forEach(function (k) { v[k] = draftVal(k); });
+  S.localAtLock = { vals: v, photos: S.queue.map(function (q) { return { itemId: q.itemId, cid: q.cid }; }) };
+  S.queue.forEach(function (q) { clearTimeout(q.retryTimer); q.gone = true; });
   S.queue = [];
-  var ids = Object.keys(per);
-  if (!ids.length || !DST) return;
-  try {
-    var j = readDraft() || {};
-    var lp = j.lostPhotos || [];
-    ids.forEach(function (id) { lp.push({ itemId: id, n: per[id] }); });
-    if (j.lost) { j.lostPhotos = lp; j.lost = null; }
-    putDraft({ vals: j.vals || {}, base: j.base || {}, lostPhotos: lp });
-  } catch (e) {}
 }
 function dropDraft() { if (!DST) return; try { DST.removeItem(draftKey()); } catch (e) {} }
 function restoreDraft() {
@@ -735,42 +734,58 @@ function restoreDraft() {
   var ids = {}; S.doc.items.forEach(function (it) { ids[it.id] = 1; });
   Object.keys(j.vals).forEach(function (k) {
     var v = j.vals[k], b = j.base ? j.base[k] : null;
+    /* 衝突還沒選就重開：重建衝突框（對方的內容以伺服器最新為準），絕不當一般未存內容送出；最新內容已等於我的就當作已存 */
+    if (j.conf && j.conf[k]) {
+      var cur = k === 'pending' ? S.pending.slice() : k === 'recorder' ? S.recorder : (k.indexOf('item:') === 0 && ids[k.slice(5)] ? S.notes[k.slice(5)] : null);
+      if (cur == null) { same.push(k); return; }
+      var eq = k === 'pending' ? sameList(v, cur) : String(v) === String(cur);
+      if (eq) { same.push(k); return; }
+      S.conflict[k] = { theirs: cur, mine: v, base: b };
+      if (k === 'pending') S.pending = (v || []).slice(); else if (k === 'recorder') S.recorder = v; else S.notes[k.slice(5)] = v;
+      return;
+    }
     if (k.indexOf('item:') === 0 && ids[k.slice(5)] && typeof v === 'string') { if (v === S.notes[k.slice(5)]) { same.push(k); return; } S.notes[k.slice(5)] = v.slice(0, NOTE_MAX); }
     else if (k === 'pending' && Array.isArray(v)) { if (sameList(v, S.pending)) { same.push(k); return; } S.pending = v.slice(0, PENDING_MAX).map(function (x) { return String(x).slice(0, PENDING_LEN); }); }
     else if (k === 'recorder' && typeof v === 'string') { if (v === S.recorder) { same.push(k); return; } S.recorder = v.slice(0, RECORDER_MAX); }
     else { same.push(k); return; }
     S.dirty[k] = 1; S.baseOf[k] = b;
   });
-  S.restored = Object.keys(S.dirty).length > 0;
+  S.restored = Object.keys(S.dirty).length > 0 || Object.keys(S.conflict).length > 0;
   if (same.length) writeDraft(same);
 }
 /* 別支手機已鎖定：把這台還沒存進去的內容（跟鎖定的版本不一樣的）列出來，暫存留著直到按「我知道了」 */
 function collectLost(d) {
-  var j = readDraft();
-  if (!j) { S.lost = null; return; }
-  if (j.lost) { S.lost = j.lost; return; }
-  var itemLabel = function (id) { var idx = -1, it = {}; (d.items || []).forEach(function (x, n) { if (x && String(x.id) === id) { idx = n; it = x; } }); return '第 ' + (idx + 1) + ' 項' + (it.area ? '｜' + it.area : '') + (it.name ? '｜' + it.name : ''); };
-  var snap = snapshot(d), out = [];
+  var j = readDraft() || {};
+  var loc = S.localAtLock || { vals: {}, photos: [] }; S.localAtLock = null;
+  var vals = {}; Object.keys(j.vals || {}).forEach(function (k) { vals[k] = j.vals[k]; }); Object.keys(loc.vals).forEach(function (k) { vals[k] = loc.vals[k]; });
+  var seen = {}, queued = [];
+  (j.queued || []).concat(loc.photos).forEach(function (x) { if (x && x.cid && !seen[x.cid]) { seen[x.cid] = 1; queued.push({ itemId: x.itemId, cid: x.cid }); } });
   var items = (d.items || []).filter(function (it) { return it && it.id != null; });
-  Object.keys(j.vals || {}).forEach(function (k) {
-    var v = j.vals[k];
+  var itemLabel = function (id) { var idx = -1, it = {}; items.forEach(function (x, n) { if (String(x.id) === id) { idx = n; it = x; } }); return '第 ' + (idx + 1) + ' 項' + (it.area ? '｜' + it.area : '') + (it.name ? '｜' + it.name : ''); };
+  var snap = snapshot(d), out = [];
+  Object.keys(vals).forEach(function (k) {
+    var v = vals[k];
     if (k.indexOf('item:') === 0 && typeof v === 'string') {
-      var id = k.slice(5), idx = -1;
-      items.forEach(function (it, n) { if (String(it.id) === id) idx = n; });
+      var id = k.slice(5);
       if (!v.trim() || v.trim() === String(snap.notes[id] || '').trim()) return;
-      var it = items[idx] || {};
-      out.push({ label: '第 ' + (idx + 1) + ' 項' + (it.area ? '｜' + it.area : '') + (it.name ? '｜' + it.name : '') + ' 的我方備註', text: v });
+      out.push({ label: itemLabel(id) + ' 的我方備註', text: v });
     } else if (k === 'pending' && Array.isArray(v)) {
-      var mine = normPending(v), extra = mine.filter(function (x) { return snap.pending.indexOf(x) < 0; });
+      var extra = normPending(v).filter(function (x) { return snap.pending.indexOf(x) < 0; });
       if (extra.length) out.push({ label: '未盡事宜', text: extra.map(function (x, n) { return (n + 1) + '. ' + x; }).join('\n') });
     }
   });
-  var lpAgg = {};
-  (j.lostPhotos || []).forEach(function (x) { lpAgg[x.itemId] = (lpAgg[x.itemId] || 0) + (x.n || 0); });
-  Object.keys(lpAgg).forEach(function (id) { if (lpAgg[id]) out.push({ label: '照片', text: itemLabel(id) + ' 有 ' + lpAgg[id] + ' 張照片沒有存進這張單' }); });
-  if (!out.length) { S.lost = null; dropDraft(); return; }
-  S.lost = out;
-  putDraft({ vals: j.vals || {}, base: j.base || {}, lost: out });
+  /* 照片：用鎖定版本裡已存在的 clientId 扣掉，剩下的才是真的沒存進去 */
+  var onServer = {};
+  Object.keys(snap.photos).forEach(function (k) { snap.photos[k].forEach(function (p) { if (p.clientId) onServer[p.clientId] = 1; }); });
+  var per = {};
+  queued.forEach(function (x) { if (!onServer[x.cid]) per[x.itemId] = (per[x.itemId] || 0) + 1; });
+  Object.keys(per).forEach(function (id) { out.push({ label: '照片', text: itemLabel(id) + ' 有 ' + per[id] + ' 張照片沒有存進這張單' }); });
+  /* 已有清單（別的分頁先鎖定時寫的）：保留文字項、照片項重算，再把這次的差異併進去、去掉重複 */
+  var merged = [], key = {};
+  ((j.lost || []).filter(function (x) { return x.label !== '照片'; })).concat(out).forEach(function (x) { var kk = x.label + '\n' + x.text; if (!key[kk]) { key[kk] = 1; merged.push(x); } });
+  if (!merged.length) { S.lost = null; dropDraft(); return; }
+  S.lost = merged;
+  putDraft({ vals: vals, base: j.base || {}, queued: queued, lost: merged });
 }
 function lostBox() {
   if (!S.lost || !S.lost.length) return null;
@@ -878,7 +893,7 @@ function onConflict(scopes, sent, latest, at) {
   scopes.forEach(function (k) {
     if (sentEqual(k, sent, snap)) { if (!S.dirty[k]) { S.savedAt[k] = at || new Date().toISOString(); delete S.baseOf[k]; applied.push(k); } else if (latest.rev != null) S.baseOf[k] = latest.rev; return; }
     var theirs = k === 'pending' ? snap.pending : k === 'recorder' ? snap.recorder : (snap.notes[k.slice(5)] || '');
-    S.conflict[k] = { theirs: theirs, mine: scopeValue(k) };
+    S.conflict[k] = { theirs: theirs, mine: scopeValue(k), base: S.baseOf[k] != null ? S.baseOf[k] : sent.baseRev };
     delete S.dirty[k]; delete S.baseOf[k];
   });
   S.saveErr = ''; S.fieldErr = null; S.retryN = 0;
@@ -959,7 +974,7 @@ function lockedElsewhere() {
   stopPoll();
   S.lockedNote = true;
   writeDraft();
-  notePhotosLost(null);
+  captureLocal();
   boot();
 }
 function trackEditing(node, scope) {
@@ -1111,6 +1126,8 @@ function paintPhotos(itemId) {
     lb.classList.toggle('off', full); lb.setAttribute('aria-disabled', full ? 'true' : 'false');
     lb.querySelector('input').disabled = full;
   });
+  if (S.finalizing) setTimeout(function () { if (S.finalizing) setFinalizeLock(true); }, 0);
+  if (S.stage === 'draft') writeDraft();
   var cnt = card.querySelector('.ph-cnt');
   if (cnt) cnt.textContent = full ? (photoCount(itemId) >= PHOTO_PER_ITEM ? '這一項已滿 ' + PHOTO_PER_ITEM + ' 張，要換照片請先刪除一張。' : '整張單已滿 ' + PHOTO_TOTAL + ' 張照片。') : '照片 ' + (S.photos[itemId] || []).length + '／' + PHOTO_PER_ITEM;
   refreshBottom();
@@ -1279,24 +1296,41 @@ function refreshBottom() {
   var er = document.getElementById('errMsg');
   if (er) { er.textContent = S.finErr || ''; er.style.display = S.finErr ? '' : 'none'; }
 }
+/* 按下記錄完成到結果回來之間，整頁的文字欄、未盡事宜、照片都不能動 */
+function setFinalizeLock(on) {
+  [].forEach.call(document.querySelectorAll('#app textarea, #app input, #pendingAdd, #pendingList .btn, #app .tb button, #app .cf-acts .btn'), function (n) {
+    if (on) { if (!n.disabled) { n.disabled = true; n.setAttribute('data-flock', '1'); } }
+    else if (n.getAttribute('data-flock') === '1') { n.disabled = false; n.removeAttribute('data-flock'); }
+  });
+  [].forEach.call(document.querySelectorAll('#app .ph-acts label'), function (l) { l.classList.toggle('flock', on); });
+  if (!on && S.stage === 'draft' && document.getElementById('pendingList')) { paintPending(); (S.doc ? S.doc.items : []).forEach(function (it) { paintPhotos(it.id); }); }
+}
+function serverDoc() {
+  return { items: S.doc.items.map(function (it) { return { id: it.id, area: it.area, name: it.name, ourNote: S.server ? S.server.notes[it.id] : '', photos: S.server ? S.server.photos[it.id] : [] }; }), pendingNotes: S.server ? S.server.pending : [] };
+}
 function onFinalize() {
   if (S.finalizing || finalizeMissing().length) return;
   ask('記錄完成並鎖定？', '鎖定後不能再修改，客人看到的就是現在這一版。', '鎖定並產生連結', function () {
-    S.finalizing = true; S.finErr = ''; refreshBottom();
-    var stop = function (t) { S.finalizing = false; S.finErr = t; refreshBottom(); var e = document.getElementById('errMsg'); if (e) e.scrollIntoView({ block: 'center' }); };
+    S.finalizing = true; S.finErr = ''; setFinalizeLock(true); refreshBottom();
+    var stop = function (t) { S.finalizing = false; setFinalizeLock(false); S.finErr = t; refreshBottom(); var e = document.getElementById('errMsg'); if (e) e.scrollIntoView({ block: 'center' }); };
     doSave().then(function () {
       if (Object.keys(S.dirty).length || S.saving) { stop('有內容還沒存好，這次沒有鎖定。請等儲存完成或按立即重試後再按一次。'); return; }
       if (Object.keys(S.conflict).length) { stop('有欄位跟同事的修改衝突，請先選擇後再按一次。'); return; }
       return call(ACT.finalize, { ecode: EID, recorder: S.recorder.trim(), baseRev: S.rev }, FINALIZE_TIMEOUT_MS).then(function (r) {
         if (r && r.ok) {
           stopPoll();
-          S.finalizing = false; S.stage = 'pending'; S.doc.lockedAt = r.lockedAt || new Date().toISOString(); S.doc.clientUrl = String(r.clientUrl || '');
-          dropDraft(); showLocked(); return;
+          /* 送出到回應之間若還有沒存的欄位：先寫暫存，再用回應的內容比對，有差異就列出來，沒有才清 */
+          writeDraft(); captureLocal();
+          var fin = latestOf(r) || serverDoc();
+          S.finalizing = false;
+          if (latestOf(r)) applyDoc(latestOf(r));
+          S.stage = 'pending'; S.doc.lockedAt = r.lockedAt || S.doc.lockedAt || new Date().toISOString(); S.doc.clientUrl = String(r.clientUrl || S.doc.clientUrl || '');
+          collectLost(fin); showLocked(); return;
         }
-        if (r && r.error === 'locked') { S.finalizing = false; lockedElsewhere(); return; }
+        if (r && r.error === 'locked') { S.finalizing = false; setFinalizeLock(false); lockedElsewhere(); return; }
         if (r && r.error === 'conflict') {
           /* 不自動重送：更新畫面後讓記錄的人確認 */
-          S.finalizing = false;
+          S.finalizing = false; setFinalizeLock(false);
           if (applyLatest(latestOf(r))) return;
           stop('另一位同事剛更新了內容，請確認後再按一次。'); return;
         }
@@ -1305,7 +1339,7 @@ function onFinalize() {
       }, function () {
         /* 逾時或連線中斷：後端可能已經鎖定，先重讀狀態 */
         call(ACT.view, { ecode: EID }, VIEW_TIMEOUT_MS).then(function (d) {
-          if (d && d.ok && d.stage && d.stage !== 'draft') { stopPoll(); S.finalizing = false; writeDraft(); notePhotosLost(snapshot(d)); applyDoc(d); collectLost(d); showLocked(); return; }
+          if (d && d.ok && d.stage && d.stage !== 'draft') { stopPoll(); S.finalizing = false; writeDraft(); captureLocal(); applyDoc(d); collectLost(d); showLocked(); return; }
           stop('無法確認是否已鎖定。內容都還在，請再按一次記錄完成。');
         }, function () { stop('無法確認是否已鎖定。內容都還在，請再按一次記錄完成。'); });
       });
