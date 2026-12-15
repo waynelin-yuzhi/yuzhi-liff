@@ -104,11 +104,12 @@ async function open(browser, query, o) {
         const action = new URL(u).searchParams.get('action');
         st.reqs.push({ action, b, ct: route.request().headers()['content-type'] || '' });
         const J = (s, x) => route.fulfill({ status: s, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(x) });
-        const m = st.mode[action] || 'ok';
+        const m = (action === A.photoAdd && st.photoScript && st.photoScript.length) ? st.photoScript.shift() : (st.mode[action] || 'ok');
+        if (action === A.photoAdd) (st.cids = st.cids || []).push(b.clientId);
         if (st.hold && st.hold[action]) await st.hold[action];
         if (m === 'abort') return route.abort('failed');
         if (m === 'storeThenAbort' && action === A.photoAdd) {
-          let b2 = b; const it = st.doc.items.find((i) => i.id === b2.itemId); const id = 'p' + (++st.seq); st.imgs[id] = Buffer.from(b2.jpeg.split(',')[1], 'base64'); it.photos.push({ id }); st.doc.rev++;
+          const it = st.doc.items.find((i) => i.id === b.itemId); const id = 'p' + (++st.seq); st.imgs[id] = Buffer.from(b.jpeg.split(',')[1], 'base64'); it.photos.push({ id, clientId: b.clientId }); st.doc.rev++;
           return route.abort('timedout');
         }
         if (m === 'invalid') return J(404, { ok: false, error: 'invalid', message: '此連結已失效' });
@@ -134,13 +135,18 @@ async function open(browser, query, o) {
           return J(200, full({ ok: true, savedAt: '2026-12-16T02:30:00Z', applied }));
         }
         if (action === A.photoAdd) {
+          // 照後端：同一個 clientId 已存過就不重存、回 duplicate；已鎖定時對得到回 duplicate，對不到回 locked
+          if (!/^[A-Za-z0-9_-]{16,40}$/.test(b.clientId || '')) return J(400, { ok: false, error: 'client_id_invalid', detail: 'clientId 格式不對' });
+          let dupe = null; D.items.forEach((x) => x.photos.forEach((p) => { if (p.clientId === b.clientId) dupe = p; }));
+          if (dupe) return J(200, full({ ok: true, duplicate: true, photo: { id: dupe.id, url: 'https://img.test/' + dupe.id + '.jpg?v=1', clientId: b.clientId } }));
+          if (D.stage !== 'draft') return J(409, { ok: false, error: 'locked' });
           const it = D.items.find((i) => i.id === b.itemId);
           if (!/^data:image\/jpeg;base64,/.test(b.jpeg || '')) return J(400, { ok: false, error: 'photo_not_jpeg', detail: '照片要是 JPEG' });
           const bytes = Buffer.from(b.jpeg.split(',')[1], 'base64');
           if (bytes.length > 1.2 * 1024 * 1024) return J(400, { ok: false, error: 'photo_too_large', detail: '照片太大（上限 1.2MB）' });
           if (it.photos.length >= 4) return J(400, { ok: false, error: 'photos_per_item', detail: '每項最多 4 張' });
-          const id = 'p' + (++st.seq); st.imgs[id] = bytes; it.photos.push({ id }); D.rev++;
-          return J(200, full({ ok: true, photo: { id, url: 'https://img.test/' + id + '.jpg?v=1' } }));
+          const id = 'p' + (++st.seq); st.imgs[id] = bytes; it.photos.push({ id, clientId: b.clientId }); D.rev++;
+          return J(200, full({ ok: true, photo: { id, url: 'https://img.test/' + id + '.jpg?v=1', clientId: b.clientId } }));
         }
         if (action === A.photoRemove) {
           const it = D.items.find((i) => i.id === b.itemId); it.photos = it.photos.filter((p) => p.id !== b.photoId); D.rev++;
@@ -273,7 +279,7 @@ const until = (p, fn, arg, ms) => p.waitForFunction(fn, arg, { timeout: ms || 80
     await page.evaluate(() => window.__pick('i2', 'camera', [[600, 400, false]]));
     await until(page, () => !!document.querySelector('.item[data-id="i2"] .tb[data-queue="fail"]'));
     ok(!!(await page.$('.item[data-id="i2"] .tb[data-queue="fail"] [data-retry]')), '上傳失敗留在待傳清單、有重試');
-    ok(await page.evaluate(() => document.getElementById('finalizeBtn').disabled) && /上傳失敗/.test(await txt(page, '#need')), '有照片上傳失敗時不能按記錄完成');
+    ok(await page.evaluate(() => document.getElementById('finalizeBtn').disabled) && /第 2 項（會議室｜桌上型植栽）有 1 張照片沒傳上去/.test(await txt(page, '#need')), '有照片沒傳上去時不能按記錄完成，寫清楚哪一項幾張');
     st.mode[A.photoAdd] = 'ok';
     await page.click('.item[data-id="i2"] [data-retry]');
     await until(page, () => document.querySelectorAll('.item[data-id="i2"] .tb[data-photo]').length === 1);
@@ -362,6 +368,30 @@ const until = (p, fn, arg, ms) => p.waitForFunction(fn, arg, { timeout: ms || 80
     await page.fill('#note-0', '補一句');
     await until(page, () => document.getElementById('app').getAttribute('data-view') === 'locked', null, 6000);
     ok(await view(page) === 'locked' && /已由 林班長 完成記錄/.test(await txt(page, '#app')), '409 locked：改顯示鎖定後的唯讀畫面並寫已由誰完成記錄');
+    ok(/補一句/.test(await txt(page, '#lostBox') || ''), '存檔回 409 locked：沒存的「補一句」列在未存內容區塊');
+    ok(/補一句/.test(await page.evaluate(() => localStorage.getItem(draftKey())) || ''), '存檔回 409 locked：暫存還在');
+    await page.reload(); await page.waitForSelector('#app[data-view="locked"]');
+    ok(/補一句/.test(await txt(page, '#lostBox') || ''), '存檔回 409 locked：重新整理後區塊還在');
+    await ctx.close();
+  }
+  {
+    // 照片上傳回 409 locked，而同時有文字存檔在送出中：兩樣都保住
+    const { page, st, ctx } = await open(browser, '?eid=' + ECODE, { doc: { recorder: '林班長' } });
+    await page.evaluate(() => stopPoll());
+    let release; st.hold = { [A.save]: new Promise((r) => { release = r; }) };
+    await page.fill('#note-1', '送出中的備註');
+    await page.locator('#recorder').click();
+    await until(page, () => S.saving === true);
+    st.doc.stage = 'pending'; st.doc.clientUrl = CLIENT_URL; st.doc.rev++;
+    await page.evaluate(() => window.__pick('i1', 'album', [[600, 400]]));
+    await until(page, () => !!document.getElementById('lostBox'));
+    const t = await txt(page, '#lostBox') || '';
+    ok(/送出中的備註/.test(t) && /第 1 項｜櫃檯｜落地植栽 有 1 張照片沒有存進這張單/.test(t), '照片回 locked 時：送出中的文字與沒存進去的照片都列出來');
+    st.mode[A.save] = 'locked'; release();
+    await page.waitForTimeout(500);
+    await page.reload(); await page.waitForSelector('#app[data-view="locked"]');
+    const t2 = await txt(page, '#lostBox') || '';
+    ok(/送出中的備註/.test(t2) && /1 張照片沒有存進這張單/.test(t2), '重新整理後兩樣都還在');
     await ctx.close();
   }
   {
@@ -524,36 +554,96 @@ const until = (p, fn, arg, ms) => p.waitForFunction(fn, arg, { timeout: ms || 80
     await B1.ctx.close();
   }
 
-  // 照片上傳結果不明：先重讀，伺服器已有就不重送；確定沒有才給重試；重讀也失敗就請人重新確認
+  // 照片用 clientId 去重：逾時重試不會多一張、輪詢帶回同一張就移除佇列、鎖定後重試的兩種結果、沒傳完不能記錄完成
   {
     const st = { reqs: [], doc: baseDoc({ recorder: '林班長' }), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
     const { page, ctx } = await open(browser, '?eid=' + ECODE, { st });
     await page.evaluate(() => stopPoll());
-    const adds = () => st.reqs.filter((r) => r.action === A.photoAdd).length;
-    st.mode[A.photoAdd] = 'storeThenAbort';
-    await page.evaluate(() => window.__pick('i1', 'album', [[600, 400]]));
-    await until(page, () => document.querySelectorAll('.item[data-id="i1"] .tb[data-photo]').length === 1 && !document.querySelector('.item[data-id="i1"] .tb[data-queue]'));
-    ok(adds() === 1 && st.doc.items[0].photos.length === 1 && await page.evaluate(() => document.querySelectorAll('.item[data-id="i1"] .tb[data-photo]').length) === 1, '斷線但伺服器已存：重讀後當成功、不重送、不重複');
-    st.mode[A.photoAdd] = 'abort';
+    const adds = () => st.reqs.filter((r) => r.action === A.photoAdd);
+    // 同一項兩張：第一張逾時（自動再試也逾時）、第二張成功；按重試第一張；最後剛好兩張
+    st.photoScript = ['abort', 'ok', 'abort'];
+    await page.evaluate(() => window.__pick('i1', 'album', [[600, 400], [500, 400]]));
+    await until(page, () => document.querySelectorAll('.item[data-id="i1"] .tb[data-photo]').length === 1, null, 12000);
+    for (let i = 0; i < 40 && adds().length < 3; i++) await page.waitForTimeout(200);
+    await until(page, () => !!document.querySelector('.item[data-id="i1"] .tb[data-queue="fail"]'));
+    await page.waitForTimeout(300);
+    const cidsA = adds().map((r) => r.b.clientId);
+    ok(adds().length === 3 && cidsA[0] === cidsA[2] && cidsA[0] !== cidsA[1] && cidsA.every((c) => /^[A-Za-z0-9_-]{22}$/.test(c)), '每張照片有自己的 22 字 clientId，自動再試帶同一個（只自動再試一次）');
+    ok(!!(await page.$('.item[data-id="i1"] [data-retry]')) && !!(await page.$('.item[data-id="i1"] [data-drop]')), '再失敗就停下來，給重試與移除這張');
+    await page.click('.item[data-id="i1"] [data-retry]');
+    await until(page, () => document.querySelectorAll('.item[data-id="i1"] .tb[data-photo]').length === 2 && !document.querySelector('.item[data-id="i1"] .tb[data-queue]'));
+    ok(st.doc.items[0].photos.length === 2 && adds().slice(-1)[0].b.clientId === cidsA[0], '按重試用同一個 clientId 送，最後剛好兩張');
+    // 逾時但伺服器其實已存：自動再試回 duplicate，不多一張
+    st.photoScript = ['storeThenAbort'];
     await page.evaluate(() => window.__pick('i2', 'album', [[600, 400]]));
-    await until(page, () => !!document.querySelector('.item[data-id="i2"] .tb[data-queue="fail"]'));
-    ok(!!(await page.$('.item[data-id="i2"] [data-retry]')) && st.reqs.filter((r) => r.action === A.view).length >= 3, '斷線而且伺服器沒有：重讀確認後才標上傳失敗、給重試');
-    await page.click('.item[data-id="i2"] .tb[data-queue="fail"] button:last-child');
-    st.mode[A.view] = 'abort';
+    await until(page, () => document.querySelectorAll('.item[data-id="i2"] .tb[data-photo]').length === 1 && !document.querySelector('.item[data-id="i2"] .tb[data-queue]'), null, 8000);
+    const c2 = adds().slice(-2).map((r) => r.b.clientId);
+    ok(st.doc.items[1].photos.length === 1 && c2[0] === c2[1] && await page.evaluate(() => document.querySelectorAll('.item[data-id="i2"] .tb').length) === 1, '逾時但伺服器已存：重試回 duplicate，只有一張');
+    // 輪詢先帶回同一個 clientId 的照片：佇列項目自動消失、不再重送
+    st.photoScript = ['storeThenAbort'];
     await page.evaluate(() => window.__pick('i3', 'album', [[600, 400]]));
-    await until(page, () => !!document.querySelector('.item[data-id="i3"] .tb[data-queue="unsure"]'));
-    const n0 = adds();
-    ok(/不確定有沒有傳上去/.test(await txt(page, '.item[data-id="i3"] .tb[data-queue="unsure"]')) && !!(await page.$('.item[data-id="i3"] [data-recheck]')) && !(await page.$('.item[data-id="i3"] [data-retry]')), '重讀也失敗：顯示不確定有沒有傳上去，按鈕是重新確認');
-    ok(await page.evaluate(() => document.getElementById('finalizeBtn').disabled) && /不確定有沒有傳上去/.test(await txt(page, '#need')), '還有不確定的照片時不能記錄完成');
-    st.mode[A.view] = 'ok';
-    await page.click('.item[data-id="i3"] [data-recheck]');
     await until(page, () => !!document.querySelector('.item[data-id="i3"] .tb[data-queue="fail"]'));
-    ok(adds() === n0 && !!(await page.$('.item[data-id="i3"] [data-retry]')), '按重新確認只重讀、不直接重送；確定沒有才給重試');
-    st.mode[A.photoAdd] = 'ok';
-    await page.click('.item[data-id="i3"] [data-retry]');
-    await until(page, () => document.querySelectorAll('.item[data-id="i3"] .tb[data-photo]').length === 1);
-    ok(adds() === n0 + 1 && st.doc.items[2].photos.length === 1, '按重試才重送一次');
+    const n0 = adds().length;
+    await page.evaluate(() => pollOnce());
+    await until(page, () => !document.querySelector('.item[data-id="i3"] .tb[data-queue]') && document.querySelectorAll('.item[data-id="i3"] .tb[data-photo]').length === 1);
+    await page.waitForTimeout(3500);
+    ok(adds().length === n0 && st.doc.items[2].photos.length === 1 && await page.evaluate(() => document.querySelectorAll('.item[data-id="i3"] .tb').length) === 1, '輪詢帶回同一張：佇列項目自動消失，沒有再送、沒有兩格');
+    // 沒傳完不能記錄完成；移除這張後可以
+    st.photoScript = ['abort', 'abort'];
+    await page.evaluate(() => window.__pick('i2', 'album', [[600, 400]]));
+    await until(page, () => !!document.querySelector('.item[data-id="i2"] [data-retry]'), null, 8000);
+    await page.waitForTimeout(3500);
+    ok(await page.evaluate(() => document.getElementById('finalizeBtn').disabled) && /第 2 項（會議室｜桌上型植栽）有 1 張照片沒傳上去/.test(await txt(page, '#need')), '還有照片沒傳上去：不能記錄完成，寫出第幾項幾張');
+    await page.click('.item[data-id="i2"] [data-drop]');
+    ok(!(await page.evaluate(() => document.getElementById('finalizeBtn').disabled)), '移除這張後可以記錄完成');
     await ctx.close();
+  }
+  for (const stored of [true, false]) {
+    // 鎖定後才重試：伺服器有這張（duplicate）就算存進去；沒有（locked）就列進未存內容區塊
+    const st = { reqs: [], doc: baseDoc({ recorder: '林班長' }), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
+    const { page, ctx } = await open(browser, '?eid=' + ECODE, { st });
+    await page.evaluate(() => stopPoll());
+    st.photoScript = [stored ? 'storeThenAbort' : 'abort', 'abort'];
+    await page.evaluate(() => window.__pick('i1', 'album', [[600, 400]]));
+    await until(page, () => !!document.querySelector('.item[data-id="i1"] [data-retry]'), null, 8000);
+    await page.waitForTimeout(3500);
+    st.doc.stage = 'pending'; st.doc.clientUrl = CLIENT_URL; st.doc.rev++;
+    await page.click('.item[data-id="i1"] [data-retry]');
+    await until(page, () => document.getElementById('app').getAttribute('data-view') === 'locked');
+    const lb = await txt(page, '#lostBox');
+    if (stored) ok(await view(page) === 'locked' && !lb && st.doc.items[0].photos.length === 1, '鎖定後重試回 duplicate：照片算存進去，不列為未存');
+    else ok(await view(page) === 'locked' && /第 1 項｜櫃檯｜落地植栽 有 1 張照片沒有存進這張單/.test(lb || ''), '鎖定後重試回 locked：列出第幾項有幾張照片沒有存進這張單');
+    await ctx.close();
+  }
+
+  // 同一台手機兩個分頁：一個有沒存的內容、另一個存檔成功或讀到鎖定，前者的暫存與未存區塊都保住
+  {
+    const st = { reqs: [], doc: baseDoc({ recorder: '林班長' }), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
+    const T1 = await open(browser, '?eid=' + ECODE, { st });
+    const t1 = T1.page, t2 = await T1.ctx.newPage();
+    t2.on('dialog', (d) => d.accept());
+    await t2.goto(PAGE + '?eid=' + ECODE); await t2.waitForSelector('#app[data-view="edit"]');
+    await t2.evaluate(() => { stopPoll(); clearTimeout(S.timer); });
+    await t1.evaluate(() => stopPoll());
+    st.mode[A.save] = 'db';
+    await t1.fill('#note-0', '分頁一沒存的字'); await t1.locator('#recorder').click();
+    await until(t1, () => /儲存失敗/.test(document.querySelector('[data-save="item:i1"]').textContent));
+    await t1.evaluate(() => { clearTimeout(S.retryTimer); clearTimeout(S.timer); });
+    st.mode[A.save] = 'ok';
+    await t2.fill('#note-1', '分頁二存好的字'); await t2.locator('#recorder').click();
+    await until(t2, () => /已儲存/.test(document.querySelector('[data-save="item:i2"]').textContent));
+    await t2.waitForTimeout(300);
+    const raw = await t1.evaluate(() => localStorage.getItem(draftKey())) || '';
+    ok(/分頁一沒存的字/.test(raw) && !/分頁二存好的字/.test(raw), '另一個分頁存檔成功不會刪掉這個分頁的暫存');
+    const A2 = await open(browser, '?eid=' + ECODE, { st });
+    await A2.page.click('#finalizeBtn'); await A2.page.click('#askYes'); await A2.page.waitForSelector('#app[data-view="locked"]');
+    await t2.evaluate(() => pollOnce());
+    await until(t2, () => document.getElementById('app').getAttribute('data-view') === 'locked');
+    await t1.reload(); await t1.waitForSelector('#app[data-view="locked"]');
+    ok(/分頁一沒存的字/.test(await txt(t1, '#lostBox') || ''), '另一個分頁讀到鎖定後，這個分頁重新整理仍列出沒存的字');
+    await t2.reload(); await t2.waitForSelector('#app[data-view="locked"]');
+    ok(/分頁一沒存的字/.test(await txt(t2, '#lostBox') || ''), '兩個分頁看到同一份未存內容，直到按我知道了');
+    await A2.ctx.close(); await T1.ctx.close();
   }
 
   // 刪除未盡事宜的確認框開著時：輪詢不換清單；清單被換過就用文字找，找不到不刪
