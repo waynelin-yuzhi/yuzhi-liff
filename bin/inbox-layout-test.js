@@ -84,6 +84,7 @@ function mock(b) {
   if (app && app.op === 'ownerChatSend') { CTRL.sends.push(app); if (CTRL.askClosedOk && app.askId) return { ok: true, messageId: '990', reply: '這件已經處理了', ask: { closed: true } }; if (CTRL.askClosed && app.askId) return { ok: false, error: 'ask_closed', message: '這件已經處理了，這句還沒送出。' }; if (!app.askId && !app.noAsk && app.text === '好') return { ok: true, messageId: '601', reply: '你是在回答哪一位？', ask: { needPick: true, choices: [{ askId: 'q-A', name: '甲客戶', question: '下週二下午可以嗎？' }, { askId: 'q-F', name: '庚客戶', question: '資料要寄到哪裡？' }, { askId: 'none', name: '都不是，我在講別的事' }] } }; return { ok: true, messageId: String(700 + CTRL.sends.length), reply: '好，我照這樣重擬。', learnOffer: app.askId ? { askId: app.askId, offerId: 'o' + CTRL.sends.length } : null }; }
   if (app && app.op === 'ownerAskLearn') { CTRL.learns.push(app); return { ok: true, status: 'saved' }; }
   if (app && app.op === 'send') { CTRL.attReqs.push(app); return CTRL.sendMode === 'unknown' ? { ok: false, error: 'weird_error' } : CTRL.sendMode === 'bad' ? { ok: false, error: 'bad_status', detail: '目前狀態 已核可' } : CTRL.sendFail ? { ok: false, error: 'not_found', detail: '找不到這張稿' } : { ok: true, status: '已核可' }; }
+  if (app && app.op === 'reply' && CTRL.quiet && !app.nightOk && !app.scheduleAt) { CTRL.attReqs.push(app); return { ok: false, error: 'quiet_hours', suggestAt: '2026-12-15 09:00' }; }
   if (app && app.op === 'reply') { CTRL.attReqs.push(app); return CTRL.replyMode === 'unknown' ? { ok: false, error: 'weird_error' } : { ok: true, sentTo: app.contactId, imagesSent: (app.attachments || []).length }; }
   if (app && app.op === 'reject') return { ok: true };
   if (b.compose) { CTRL.composeReqs = (CTRL.composeReqs || []).concat([b.compose]); return { ok: true, runId: 'r-brief' }; }
@@ -106,7 +107,9 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
     if (u.includes(ENGINE)) {
       const b = JSON.parse(route.request().postData() || '{}');
       if (b.app && b.app.op === 'todoUpdate' && CTRL.todoHold) await CTRL.todoHold;
+      if (b.app && /^(send|reply)$/.test(b.app.op)) (CTRL.seen = CTRL.seen || []).push(b.app);   // 請求一發出就記（等後台回之前）
       if (b.app && b.app.op === 'send' && CTRL.sendHold2) await CTRL.sendHold2;
+      if (b.app && b.app.op === 'reply' && CTRL.replyHold) await CTRL.replyHold;
       if (b.app && b.app.op === 'ownerChatSend' && CTRL.sendAbort) { CTRL.sendAbort = false; return route.abort(); }
       if (b.app && b.app.op === 'ownerChatSend' && CTRL.sendHold) await CTRL.sendHold;
       if (b.app && b.app.op === 'aiChat') {
@@ -586,6 +589,47 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   CTRL.acceptDialogs = false;
   const cl6 = await page.evaluate(() => ({ v: document.getElementById('manualAt').value, label: document.getElementById('manualWhen').textContent, dot: document.getElementById('composePlus').classList.contains('has') }));
   ok(cl6.v === '' && cl6.label === '預定時間' && !cl6.dot, '送出成功清空時間後：按鈕回到「預定時間」、小圓點熄掉');
+  // 送出鎖每位客戶一把（AN-3673）：A 送出中切到 B 照樣能送、附件不串；同時最多 3 則；離開後沒送出與結果不明留在常駐列、不自動重送
+  const sendsOf = (op, cid) => (CTRL.seen || []).filter((x) => x.op === op && x.contactId === cid);
+  await page.evaluate(() => { if (window.yzSt && yzSt.isOpen()) yzSt.close(); document.getElementById('back').click(); }); await run(500);
+  pend.id = 'AP-41'; await page.evaluate((c) => { OV.at = 0; openThread(c); }, A); await run(7000);
+  await addPhotos('manualAtt', 2);
+  let relA; CTRL.sendHold2 = new Promise((r) => { relA = r; }); let relR; CTRL.replyHold = new Promise((r) => { relR = r; }); CTRL.seen = []; CTRL.acceptDialogs = true;
+  await page.evaluate(() => document.getElementById('btnSend').click()); await run(500);
+  await page.evaluate(() => document.getElementById('back').click()); await run(300);
+  await page.evaluate((c) => openThread(c), B); await run(5000);
+  const bList = await page.evaluate(() => ATT.list.length);
+  await page.evaluate(() => { document.getElementById('manualText').value = '純文字給乙'; document.getElementById('manualSend').click(); }); await run(500);
+  const aReq = sendsOf('send', A)[0] || {}, bReq = sendsOf('reply', B)[0] || {};
+  ok(aReq.op === 'send' && bReq.op === 'reply', 'A 送出中切到 B 再送：兩則都立刻發出請求');
+  ok(bList === 0 && (bReq.attachments || []).length === 0 && (aReq.attachments || []).length === 2, 'A 帶照片送出中、B 送純文字：B 的請求不含任何附件，A 的兩張只在 A 那則');
+  await page.evaluate(() => document.getElementById('back').click()); await run(300);
+  await page.evaluate((c) => openThread(c), EK); await run(5000);
+  await page.evaluate(() => { document.getElementById('manualText').value = '第三則'; document.getElementById('manualSend').click(); }); await run(500);
+  await page.evaluate(() => document.getElementById('back').click()); await run(300);
+  await page.evaluate((c) => openThread(c), EB); await run(5000);
+  const n4 = CTRL.seen.length;
+  await page.evaluate(() => { document.getElementById('manualText').value = '第四則'; document.getElementById('manualSend').click(); }); await run(500);
+  const m4 = await page.evaluate(() => document.getElementById('manualMsg').textContent);
+  ok(n4 === 3 && CTRL.seen.length === 3 && /有 3 則正在送，等一則出來再送/.test(m4), '同時已有 3 則在送：第 4 則不送並提示');
+  const run3 = await page.evaluate(() => [].filter.call(document.querySelectorAll('#sendBar .sb-row.run'), (x) => x.offsetParent !== null).length);
+  CTRL.sendFail = true; CTRL.replyMode = 'unknown'; relA(); relR(); CTRL.sendHold2 = null; CTRL.replyHold = null; await run(3000); CTRL.sendFail = false; CTRL.replyMode = '';
+  const nAfter = CTRL.seen.length; await run(30000);
+  const bar = await page.evaluate(() => document.getElementById('sendBar').innerText);
+  ok(run3 === 3 && /沒送出/.test(bar) && /結果不明/.test(bar) && CTRL.seen.length === nAfter && sendsOf('send', A).length === 1 && sendsOf('reply', B).length === 1, '常駐列列出送出中 3 則；離開後沒送出與結果不明留在列上，30 秒後也沒有自動重送');
+  await page.evaluate(() => { [].slice.call(document.querySelectorAll('#sendBar [data-sbx]')).forEach((b) => b.click()); }); await run(500);
+  await page.evaluate((c) => { localStorage.removeItem('yz_unsure:' + c[0]); localStorage.removeItem('yz_unsure:' + c[1]); localStorage.removeItem('yz_unsure:' + c[2]); }, [A, B, EK]);
+  // 夜間確認每一則都會問（稿與底部發送各一則）
+  await page.clock.setSystemTime(new Date('2026-12-15T22:30:00+08:00')); CTRL.quiet = true; await page.evaluate(() => document.getElementById('back').click()); await run(500);
+  pend.id = 'AP-42'; await page.evaluate((c) => { OV.at = 0; openThread(c); }, A); await run(7000);
+  const d0 = dialogs.length;
+  await page.evaluate(() => document.getElementById('btnSend').click()); await run(2000);
+  await page.evaluate(() => document.getElementById('back').click()); await run(300);
+  await page.evaluate((c) => openThread(c), B); await run(5000);
+  await page.evaluate(() => { document.getElementById('manualText').value = '晚上的一則'; document.getElementById('manualSend').click(); }); await run(2000);
+  const nd = dialogs.slice(d0).filter((x) => /靜默時段/.test(x)).length;
+  ok(nd >= 2, '夜間 21 到 09：稿與底部發送每一則都問靜默時段（共問了 ' + nd + ' 次）');
+  CTRL.quiet = false; CTRL.acceptDialogs = false;
   // 後端新接口還沒上線：設定頁成效寫還沒有資料、不顯示 0
   await page.evaluate(() => document.getElementById('stOpen2').click()); await run(2000);
   const st = await page.evaluate(() => document.getElementById('stStats').innerText);
