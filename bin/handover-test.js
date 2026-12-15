@@ -68,6 +68,7 @@ async function open(browser, query, o) {
         if (st.hold) await st.hold;
         const m = st.sign;
         if (m === 'abort') return route.abort('failed');
+        if (m === 'badjson') return route.fulfill({ status: 200, contentType: 'text/html', body: '<html>oops</html>' });
         if (m === 'internal') return J(500, { ok: false, error: 'db_error' });
         if (m === 'rate') return J(429, { ok: false, error: 'rate_limited' });
         if (m === 'already') { st.view = SIGNED; return J(409, { ok: false, error: 'already_signed', signedAt: SIGNED.signedAt, signer: SIGNED.signer, results: SIGNED.results }); }
@@ -203,13 +204,15 @@ async function fillAll(p) {
   }
 
   // 7. 送出失敗（網路斷、後端錯誤、簽名問題）：提示沒送成、內容保留、可重送
-  for (const mode of ['abort', 'internal', 'rate'].concat(ERR400)) {
+  for (const mode of ['abort', 'badjson', 'internal', 'rate'].concat(ERR400)) {
     const { page, st, ctx } = await open(browser, '?cid=' + CODE, { sign: mode });
     await fillAll(page);
     await page.click('#submitBtn'); await page.click('#askYes');
     await page.waitForFunction(() => document.getElementById('errMsg').style.display !== 'none', null, { timeout: 5000 }).catch(() => {});
     const r = await page.evaluate(() => ({ v: document.getElementById('app').getAttribute('data-view'), msg: document.getElementById('errMsg').textContent, sel: [].map.call(document.querySelectorAll('.item'), (n) => n.getAttribute('data-sel')).join(','), note: document.querySelector('.item[data-id="i2"] textarea').value, name: document.getElementById('signer').value, dis: document.getElementById('submitBtn').disabled }));
-    ok(r.v === 'form' && (mode === 'rate' ? /操作太頻繁，請稍等一分鐘再試/.test(r.msg) : /沒有送出/.test(r.msg) && /內容都還在/.test(r.msg)), mode + '：明確寫沒有送出、內容都還在（' + r.msg.replace(/\n/g, ' ') + '）');
+    const unsure = mode === 'abort' || mode === 'badjson';
+    if (unsure) ok(st.reqs.filter((x) => x.action === ACT_VIEW).length === 2 && !/沒有送出/.test(r.msg), mode + '：結果不明先重讀一次狀態，不斷言沒送出');
+    ok(r.v === 'form' && (mode === 'rate' ? /操作太頻繁，請稍等一分鐘再試/.test(r.msg) : unsure ? /無法確認是否已送出/.test(r.msg) && /會直接顯示已簽收/.test(r.msg) : /沒有送出/.test(r.msg)) && /內容都還在/.test(r.msg), mode + '：明確寫沒有送出、內容都還在（' + r.msg.replace(/\n/g, ' ') + '）');
     if (ERR400.includes(mode)) {
       const h = await page.evaluate(() => document.getElementById('errMsg').innerHTML);
       ok(r.msg.includes('後端說明<b>' + mode + '</b>') && !/<b>/.test(h), mode + '：顯示後端 detail 且有跳脫');
@@ -300,6 +303,55 @@ async function fillAll(p) {
     await page.click('#submitBtn'); await page.click('#askYes');
     await page.waitForSelector('#app[data-view="done"]', { timeout: 5000 }).catch(() => {});
     ok(await view(page) === 'done' && st.reqs.length === 0, '示範模式走完全程、沒打後端');
+    await ctx.close();
+  }
+
+  // 送出逾時：先重讀狀態。已簽就直接顯示；未簽或重讀失敗都寫無法確認、內容保留
+  for (const after of ['signed', 'pending', 'readfail']) {
+    const { page, st, ctx } = await open(browser, '?cid=' + CODE);
+    await fillAll(page);
+    await page.evaluate(() => { SIGN_TIMEOUT_MS = 400; });
+    st.hold = new Promise(() => {});
+    await page.click('#submitBtn'); await page.click('#askYes');
+    st.view = after === 'signed' ? SIGNED : after === 'pending' ? VIEW : 'abort';
+    await page.waitForFunction(() => document.getElementById('app').getAttribute('data-view') === 'done' || (document.getElementById('errMsg') && document.getElementById('errMsg').style.display !== 'none'), null, { timeout: 5000 }).catch(() => {});
+    const v = await view(page), m = await txt(page, '#errMsg');
+    ok(st.reqs.filter((x) => x.action === ACT_VIEW).length === 2, '逾時後重讀' + after + '：有自動重讀一次');
+    if (after === 'signed') ok(v === 'done' && /已簽收/.test(await txt(page, '#app')), '逾時後重讀為已簽：直接顯示已簽收');
+    else {
+      ok(v === 'form' && /無法確認是否已送出/.test(m) && !/沒有送出/.test(m), '逾時後重讀' + (after === 'pending' ? '為未簽' : '也失敗') + '：寫無法確認、不斷言沒送出');
+      ok(await page.inputValue('#signer') === '王小明' && !(await btnDisabled(page)), '逾時後重讀' + after + '：內容保留、可以再按送出');
+    }
+    await ctx.close();
+  }
+
+  // 已簽收摘要：找不到結果或 ok 不是 true 的標無紀錄，不寫全部沒問題
+  {
+    const partial = Object.assign({}, SIGNED, { results: [{ id: 'i1', ok: true }, { id: 'i2', ok: 'yes' }, { id: 'i4', ok: true }] });
+    const { page, ctx } = await open(browser, '?cid=' + CODE, { view: partial });
+    const r = await page.evaluate(() => [].map.call(document.querySelectorAll('#resultList .rrow'), (n) => n.getAttribute('data-ok') + ':' + n.querySelector('.tag').textContent));
+    const t = await txt(page, '#app');
+    ok(r.filter((x) => x === '-:無紀錄').length === 2 && r.filter((x) => x === '1:沒問題').length === 2, '缺結果與 ok 非 true 的標無紀錄（' + r.join(',') + '）');
+    ok(!/全部品項確認沒問題/.test(t) && /2 項查無確認紀錄/.test(t), '有無紀錄時不寫全部沒問題，請客人來電確認');
+    await ctx.close();
+    const allTrue = Object.assign({}, SIGNED, { results: ITEMS.map((it) => ({ id: it.id, ok: true, note: '' })) });
+    const s2 = await open(browser, '?cid=' + CODE, { view: allTrue });
+    ok(/全部品項確認沒問題/.test(await txt(s2.page, '#app')), '每一項都有結果且都 true 才寫全部沒問題');
+    await s2.ctx.close();
+  }
+
+  // 示範模式：有 cid 時忽略 demo；示範三個畫面都有固定橫條
+  {
+    const { page, st, ctx } = await open(browser, '?cid=' + CODE + '&demo=signed');
+    ok(st.reqs.length === 1 && st.reqs[0].action === ACT_VIEW && await view(page) === 'form' && !(await page.$('#demoBar')), 'cid 加 demo 仍打後端、不顯示假資料與示範橫條');
+    await ctx.close();
+  }
+  for (const [q, v] of [['1', 'form'], ['signed', 'done'], ['invalid', 'invalid']]) {
+    const { page, st, ctx } = await open(browser, '?demo=' + q);
+    await page.evaluate(() => window.scrollTo(0, 99999));
+    const bar = await page.evaluate(() => { const b = document.getElementById('demoBar'); if (!b) return null; const r = b.getBoundingClientRect(); return { t: b.textContent, top: r.top, h: r.height, pos: getComputedStyle(b).position }; });
+    ok(await view(page) === v && bar && bar.t === '示範畫面，不是正式簽收' && bar.pos === 'fixed' && bar.top === 0 && bar.h >= 36 && st.reqs.length === 0, 'demo=' + q + '：' + v + ' 畫面捲到底仍有固定示範橫條、不打後端');
+    if (q === 'signed') ok(/示範：已簽收畫面/.test(await txt(page, '#app')) && !/^已簽收$/.test(await txt(page, '.stamp h1')), '示範已簽收標題改成示範：已簽收畫面');
     await ctx.close();
   }
 

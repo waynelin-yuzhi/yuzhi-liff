@@ -34,7 +34,9 @@
   .intro .client { font-family: var(--serif); font-size: 17px; margin: 0 0 10px; overflow-wrap: anywhere; }
   .intro p { margin: 0; font-size: 14px; color: var(--ink-60); }
   .intro .note { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--ink-40); background: var(--card); color: var(--ink); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .demo { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--ink-20); background: var(--paper-deep); font-size: 13px; color: var(--ink-60); }
+  .demo-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 30; height: 40px; display: flex; align-items: center; justify-content: center; background: var(--terra); color: #fff; font-size: 15px; font-weight: 600; letter-spacing: .08em; }
+  body.is-demo { padding-top: 40px; }
+  body.is-demo .prog { top: 40px; }
 
   .sec { margin-top: 26px; }
   .sec-h { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--ink); margin-bottom: 12px; }
@@ -98,6 +100,7 @@
   .rrow .tag { flex: none; font-size: 12px; padding: 2px 8px; border: 1px solid; border-radius: 16px; white-space: nowrap; margin-top: 2px; }
   .rrow .tag.ok { color: var(--sage); border-color: var(--sage); background: var(--sage-tint); }
   .rrow .tag.bad { color: var(--terra); border-color: var(--terra); background: var(--terra-tint); }
+  .rrow .tag.none { color: var(--ink-60); border-color: var(--ink-40); background: var(--paper-deep); }
   .rrow .tx { min-width: 0; flex: 1; }
   .rrow .tx b { font-family: var(--serif); font-weight: 500; font-size: 16px; overflow-wrap: anywhere; }
   .rrow .tx .sub { font-size: 13px; color: var(--ink-60); overflow-wrap: anywhere; }
@@ -141,8 +144,14 @@ var SIGN_TIMEOUT_MS = 40000;
 
 var QS = new URLSearchParams(location.search);
 var CODE = (QS.get('cid') || '').trim();
-var DEMO = QS.get('demo') || '';
+/* 示範模式只在沒有 cid 時生效：正式連結永遠打後端，誤帶 demo 也不會顯示假資料 */
+var DEMO = CODE ? '' : (QS.get('demo') || '');
 var app = document.getElementById('app');
+if (DEMO) {
+  var demoBar = el('div', 'demo-bar', '示範畫面，不是正式簽收'); demoBar.id = 'demoBar'; demoBar.setAttribute('role', 'note');
+  document.body.insertBefore(demoBar, document.body.firstChild);
+  document.body.classList.add('is-demo');
+}
 
 var S = { doc: null, sel: {}, notes: {}, signer: '', sending: false, err: '' };
 var pad = null;
@@ -277,8 +286,10 @@ function showDone(signedAt, signer, results, sigUrl) {
   closeAsk(); clear(app);
   var byId = {}; (results || []).forEach(function (r) { if (r && r.id != null) byId[String(r.id)] = r; });
   var items = (S.doc && S.doc.items) || [];
-  var rows = items.map(function (it) { var r = byId[String(it.id)] || {}; return { it: it, ok: r.ok !== false, note: String(r.note || '') }; });
-  var bad = rows.filter(function (x) { return !x.ok; }), good = rows.filter(function (x) { return x.ok; });
+  /* 只有 ok 明確為 true 才算沒問題；找不到結果的標無紀錄，不可當成沒問題 */
+  var rows = items.map(function (it) { var r = byId[String(it.id)]; return { it: it, st: r && r.ok === true ? 'ok' : r && r.ok === false ? 'bad' : 'none', note: String((r && r.note) || '') }; });
+  var by = function (k) { return rows.filter(function (x) { return x.st === k; }); };
+  var bad = by('bad'), none = by('none'), good = by('ok');
 
   var wrap = el('div', 'done');
   var st = el('div', 'stamp');
@@ -286,24 +297,26 @@ function showDone(signedAt, signer, results, sigUrl) {
   add(meta, el('div', '', '簽收時間　' + (fmtTime(signedAt) || '已記錄')));
   if (signer) add(meta, el('div', '', '簽收人　' + signer));
   if (S.doc && S.doc.clientName) add(meta, el('div', '', '客戶　' + S.doc.clientName));
-  add(st, el('div', 'lbl', 'Signed'), el('h1', '', '已簽收'), meta);
+  add(st, el('div', 'lbl', 'Signed'), el('h1', '', DEMO ? '示範：已簽收畫面' : '已簽收'), meta);
   var su = safeHttps(sigUrl);
   if (su) { var im = el('img', 'sig-img'); im.alt = '簽名'; im.src = su; add(st, im); }
   if (bad.length) add(st, el('div', 'follow', '有 ' + bad.length + ' 項標示有問題，我們會盡快與您聯繫處理。'));
-  else add(st, el('p', 'fine', '全部品項確認沒問題，謝謝您。'));
+  if (none.length) add(st, el('div', 'follow', '有 ' + none.length + ' 項查無確認紀錄，請來電 ' + COMPANY_PHONE + ' 與我們確認。'));
+  if (!bad.length && !none.length && good.length) add(st, el('p', 'fine', '全部品項確認沒問題，謝謝您。'));
   add(wrap, st);
 
   var sec = el('div', 'sec');
   add(sec, add(el('div', 'sec-h'), el('h2', '', '逐項結果')));
   var list = el('div', 'rlist'); list.id = 'resultList';
-  bad.concat(good).forEach(function (x) {
-    var row = el('div', 'rrow'); row.setAttribute('data-ok', x.ok ? '1' : '0');
+  var TAG = { ok: '沒問題', bad: '有問題', none: '無紀錄' };
+  bad.concat(none, good).forEach(function (x) {
+    var row = el('div', 'rrow'); row.setAttribute('data-ok', x.st === 'ok' ? '1' : x.st === 'bad' ? '0' : '-');
     var tx = el('div', 'tx');
     var q = qtyText(x.it);
     add(tx, el('div', 'sub', [x.it.area, q].filter(Boolean).join('｜')), el('b', '', x.it.name || ''));
     if (x.it.spec) add(tx, el('div', 'sub', x.it.spec));
-    if (!x.ok && x.note) add(tx, el('div', 'rn', '說明：' + x.note));
-    add(row, el('span', 'tag ' + (x.ok ? 'ok' : 'bad'), x.ok ? '沒問題' : '有問題'), tx);
+    if (x.st === 'bad' && x.note) add(tx, el('div', 'rn', '說明：' + x.note));
+    add(row, el('span', 'tag ' + x.st, TAG[x.st]), tx);
     list.appendChild(row);
   });
   add(sec, list);
@@ -387,7 +400,6 @@ function showForm() {
   if (d.clientName) add(intro, el('p', 'client', d.clientName));
   add(intro, el('p', '', '請逐項確認現場的植栽與盆器，全部確認後簽名送出。打開此頁不會成立任何事，簽名並送出後才算完成簽收。'));
   if (d.note) add(intro, el('div', 'note', d.note));
-  if (DEMO) add(intro, el('div', 'demo', '示範模式：此頁為示範資料，送出不會成立任何事。'));
   add(app, intro);
 
   var sec = el('div', 'sec');
@@ -478,9 +490,17 @@ function submit() {
     if (e === 'signature_not_png' || e === 'bad_signature') { failMsg('簽名沒有讀取成功，' + KEEP + '請按「清除重簽」後重新簽名再送。' + (detail ? '\n（' + detail + '）' : '')); return; }
     if (detail) { failMsg(KEEP + '\n原因：' + detail); return; }
     failMsg('系統暫時無法處理，' + KEEP + '請稍後再按一次送出。');
-  }, function () {
-    failMsg('網路連線不穩，這次沒有送出成功。您填的內容都還在，請確認網路後再按一次送出。');
-  });
+  }, function () { recheckAfterUnknown(); });
+}
+/* 逾時、連線中斷、回應讀不懂：後端可能已經寫入，先重讀一次狀態，讀到已簽就直接顯示，不斷言沒送出 */
+function recheckAfterUnknown() {
+  var unsure = function () { failMsg('無法確認是否已送出。您填的內容都還在，請再按一次送出；如果剛才已經送出，會直接顯示已簽收。'); };
+  if (DEMO) { unsure(); return; }
+  call(HO_ACTION_VIEW, { code: CODE }, VIEW_TIMEOUT_MS).then(function (d) {
+    if (d && d.ok && d.status === 'signed') { S.sending = false; dropDraft(); applyDoc(d); showDone(d.signedAt, d.signer || '', d.results || [], d.signatureUrl); return; }
+    if (d && d.error === 'invalid') { S.sending = false; showInvalid(); return; }
+    unsure();
+  }, unsure);
 }
 /* 已簽過：重讀一次拿短效簽名圖；重讀失敗就用 409 附的當時結果 */
 function afterAlreadySigned(r) {
