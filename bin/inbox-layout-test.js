@@ -52,10 +52,10 @@ const PENDS = { [A]: pend, [F]: pendF, [EP]: pendEP };
 function mock(b) {
   const ib = b.inbox, app = b.app;
   if (ib && ib.op === 'lastRun') return { ok: true, run: CTRL.briefRun || null, queue: null };
-  if (ib) { if (ib.op === 'contacts') return { ok: true, contacts }; if (ib.op === 'thread') return threads[ib.contactId] || { ok: false, error: 'not_found' }; if (ib.op === 'changes') return { ok: true, listTs: 'L', threadTs: 'x', threadCount: 3, queueSig: '' }; }
+  if (ib) { if (ib.op === 'contacts') return { ok: true, contacts }; if (ib.op === 'thread') { const t0 = threads[ib.contactId]; if (t0 && CTRL.drafting === ib.contactId) return Object.assign({}, t0, { queue: [{ id: 'q1', kind: 'feedback', state: 'running', tries: 1, startedAt: '' }] }); return t0 || { ok: false, error: 'not_found' }; } if (ib.op === 'changes') return { ok: true, listTs: 'L', threadTs: 'x', threadCount: 3, queueSig: '' }; }
   if (app) {
-    if (app.op === 'overview') return { ok: true, generatedAt: now.getTime(), pending: [pend, pendF, pendEP], scheduled: [], other: [], clients: {} };
-    if (app.op === 'extras') return { ok: true, pending: PENDS[app.contactId] || null, scheduled: [] };
+    if (app.op === 'overview') return { ok: true, generatedAt: now.getTime(), pending: [pend, pendF, pendEP].filter((x) => x.contactId !== CTRL.drafting), scheduled: [], other: [], clients: {} };
+    if (app.op === 'extras') return { ok: true, pending: CTRL.drafting === app.contactId ? null : (PENDS[app.contactId] || null), scheduled: [] };
     if (app.op === 'staffFwdPending') return { ok: true, items: [], recent: [], today: '2026-12-14' };
     if (app.op === 'ownerChatWho') return { ok: true, isOwner: true, canAdd: true, tiers: ['standard'], defaultTier: 'standard' };
   }
@@ -422,6 +422,7 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   // 附件只有一份清單（Wayne 實案）：不在測試裡手動補畫，全部走真的按鈕與上傳
   const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const addPhotos = async (btnId, n) => { for (let k = 0; k < n; k++) { const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.evaluate((b) => document.getElementById(b).click(), btnId)]); await fc.setFiles([{ name: 'p' + k + '.png', mimeType: 'image/png', buffer: PNG }]); await run(800); } };
+  const until = async (pred, max = 20000) => { for (let t = 0; t < max; t += 250) { if (await pred()) return true; await run(250); } return !!(await pred()); };   // 輪詢到條件成立或逾時（假時鐘 20 秒）
   const thumbs2 = () => page.evaluate(() => ({ d: document.querySelectorAll('#att-draft .it').length, c: document.querySelectorAll('#att-compose .it').length, btn: (document.getElementById('btnSend') || {}).textContent || '' }));
   await page.evaluate(() => { if (window.yzSt && yzSt.isOpen()) yzSt.close(); }); await run(300);
   await page.evaluate(() => document.getElementById('back').click()); await run(500);
@@ -468,11 +469,14 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   relW(); CTRL.sendHold2 = null; await run(2000);
   ok(CTRL.attReqs.length === 1 && CTRL.attReqs[0].op === 'send' && /上一則還在送/.test(w2), '稿送出還在等結果時按底部發送：不送第二次，提示上一則還在送');
   // 稿換新、擬稿中再變回有稿：縮圖一直看得到、張數不變
-  pend.id = 'AP-10'; await page.evaluate((c) => { OV.at = 0; openThread(c); }, A); await run(7000);
-  await addPhotos('manualAtt', 2);
-  const k1 = await page.evaluate(() => { const keep = THREAD.pending; THREAD.pending = null; THREAD.queue = [{ id: 'q1', kind: 'feedback', state: 'running', tries: 1, startedAt: '' }]; forcePaint(['pend']); paintRegions(THREAD, ['pend']); window.__keepP = keep; return 1; }); await run(300);
+  pend.id = 'AP-10'; await page.evaluate((c) => { OV.at = 0; openThread(c); }, A);
+  await until(() => page.evaluate(() => { const m = document.getElementById('manualSend'); return !!m && !m.disabled && !!document.getElementById('btnSend'); }));
+  await addPhotos('manualAtt', 2); await until(async () => (await thumbs2()).d === 2);
+  CTRL.drafting = A; await page.evaluate(() => { OV.at = 0; refreshAll(true); });   // 後台變成擬稿中（稿收掉、工作執行中），走 App 自己的重新整理
+  const k1 = await until(async () => { const k = await thumbs2(); return k.d === 0 && k.c === 2 && !(await page.evaluate(() => !!document.getElementById('btnSend'))); });
   const k2 = await thumbs2();
-  await page.evaluate(() => { THREAD.queue = []; THREAD.pending = window.__keepP; forcePaint(['pend']); paintRegions(THREAD, ['pend']); }); await run(300);
+  CTRL.drafting = null; await page.evaluate(() => { OV.at = 0; refreshAll(true); });   // 後台變回有稿
+  await until(async () => { const k = await thumbs2(); return k.d === 2 && k.c === 0; });
   const k3 = await thumbs2();
   ok(k1 && k2.d === 0 && k2.c === 2 && k3.d === 2 && k3.c === 0, '稿區變成擬稿中再變回有稿：縮圖一直看得到（輸入列兩張→稿裡兩張）');
   await page.evaluate(() => { ATT.list = []; });
@@ -629,74 +633,81 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   await barClear();
   await page.evaluate((c) => { localStorage.removeItem('yz_unsure:' + c[0]); localStorage.removeItem('yz_unsure:' + c[1]); localStorage.removeItem('yz_unsure:' + c[2]); }, [A, B, EK]);
   // 結果列修正輪：先前已送出不寫沒送出、照片部分送出要按知道了、要處理的一律保留、重新載入轉結果不明、結果列佔位
+  // 這段都等條件成立再檢查（輪詢到成立或逾時），不靠固定毫秒數：機器忙時回應晚到也不會誤判
   const shotDir = process.env.SHOT_DIR || '';
-  await page.evaluate(() => document.getElementById('back').click()); await run(300);
-  pend.id = 'AP-43'; await page.evaluate((c) => { OV.at = 0; openThread(c); }, A); await run(7000);
+  const logOf = (pg) => (pg || page).evaluate(() => JSON.parse(localStorage.getItem('yz_send_log') || '[]'));
+  const noRun = () => until(async () => !(await logOf()).some((x) => x.state === 'run'));
+  const nSeen = (op, cid) => (CTRL.seen || []).filter((x) => x.op === op && x.contactId === cid).length;
+  const openAt = async (cid, draft) => { await page.evaluate(() => { const b = document.getElementById('back'); if (document.body.classList.contains('view-thread')) b.click(); }); await page.evaluate((c) => { OV.at = 0; openThread(c); }, cid); return until(() => page.evaluate((o) => { const m = document.getElementById('manualSend'); return cur === o.c && !!m && !m.disabled && (!o.d || !!document.getElementById('btnSend')); }, { c: cid, d: !!draft })); };
+  pend.id = 'AP-43'; ok(await openAt(A, true), '甲的稿載入完成');
   let relP; CTRL.sendHold2 = new Promise((r) => { relP = r; }); CTRL.acceptDialogs = true;
-  await page.evaluate(() => document.getElementById('btnSend').click()); await run(500);
-  await page.evaluate(() => document.getElementById('back').click()); await run(300);
-  await page.evaluate((c) => openThread(c), B); await run(5000);
-  CTRL.sendMode = 'bad'; relP(); CTRL.sendHold2 = null; await run(3000); CTRL.sendMode = '';
+  let s0 = nSeen('send', A); await page.evaluate(() => document.getElementById('btnSend').click()); await until(() => nSeen('send', A) > s0);
+  await openAt(B);
+  CTRL.sendMode = 'bad'; relP(); CTRL.sendHold2 = null; await noRun(); CTRL.sendMode = '';
   const pr1 = await barAll(), pr1n = await page.evaluate(() => document.querySelectorAll('#sendBar .sb-row.prior [data-sbx]').length);
-  ok(/先前已送出或排好/.test(pr1) && /這次沒有再送一次，請看對話紀錄，不要補發/.test(pr1) && !/沒送出/.test(pr1) && pr1n === 1, '已切走時後台回狀態已核可：結果列寫「先前已送出或排好」、要按知道了，不寫沒送出' + (process.env.DBG ? pr1 : ''));
+  ok(/先前已送出或排好/.test(pr1) && /這次沒有再送一次，請看對話紀錄，不要補發/.test(pr1) && !/沒送出/.test(pr1) && pr1n === 1, '已切走時後台回狀態已核可：結果列寫「先前已送出或排好」、要按知道了，不寫沒送出');
   await run(30000);
   ok(/先前已送出或排好/.test(await barAll()), '先前已送出或排好的那列 30 秒後還在，等他按知道了');
   await barClear();
-  await page.evaluate(() => document.getElementById('back').click()); await run(300);
-  pend.id = 'AP-44'; await page.evaluate((c) => { OV.at = 0; openThread(c); }, A); await run(7000);
-  CTRL.sendMode = 'bad'; await page.evaluate(() => document.getElementById('btnSend').click()); await run(3000); CTRL.sendMode = '';
-  const pr2 = await barAll(), pm2 = await page.evaluate(() => document.getElementById('pendMsg').textContent);
-  ok(!/沒送出/.test(pr2) && !/先前已送出或排好/.test(pr2) && /先前已經送出或排好/.test(pm2), '還在那位時：稿區講先前已送出，結果列不另外列、也不寫沒送出');
-  await page.evaluate(() => document.getElementById('back').click()); await run(300);
-  pend.id = 'AP-45'; await page.evaluate((c) => { OV.at = 0; openThread(c); }, A); await run(7000);
-  CTRL.sendHold2 = new Promise((r) => { relP = r; });
-  await page.evaluate(() => document.getElementById('btnSend').click()); await run(500);
-  await page.evaluate(() => document.getElementById('back').click()); await run(300);
-  await page.evaluate((c) => openThread(c), B); await run(5000);
-  CTRL.sendMode = 'bad2'; relP(); CTRL.sendHold2 = null; await run(3000); CTRL.sendMode = '';
-  const pr3 = await barAll();
-  ok(/結果不明/.test(pr3) && !/沒送出/.test(pr3), '其他狀態不對（已退回）：結果列寫結果不明，不寫沒送出' + (process.env.DBG ? pr3 : ''));
+  pend.id = 'AP-44'; await openAt(A, true);
+  CTRL.sendMode = 'bad'; s0 = nSeen('send', A); await page.evaluate(() => document.getElementById('btnSend').click()); await until(() => nSeen('send', A) > s0); await noRun();
+  await until(() => page.evaluate(() => /先前已經送出或排好/.test((document.getElementById('pendMsg') || {}).textContent || ''))); CTRL.sendMode = '';
+  const pr2 = await barAll(), pm2 = await page.evaluate(() => document.getElementById('pendMsg').textContent), pr2n = await page.evaluate(() => document.querySelectorAll('#sendBar .sb-row.prior').length);
+  ok(!/沒送出/.test(pr2) && pr2n === 1 && /先前已經送出或排好/.test(pm2), '還在那位時：稿區與結果列都寫先前已送出或排好（說法一致），不寫沒送出');
   await barClear();
-  // 照片部分送出：文字已送出、照片只送出 1／2 張，要按知道了，不寫沒送出
-  await addPhotos('manualAtt', 2); CTRL.replyMode = 'partial';
-  await page.evaluate(() => { document.getElementById('manualText').value = '附照片給乙'; document.getElementById('manualSend').click(); }); await run(2500); CTRL.replyMode = '';
+  pend.id = 'AP-45'; await openAt(A, true);
+  CTRL.sendHold2 = new Promise((r) => { relP = r; });
+  s0 = nSeen('send', A); await page.evaluate(() => document.getElementById('btnSend').click()); await until(() => nSeen('send', A) > s0);
+  await openAt(B);
+  CTRL.sendMode = 'bad2'; relP(); CTRL.sendHold2 = null; await noRun(); CTRL.sendMode = '';
+  const pr3 = await barAll();
+  ok(/結果不明/.test(pr3) && !/沒送出/.test(pr3), '其他狀態不對（已退回）：結果列寫結果不明，不寫沒送出');
+  await barClear();
+  // 照片部分送出：要按知道了，不寫沒送出
+  await addPhotos('manualAtt', 2); await until(() => page.evaluate(() => ATT.list.length === 2)); CTRL.replyMode = 'partial';
+  s0 = nSeen('reply', B); await page.evaluate(() => { document.getElementById('manualText').value = '附照片給乙'; document.getElementById('manualSend').click(); }); await until(() => nSeen('reply', B) > s0); await noRun(); CTRL.replyMode = '';
   await run(30000);
   const pt = await barAll();
-  ok(/照片可能沒有全部送到/.test(pt) && /文字已送出；照片確認送到 1／2 張/.test(pt) && !/沒送出/.test(pt) && !/已送出給/.test(pt), '照片部分送出：列上寫文字已送出、照片只送出 1／2 張，30 秒後還在，不寫沒送出、也不當成單純已送出' + (process.env.DBG ? pt : ''));
+  ok(/照片可能沒有全部送到/.test(pt) && /文字已送出；照片確認送到 1／2 張/.test(pt) && !/沒送出/.test(pt) && !/已送出給/.test(pt), '照片部分送出：列上寫文字已送出、照片確認送到 1／2 張，30 秒後還在，不寫沒送出、也不當成單純已送出');
   await barClear();
   // 保留：1 則結果不明之後再成功送 25 則，結果不明那列還在
   CTRL.replyMode = 'unknown';
-  await page.evaluate(() => { document.getElementById('manualText').value = '不明的一則'; document.getElementById('manualSend').click(); }); await run(2500); CTRL.replyMode = '';
-  await page.evaluate(() => document.getElementById('back').click()); await run(300);
-  await page.evaluate((c) => openThread(c), EK); await run(5000);
+  s0 = nSeen('reply', B); await page.evaluate(() => { document.getElementById('manualText').value = '不明的一則'; document.getElementById('manualSend').click(); }); await until(() => nSeen('reply', B) > s0); await noRun(); CTRL.replyMode = '';
+  await openAt(EK);
   const seen0 = CTRL.seen.length;
-  for (let i = 0; i < 25; i++) { await page.evaluate((k) => { document.getElementById('manualText').value = '第 ' + k + ' 則好的'; document.getElementById('manualSend').click(); }, i); await run(1200); }
+  for (let i = 0; i < 25; i++) { const k0 = nSeen('reply', EK); await page.evaluate((k) => { document.getElementById('manualText').value = '第 ' + k + ' 則好的'; document.getElementById('manualSend').click(); }, i); await until(() => nSeen('reply', EK) > k0); await noRun(); }
   const kept = await page.evaluate(() => { const a = JSON.parse(localStorage.getItem('yz_send_log') || '[]'); return { unsure: a.filter((x) => x.state === 'unsure').length, n: a.length }; });
-  ok(CTRL.seen.length - seen0 === 25 && kept.unsure === 1 && kept.n <= 21 && /結果不明/.test(await barAll()), '1 則結果不明之後成功送 25 則：結果不明那列還在（共存 ' + kept.n + ' 筆）' + (process.env.DBG ? JSON.stringify(kept) + (CTRL.seen.length - seen0) : ''));
+  ok(CTRL.seen.length - seen0 === 25 && kept.unsure === 1 && kept.n <= 21 && /結果不明/.test(await barAll()), '1 則結果不明之後成功送 25 則：結果不明那列還在（共存 ' + kept.n + ' 筆）');
   await barClear();
-  // 重新載入：別次頁面留下的送出中轉成結果不明，不會自動重送
+  // 另一個畫面或重新載入：別次頁面留下的送出中轉成結果不明，不會自動重送
   let relQ; CTRL.replyHold = new Promise((r) => { relQ = r; });
-  await page.evaluate(() => { document.getElementById('manualText').value = '重新載入那則'; document.getElementById('manualSend').click(); }); await run(500);
+  s0 = nSeen('reply', EK); await page.evaluate(() => { document.getElementById('manualText').value = '重新載入那則'; document.getElementById('manualSend').click(); }); await until(() => nSeen('reply', EK) > s0);
   const seenR = CTRL.seen.length;
   const page2 = await ctx.newPage(); page2.on('dialog', (d) => d.dismiss()); page2.on('pageerror', (e) => errs.push(String(e)));
-  await page2.goto(PAGE); await run(6000); await page2.waitForTimeout(300);
-  const rl = await page2.evaluate(() => document.getElementById('sendBar') ? document.getElementById('sendBar').innerText : '');
-  ok(/結果不明/.test(rl) && /頁面重新載入，結果不明，請看對話紀錄再決定，不會自動重送/.test(rl) && !/正在送給/.test(rl) && !/沒送出/.test(rl) && CTRL.seen.length === seenR, '重新載入後：上次頁面的送出中變成結果不明，不會自動重送' + (process.env.DBG ? rl + (CTRL.seen.length - seenR) : ''));
-  await page2.close(); relQ(); CTRL.replyHold = null; await run(2000);
+  await page2.goto(PAGE);
+  const p2bar = () => page2.evaluate(() => document.getElementById('sendBar') ? document.getElementById('sendBar').innerText : '');
+  await until(async () => /結果不明/.test(await p2bar()));
+  const rl = await p2bar();
+  ok(/結果不明/.test(rl) && /這則是在另一個畫面或重新載入前送出的，結果不明，請看對話紀錄再決定，不會自動重送/.test(rl) && !/正在送給/.test(rl) && !/沒送出/.test(rl) && CTRL.seen.length === seenR, '另一個畫面或重新載入後：上次頁面的送出中變成結果不明，不會自動重送');
+  await page2.close(); relQ(); CTRL.replyHold = null; await noRun();
   await barClear();
   // 佔位：結果列把清單與對話往下推，不蓋住內容；超過 2 列收合成一行
   CTRL.replyMode = 'unknown';
-  for (const c of [EK, EB, B]) { await page.evaluate(() => document.getElementById('back').click()); await run(300); await page.evaluate((x) => openThread(x), c); await run(5000); await page.evaluate(() => { document.getElementById('manualText').value = '佔位測試'; document.getElementById('manualSend').click(); }); await run(2500); }
+  for (const c of [EK, EB, B]) { await openAt(c); const k0 = nSeen('reply', c); await page.evaluate(() => { document.getElementById('manualText').value = '佔位測試'; document.getElementById('manualSend').click(); }); await until(() => nSeen('reply', c) > k0); await noRun(); }
   CTRL.replyMode = '';
-  await page.evaluate(() => document.getElementById('back').click()); await run(1500);
-  const ly1 = await page.evaluate(() => { const b = document.getElementById('sendBar').getBoundingClientRect(), w = document.querySelector('.wrap').getBoundingClientRect(); return { vis: b.height > 0, below: w.top >= b.bottom - 1, txt: document.getElementById('sendBar').innerText, pos: getComputedStyle(document.getElementById('sendBar')).position }; });
+  await page.evaluate(() => document.getElementById('back').click());
+  const lyList = () => page.evaluate(() => { const b = document.getElementById('sendBar').getBoundingClientRect(), w = document.querySelector('.wrap').getBoundingClientRect(); return { vis: b.height > 0, below: w.top >= b.bottom - 1, txt: document.getElementById('sendBar').innerText, pos: getComputedStyle(document.getElementById('sendBar')).position }; });
+  await until(async () => { const l = await lyList(); return l.vis && /有 3 則要處理/.test(l.txt); });
+  const ly1 = await lyList();
   if (shotDir) await page.screenshot({ path: shotDir + '/after-412x915-sendbar-list.png' });
-  await page.evaluate((c) => openThread(c), EK); await run(5000);
-  const ly2 = await page.evaluate(() => { const b = document.getElementById('sendBar').getBoundingClientRect(), s = document.getElementById('tcScroll').getBoundingClientRect(), t = document.querySelector('.tc-top .tc-cap').getBoundingClientRect(); return { vis: b.height > 0, inCard: document.getElementById('sendBar').parentNode === document.querySelector('.threadcard'), below: s.top >= b.bottom - 1, head: b.top >= t.bottom - 1 }; });
+  await openAt(EK);
+  const lyTh = () => page.evaluate(() => { const b = document.getElementById('sendBar').getBoundingClientRect(), s = document.getElementById('tcScroll').getBoundingClientRect(), t = document.querySelector('.tc-top .tc-cap').getBoundingClientRect(); return { vis: b.height > 0, inCard: document.getElementById('sendBar').parentNode === document.querySelector('.threadcard'), below: s.top >= b.bottom - 1, head: b.top >= t.bottom - 1 }; });
+  await until(async () => (await lyTh()).inCard);
+  const ly2 = await lyTh();
   if (shotDir) await page.screenshot({ path: shotDir + '/after-412x915-sendbar-thread.png' });
   await barOpen();
   if (shotDir) await page.screenshot({ path: shotDir + '/after-412x915-sendbar-thread-open.png' });
-  ok(ly1.vis && ly1.below && ly1.pos === 'static' && /有 3 則要處理/.test(ly1.txt) && ly2.vis && ly2.inCard && ly2.below && ly2.head, '結果列佔位：清單畫面在清單上方、對話畫面在標題下對話上方，都不蓋住內容；3 列收合成「有 3 則要處理」' + (process.env.DBG ? JSON.stringify([ly1, ly2]) : ''));
+  ok(ly1.vis && ly1.below && ly1.pos === 'static' && /有 3 則要處理/.test(ly1.txt) && ly2.vis && ly2.inCard && ly2.below && ly2.head, '結果列佔位：清單畫面在清單上方、對話畫面在標題下對話上方，都不蓋住內容；3 列收合成「有 3 則要處理」');
   await barClear();
   await page.evaluate((cs) => { cs.forEach((x) => localStorage.removeItem('yz_unsure:' + x)); }, [A, B, EK, EB]);
   // 夜間確認每一則都會問（稿與底部發送各一則）

@@ -2790,7 +2790,7 @@ body.ln-open{overflow:hidden}
     var KEY = 'yz_send_log', MAX = 20, DONE_SHOW = 8000, RUN_MAX = 90000, el = null, last = null, open = false;
     var PAGE = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);   // 這次載入的頁面身分：別次頁面留下的送出中＝那次請求的結果已收不到
     var NEED = { fail: 1, unsure: 1, prior: 1, partial: 1 };
-    var RELOAD_NOTE = '頁面重新載入，結果不明，請看對話紀錄再決定，不會自動重送', LONG_NOTE = '等太久沒有結果，請看對話紀錄再決定，不會自動重送';
+    var RELOAD_NOTE = '這則是在另一個畫面或重新載入前送出的，結果不明，請看對話紀錄再決定，不會自動重送', LONG_NOTE = '等太久沒有結果，請看對話紀錄再決定，不會自動重送';
     function read() { try { var a = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(a) ? a.filter(function (x) { return x && x.id && x.cid; }) : []; } catch (e) { return []; } }
     function tidy(a, now) {   // 要處理的全部留著；只修剪已送出（過了顯示時間就拿掉）與太舊的送出中
       a.forEach(function (x) { if (x.state === 'run' && (x.page !== PAGE || now - (x.at || 0) > RUN_MAX)) { x.state = 'unsure'; x.note = x.page !== PAGE ? RELOAD_NOTE : LONG_NOTE; x.doneAt = now; } });
@@ -2840,15 +2840,15 @@ body.ln-open{overflow:hidden}
     return { add: add, set: set, drop: drop, list: read, draw: draw };
   })();
   var PRIOR_RE = /發佈中|已核可|已發佈|已排程|已發送/;
-  function sendLogPrior(lg, r, here) {   // 狀態不對：先前已送出或排好的不寫沒送出；其他狀態一律當結果不明
+  function sendLogPrior(lg, r) {   // 狀態不對：先前已送出或排好的不寫沒送出；其他狀態一律當結果不明
     if (r.error !== 'bad_status') return false;
-    if (PRIOR_RE.test(String(r.detail || ''))) { if (here) SENDLOG.drop(lg); else SENDLOG.set(lg, 'prior', ''); }   // 他還在這位：稿區已經講清楚，結果列不再重複
+    if (PRIOR_RE.test(String(r.detail || ''))) SENDLOG.set(lg, 'prior', '');   // 還在這位也照列：跟稿區說法一致，稿區之後被重畫蓋掉時這句提醒還在
     else SENDLOG.set(lg, 'unsure', '');
     return true;
   }
   function sendLogDraft(lg, r) {   // 稿的送出結果分類：要他當場決定的（換了新稿、時間已過）他還在這位就不列
     var x = SENDLOG.list().filter(function (y) { return y.id === lg; })[0]; if (!x) return; var here = cur === x.cid;
-    if (sendLogPrior(lg, r, here)) return;
+    if (sendLogPrior(lg, r)) return;
     if (r.ok) { SENDLOG.set(lg, 'done', r.status === '已排程' || r.publishAt ? '已排程 ' + (r.publishAt || '') : ''); return; }
     if (r.error === 'publishAt_past' || r.error === 'superseded') { if (here) SENDLOG.drop(lg); else SENDLOG.set(lg, 'fail', r.error === 'superseded' ? '客服換了新稿，要你回到那位決定' : '預定時間已經過了，要你回到那位決定'); return; }
     if (r.error === 'line_send_unknown' || (r.error === 'line_send_failed' && !lineRejected(r))) { SENDLOG.set(lg, 'unsure', ''); return; }
@@ -2856,7 +2856,7 @@ body.ln-open{overflow:hidden}
     SENDLOG.set(lg, 'unsure', '');
   }
   function sendLogReply(lg, r, here, nImg) {
-    if (sendLogPrior(lg, r, here)) return;
+    if (sendLogPrior(lg, r)) return;
     if (r.ok && !r.scheduled && nImg && Number(r.imagesSent || 0) < nImg) { SENDLOG.set(lg, 'partial', '文字已送出；照片確認送到 ' + Number(r.imagesSent || 0) + '／' + nImg + ' 張，其餘可能沒送到，請看對話紀錄再決定要不要補'); return; }
     if (r.ok) { SENDLOG.set(lg, 'done', r.scheduled ? '已排程 ' + (r.sendAt || '') : ''); return; }
     if (/^(quiet_hours|pending_exists|scheduled_exists|pending_changed)$/.test(String(r.error || ''))) { if (here) SENDLOG.drop(lg); else SENDLOG.set(lg, 'fail', '要你回到那位決定'); return; }
