@@ -182,7 +182,44 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   const dup = await page.evaluate(() => { const ids = [].map.call(document.querySelectorAll('#tdList .td-it'), (e) => e.getAttribute('data-tdid')); return ids.length - new Set(ids).size; });
   ok(mOff && dup === 0, '改狀態還沒回來時載入更多不能按；失敗放回後再載入，同一筆不會出現兩次');
   ok(bg.n === 130 && bg.rows === 100 && /只列出前 100 件，共 130 件/.test(bg.note) && bg2.rows === 130 && !bg2.more, '超過 100 筆：件數用後端的 ' + bg.n + '、先列 100 件並寫明，載入更多後 ' + bg2.rows + ' 件');
+  // 待辦按鈕講清楚（2026-12-15 回饋）：標記做完＋說明小字；交辦中標籤；對到待核可的稿給去核可；來源標籤不重複
+  const tdUntil = async (pred, max = 15000) => { for (let t = 0; t < max; t += 250) { if (await pred()) return true; await page.clock.runFor(250); await page.waitForTimeout(150); } return !!(await pred()); };
+  TODO = saved.concat([
+    { id: 't5', kind: 'manual', title: '某案收據登錄、標到貨', detail: '品項成本進材料資料庫，已派小助手 AN-1', contactId: '', contactName: '', clientName: '', status: 'open', dueDate: null, snoozeUntil: null, auto: false },
+    { id: 't6', kind: 'promise', title: '確認 12/16 下午 2 點是否有空', detail: '', contactId: A, contactName: '甲客戶', clientName: '', status: 'open', dueDate: null, snoozeUntil: null, auto: true },
+  ]);
+  await page.evaluate(() => document.getElementById('tdReload').click());
+  await tdUntil(() => page.evaluate(() => !!document.querySelector('[data-tdid="t6"]')));
+  const tdb = await page.evaluate(() => {
+    const rows = [].slice.call(document.querySelectorAll('#tdList .td-it')), r = (id) => document.querySelector('[data-tdid="' + id + '"]');
+    const doneBtn = (id) => r(id).querySelector('[data-tdst="done"]'), hint = (id) => r(id).querySelector('.td-hint');
+    const hs = getComputedStyle(hint('t4'));
+    return {
+      n: rows.length,
+      allDone: rows.every((e) => { const b = e.querySelector('[data-tdst="done"]'); return b && b.textContent === '標記做完'; }),
+      noOld: ![].some.call(document.querySelectorAll('#tdList button'), (b) => b.textContent.trim() === '完成'),
+      allHint: rows.every((e) => { const h = e.querySelector('.td-hint'); return h && h.textContent === '標記做完只是收起來，不會送出，也不算核可' && h.getBoundingClientRect().height > 0; }),
+      hintPx: parseFloat(hs.fontSize),
+      t5tag: /交辦中，不用你按/.test(r('t5').querySelector('.td-m').innerText), t5ghost: doneBtn('t5').classList.contains('ghost'), t5ap: !!r('t5').querySelector('[data-tdap]'),
+      t4tag: /交辦中/.test(r('t4').innerText), t4ghost: doneBtn('t4').classList.contains('ghost'), t4ap: !!r('t4').querySelector('[data-tdap]'),
+      t4self: (r('t4').querySelector('.td-m').innerText.match(/自己加的/g) || []).length,
+      t2sys: (r('t2').querySelector('.td-m').innerText.match(/系統抓的/g) || []).length,
+      t6ap: (r('t6').querySelector('[data-tdap]') || {}).textContent || '', t6first: r('t6').querySelector('.td-a button').hasAttribute('data-tdap'), t6ghost: doneBtn('t6').classList.contains('ghost'),
+    };
+  });
+  ok(tdb.n === TODO.filter((x) => x.status === 'open').length && tdb.n >= 4 && tdb.allDone && tdb.noOld, '待辦每一項的按鈕寫「標記做完」，沒有只寫「完成」的鈕');
+  ok(tdb.allHint && tdb.hintPx >= 12, '每一項按鈕下都有小字：標記做完只是收起來，不會送出，也不算核可（' + tdb.hintPx + 'px）');
+  ok(tdb.t5tag && tdb.t5ghost && !tdb.t5ap && !tdb.t4tag && !tdb.t4ghost && !tdb.t4ap, '說明寫已派小助手加板件編號：標籤列有「交辦中，不用你按」、標記做完改次要樣式；一般自己加的不受影響');
+  ok(tdb.t4self === 1 && tdb.t2sys === 1, '標籤不重複：自己加的只出現一次，系統來的寫「系統抓的」');
+  ok(tdb.t6ap === '去核可' && tdb.t6first && tdb.t6ghost, '綁的那位有待核可的稿：最前面是「去核可」、標記做完改次要樣式');
+  if (process.env.SHOT_DIR) { await page.evaluate(() => { const e = document.querySelector('[data-tdid="t5"]'); if (e) e.scrollIntoView({ block: 'start' }); }); await page.waitForTimeout(200); await page.screenshot({ path: process.env.SHOT_DIR + '/after-412x915-todo.png' }); }
+  const nReq0 = CTRL.reqs.length;
+  await page.evaluate(() => document.querySelector('[data-tdid="t6"] [data-tdap]').click());
+  const gone = await tdUntil(() => page.evaluate((c) => cur === c && !!document.getElementById('btnSend') && !document.getElementById('tdBox').classList.contains('on'), A));
+  ok(gone && CTRL.reqs.length === nReq0, '按「去核可」開那位的對話到稿，不會改待辦狀態');
+  await page.evaluate(() => document.getElementById('back').click()); await run(300);
   TODO = saved;
+  await page.evaluate(() => yzTd.open()); await tdUntil(() => page.evaluate(() => !!document.querySelector('[data-tdid="t4"]') && !document.querySelector('[data-tdid="t6"]')));
   await page.evaluate(() => document.getElementById('tdClose').click()); await run(300);
   // 學到的東西：讀失敗不顯示 0；範例停用後頂端數字同步
   CTRL.learned = 'fail'; await page.evaluate(() => { document.getElementById('stOpen2').click(); }); await run(800); await page.evaluate(() => document.getElementById('stLn').click()); await run(1500);

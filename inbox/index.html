@@ -711,6 +711,8 @@ body.ln-open{overflow:hidden}
 .td-note{margin-top:4px;font-size:12.5px;color:var(--muted)}
 .td-a{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .td-a .btn{min-height:40px}
+.td-hint{margin-top:6px;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.td-m .td-off{background:var(--surface-2);color:var(--ink);border:1px solid var(--line-strong)}
 .td-snz{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;padding:8px;border-radius:12px;background:var(--surface-2)}
 .td-snz .btn{min-height:40px}
 .td-snz input{min-height:40px;padding:0 8px;border:1px solid var(--line);border-radius:8px;font-family:inherit;font-size:15px;background:var(--surface);color:var(--ink)}
@@ -6165,20 +6167,36 @@ var yzTd = (function () {
     });
     return out.join('');
   }
+  function apFor(it) {   // 這件對應到一張等他按的稿：文字或 ref 帶得出稿號且那張還在待核可，或綁的那位目前有待核可的稿；判斷不了就不給
+    if (typeof OV === 'undefined' || !OV || !Array.isArray(OV.pending)) return null;
+    var live = OV.pending.filter(function (p) { return p && p.id && p.contactId && !(typeof apHidden === 'function' && apHidden(p.id)); });
+    var ids = (String(it.ref || '') + ' ' + String(it.title || '') + ' ' + String(it.detail || '')).match(/AP-\d+/g) || [];
+    for (var i = 0; i < ids.length; i++) { var hit = live.filter(function (p) { return p.id === ids[i]; })[0]; if (hit) return hit; }
+    return it.contactId ? (live.filter(function (p) { return p.contactId === it.contactId; })[0] || null) : null;
+  }
+  function handedOff(it) {   // 過渡做法：說明文字寫了已派、交辦加板件編號，就當成交辦中（之後換後端正式欄位）
+    var t = String(it.title || '') + ' ' + String(it.detail || '');
+    return /已派小助手/.test(t) || (/(已派|交辦)/.test(t) && /AN-\d+/.test(t));
+  }
+  function goApprove(cid) {   // 開那位的對話，稿出來後捲到稿區
+    hide(); openThread(cid);
+    var n = 0, tm = setInterval(function () { n++; var pb = document.getElementById('pendBox'), bs = document.getElementById('btnSend'); if (cur !== cid || n > 40) { clearInterval(tm); return; } if (pb && bs) { clearInterval(tm); try { pb.scrollIntoView({ block: 'start' }); } catch (e) {} } }, 250);
+  }
   function rowHtml(it) {
     var b = T.busy[it.id], over = isOver(it), money = it.kind === 'payment' || it.kind === 'invoice';
+    var ap = T.view === 'open' ? apFor(it) : null, off = handedOff(it), doneMain = !ap && !off;
     var who = it.contactName || it.clientName || '';
     var due = it.dueDate ? (over ? '<span class="td-late">逾期 ' + daysLate(it.dueDate) + ' 天（' + esc(md(it.dueDate)) + '）</span>' : '<span class="td-due">期限 ' + esc(md(it.dueDate)) + '</span>') : '';
     var acts = T.view === 'open'
-      ? '<button type="button" class="btn small" data-tdst="done" data-id="' + esc(it.id) + '"' + (b ? ' disabled' : '') + '>完成</button><button type="button" class="btn ghost small" data-tdsnz="' + esc(it.id) + '"' + (b ? ' disabled' : '') + '>延後</button><button type="button" class="btn ghost small" data-tdst="dismissed" data-id="' + esc(it.id) + '"' + (b ? ' disabled' : '') + '>不用追</button>'
+      ? (ap ? '<button type="button" class="btn small" data-tdap="' + esc(ap.contactId) + '">去核可</button>' : '') + '<button type="button" class="btn ' + (doneMain ? '' : 'ghost ') + 'small" data-tdst="done" data-id="' + esc(it.id) + '"' + (b ? ' disabled' : '') + '>標記做完</button><button type="button" class="btn ghost small" data-tdsnz="' + esc(it.id) + '"' + (b ? ' disabled' : '') + '>延後</button><button type="button" class="btn ghost small" data-tdst="dismissed" data-id="' + esc(it.id) + '"' + (b ? ' disabled' : '') + '>不用追</button>'
       : '<button type="button" class="btn ghost small" data-tdst="open" data-id="' + esc(it.id) + '"' + (b ? ' disabled' : '') + '>重新打開</button>';
     var snz = T.snooze === it.id ? '<div class="td-snz" id="tdSnz"><button type="button" class="btn ghost small" data-tdday="' + addDays(1) + '">明天</button><button type="button" class="btn ghost small" data-tdday="' + addDays(3) + '">三天後</button><button type="button" class="btn ghost small" data-tdday="' + nextMonday() + '">下週一</button><input type="date" id="tdSnzDate" value="' + addDays(1) + '" min="' + addDays(1) + '"><button type="button" class="btn small" id="tdSnzGo">延後到這天</button><button type="button" class="btn link" id="tdSnzX">取消</button></div>' : '';
     return '<div class="td-it' + (over ? ' over' : '') + '" data-tdid="' + esc(it.id) + '"><div class="td-h"><b>' + esc(it.title || '') + '</b>' + (b ? '<span class="spin"></span>' : '') + '</div>'
       + (it.detail ? '<div class="td-d">' + esc(it.detail) + '</div>' : '')
       + '<div class="td-m"><span class="dv-tag">' + esc(KNAME[it.kind] || '其他') + '</span>' + (who ? (it.contactId ? '<a href="#" class="td-who" data-tdgo="' + esc(it.contactId) + '">' + esc(who) + '</a>' : '<span>' + esc(who) + '</span>') : '') + due
-      + (it.snoozeUntil && T.view === 'open' ? '<span class="muted">延後到 ' + esc(md(it.snoozeUntil)) + '</span>' : '') + (T.view !== 'open' ? '<span class="muted">' + (it.status === 'dismissed' ? '不用追' : '已完成') + '</span>' : '') + '<span class="muted">' + (it.auto ? '系統' : '自己加的') + '</span></div>'
+      + (it.snoozeUntil && T.view === 'open' ? '<span class="muted">延後到 ' + esc(md(it.snoozeUntil)) + '</span>' : '') + (T.view !== 'open' ? '<span class="muted">' + (it.status === 'dismissed' ? '不用追' : '已標記做完') + '</span>' : '') + (off && T.view === 'open' ? '<span class="dv-tag td-off">交辦中，不用你按</span>' : '') + (it.auto ? '<span class="muted">系統抓的</span>' : '') + '</div>'
       + (money ? '<div class="td-note">收款與開票請到帳務頁處理</div>' : '')
-      + '<div class="td-a">' + acts + '</div>' + snz + '</div>';
+      + '<div class="td-a">' + acts + '</div>' + (T.view === 'open' ? '<div class="td-hint">標記做完只是收起來，不會送出，也不算核可</div>' : '') + snz + '</div>';
   }
   function addHtml() {
     if (!T.adding) return '<button type="button" class="btn de-add" id="tdAdd">新增待辦</button>';
@@ -6225,7 +6243,7 @@ var yzTd = (function () {
       if (ok || !same()) load(false);   // 成功一律重抓第一頁與件數（首頁入口跟著更新）
     };
     call(app).then(function (d) {
-      if (d.ok === true) { fin(true, ({ done: '已完成', dismissed: '已標不用追', snoozed: '已延後到 ' + md(until), open: '已重新打開' }[status] || '已更新') + '：' + (it.title || '')); return; }
+      if (d.ok === true) { fin(true, ({ done: '已標記做完', dismissed: '已標不用追', snoozed: '已延後到 ' + md(until), open: '已重新打開' }[status] || '已更新') + '：' + (it.title || '')); return; }
       fin(false, missing(d) ? '待辦功能還在準備中，沒有改' : '沒有改成（' + ((d && d.message) || friendlyErr(d && d.error)) + '）');
     }, function (e) { fin(false, '沒有收到結果（' + friendlyErr(e && e.message) + '），請重新整理確認'); });
   }
@@ -6254,6 +6272,7 @@ var yzTd = (function () {
     if (t.closest('#tdAddX')) { T.adding = false; T.addMsg = ''; paint(); return; }
     if (t.closest('#tdAddGo')) { addGo(); return; }
     if (t.closest('#tdRetry')) { load(); return; }
+    if ((a = t.closest('[data-tdap]'))) { ev.preventDefault(); goApprove(a.getAttribute('data-tdap')); return; }
     if ((a = t.closest('[data-tdgo]'))) { ev.preventDefault(); var cid = a.getAttribute('data-tdgo'); hide(); openThread(cid); }
   });
   function sync() { if (window.yzNavSync) yzNavSync(); }
