@@ -73,6 +73,7 @@ async function open(browser, query, o) {
   o = o || {};
   const ctx = o.ctx || await browser.newContext({ viewport: { width: o.width || 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'zh-TW', timezoneId: 'Asia/Taipei', userAgent: o.ua });
   const st = o.st || { reqs: [], doc: baseDoc(o.doc), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
+  if (o.init) await ctx.addInitScript(o.init);
   if (!o.ctx) {
     await ctx.addInitScript(() => {
       window.__mk = (w, h, noise) => new Promise((res) => {
@@ -106,6 +107,10 @@ async function open(browser, query, o) {
         const m = st.mode[action] || 'ok';
         if (st.hold && st.hold[action]) await st.hold[action];
         if (m === 'abort') return route.abort('failed');
+        if (m === 'storeThenAbort' && action === A.photoAdd) {
+          let b2 = b; const it = st.doc.items.find((i) => i.id === b2.itemId); const id = 'p' + (++st.seq); st.imgs[id] = Buffer.from(b2.jpeg.split(',')[1], 'base64'); it.photos.push({ id }); st.doc.rev++;
+          return route.abort('timedout');
+        }
         if (m === 'invalid') return J(404, { ok: false, error: 'invalid', message: '此連結已失效' });
         if (m === 'locked') { st.doc.stage = 'pending'; st.doc.clientUrl = CLIENT_URL; st.doc.lockedAt = '2026-12-16T03:00:00Z'; return J(409, { ok: false, error: 'locked' }); }
         if (m === 'busy') return J(409, { ok: false, error: 'busy', detail: '同時有其他人在改，請再按一次' });
@@ -155,7 +160,7 @@ async function open(browser, query, o) {
   }
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
-  page.on('dialog', (d) => d.dismiss());
+  page.on('dialog', (d) => (d.type() === 'beforeunload' ? d.accept() : d.dismiss()));
   await page.goto(PAGE + query);
   await page.waitForSelector('#app[data-view]', { timeout: 8000 }).catch(() => {});
   return { ctx, page, st, errs };
@@ -207,7 +212,16 @@ const until = (p, fn, arg, ms) => p.waitForFunction(fn, arg, { timeout: ms || 80
     ok(/儲存失敗，稍後重試/.test(await sv(page, 'item:i2')) && !!(await page.$('[data-save="item:i2"] .lnk')), '存檔失敗顯示儲存失敗，稍後重試、有立即重試');
     ok(await page.inputValue('#note-1') === '盆器邊緣有出廠小缺角', '失敗的內容留在畫面');
     ok(await page.evaluate(() => document.getElementById('finalizeBtn').disabled) && /儲存失敗/.test(await txt(page, '#need')), '有存檔失敗時不能按記錄完成');
-    ok(/盆器邊緣有出廠小缺角/.test(await page.evaluate((k) => sessionStorage.getItem(k), 'yzHoEdit:' + ECODE)), '沒存到的內容暫存在這個分頁');
+    const dk = await page.evaluate(() => draftKey());
+    ok(/盆器邊緣有出廠小缺角/.test(await page.evaluate((k) => localStorage.getItem(k), dk)) && !dk.includes(ECODE) && /^yzHoEdit:[0-9a-z]+$/.test(dk), '沒存到的內容暫存在這台手機（localStorage），鍵用代碼的短雜湊不含代碼本身');
+    ok(await page.evaluate(() => S.unloadOn === true), '有沒存好的內容時掛上關頁提醒');
+    {
+      const tab2 = await ctx.newPage(); tab2.on('dialog', (d) => d.accept());
+      await tab2.goto(PAGE + '?eid=' + ECODE); await tab2.waitForSelector('#app[data-view="edit"]');
+      ok(await tab2.inputValue('#note-1') === '盆器邊緣有出廠小缺角' && /有未儲存的內容/.test(await txt(tab2, '#restored')), '另開分頁（像從 LINE 重開）也能還原沒存到的內容');
+      await tab2.evaluate(() => { clearTimeout(S.timer); clearTimeout(S.retryTimer); stopPoll(); });
+      await tab2.close();
+    }
     await page.reload(); await page.waitForSelector('#app[data-view="edit"]');
     ok(await page.inputValue('#note-1') === '盆器邊緣有出廠小缺角' && /有未儲存的內容/.test(await txt(page, '#restored')), '重新整理後還原沒存到的內容並提示有未儲存的內容');
     ok(await page.inputValue('#note-0') === '盆器底部已加墊', '已存的內容以伺服器為準');
@@ -215,7 +229,8 @@ const until = (p, fn, arg, ms) => p.waitForFunction(fn, arg, { timeout: ms || 80
     await until(page, () => /已儲存/.test(document.querySelector('[data-save="item:i2"]').textContent), null, 12000);
     if (!/已儲存/.test(await sv(page, 'item:i2'))) { await page.click('[data-save="item:i2"] .lnk').catch(() => {}); await until(page, () => /已儲存/.test(document.querySelector('[data-save="item:i2"]').textContent)); }
     ok(/已儲存/.test(await sv(page, 'item:i2')) && st.doc.items[1].ourNote === '盆器邊緣有出廠小缺角', '重試後存進伺服器');
-    ok(!(await page.evaluate((k) => sessionStorage.getItem(k), 'yzHoEdit:' + ECODE)), '存好後清掉暫存');
+    ok(!(await page.evaluate(() => localStorage.getItem(draftKey()))), '存好後清掉暫存');
+    ok(await page.evaluate(() => S.unloadOn === false), '都存好了就拿掉關頁提醒');
 
     // 同時有人在改（busy）：顯示請再按一次、內容保留、自動再試一次
     st.mode[A.save] = 'busy';
@@ -466,6 +481,120 @@ const until = (p, fn, arg, ms) => p.waitForFunction(fn, arg, { timeout: ms || 80
     ok(await view(pb) === 'locked' && /已由 林班長 完成記錄/.test(await txt(pb, '#app')) && !!(await pb.$('#qrCode svg')) && await pb.evaluate(() => document.querySelectorAll('#app textarea').length) === 0, '另一支手機自動讀取後變唯讀，寫已由誰完成記錄並顯示 QR 碼');
     ok(!A1.errs.length && !B1.errs.length, '兩支都沒有頁面錯誤' + (A1.errs.concat(B1.errs).join(' | ')));
     await A1.ctx.close(); await B1.ctx.close();
+  }
+
+  // 鎖定時這台還有沒存進去的內容：列出來、重新整理還在、按我知道了才清
+  {
+    const st = { reqs: [], doc: baseDoc({ recorder: '林班長', pendingNotes: ['甲事項'] }), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
+    const A1 = await open(browser, '?eid=' + ECODE, { st });
+    const B1 = await open(browser, '?eid=' + ECODE, { st });
+    const pb = B1.page;
+    await pb.evaluate(() => stopPoll());
+    st.mode[A.save] = 'db';   // B 這邊訊號差，存不上去
+    await pb.fill('#note-2', 'B 還沒存的花台備註');
+    await pb.click('#pendingAdd'); await pb.fill('#pendingList .pn:nth-child(2) textarea', 'B 還沒存的未盡事宜');
+    await pb.evaluate(() => clearTimeout(S.timer));
+    await pb.waitForTimeout(300);
+    st.mode[A.save] = 'ok';
+    await A1.page.click('#finalizeBtn'); await A1.page.click('#askYes');
+    await A1.page.waitForSelector('#app[data-view="locked"]');
+    await pb.evaluate(() => { clearTimeout(S.retryTimer); clearTimeout(S.timer); pollOnce(); });
+    await until(pb, () => !!document.getElementById('lostBox'));
+    const lb = await txt(pb, '#lostBox');
+    ok(/以下內容沒有存進這張單/.test(lb) && /第 3 項｜入口大廳靠窗那一側的長型花台｜落地植栽組合（大型） 的我方備註/.test(lb) && /B 還沒存的花台備註/.test(lb) && /B 還沒存的未盡事宜/.test(lb) && !/甲事項/.test(lb), '鎖定時列出沒存進去的備註（標明哪一項）與未盡事宜');
+    ok(/這張單已鎖定不能再改，請告知完成記錄的同事或回報公司補記/.test(lb) && !!(await pb.$('#lostCopy')) && !!(await pb.$('#lostOk')), '附說明、複製全部與我知道了');
+    ok(await view(pb) === 'locked' && st.doc.items[2].ourNote === '', '畫面變唯讀，沒存的內容沒有寫進鎖定的單');
+    if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await pb.screenshot({ path: path.join(SHOTS, '05_鎖定時有未存內容.png'), fullPage: true }); }
+    await pb.reload(); await pb.waitForSelector('#app[data-view="locked"]');
+    ok(/B 還沒存的花台備註/.test(await txt(pb, '#lostBox') || ''), '重新整理後未存內容區塊還在');
+    await pb.click('#lostOk');
+    ok(!(await pb.$('#lostBox')) && !(await pb.evaluate(() => localStorage.getItem(draftKey()))), '按我知道了才清掉');
+    await pb.reload(); await pb.waitForSelector('#app[data-view="locked"]');
+    ok(!(await pb.$('#lostBox')), '清掉後重新整理不再出現');
+    await A1.ctx.close(); await B1.ctx.close();
+  }
+  {
+    const st = { reqs: [], doc: baseDoc({ recorder: '林班長' }), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
+    const B1 = await open(browser, '?eid=' + ECODE, { st });
+    await B1.page.evaluate(() => stopPoll());
+    st.doc.stage = 'pending'; st.doc.clientUrl = CLIENT_URL; st.doc.rev++;
+    await B1.page.evaluate(() => pollOnce());
+    await until(B1.page, () => document.getElementById('app').getAttribute('data-view') === 'locked');
+    ok(await view(B1.page) === 'locked' && !(await B1.page.$('#lostBox')), '沒有未存內容時鎖定行為照舊、不顯示區塊');
+    await B1.ctx.close();
+  }
+
+  // 照片上傳結果不明：先重讀，伺服器已有就不重送；確定沒有才給重試；重讀也失敗就請人重新確認
+  {
+    const st = { reqs: [], doc: baseDoc({ recorder: '林班長' }), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
+    const { page, ctx } = await open(browser, '?eid=' + ECODE, { st });
+    await page.evaluate(() => stopPoll());
+    const adds = () => st.reqs.filter((r) => r.action === A.photoAdd).length;
+    st.mode[A.photoAdd] = 'storeThenAbort';
+    await page.evaluate(() => window.__pick('i1', 'album', [[600, 400]]));
+    await until(page, () => document.querySelectorAll('.item[data-id="i1"] .tb[data-photo]').length === 1 && !document.querySelector('.item[data-id="i1"] .tb[data-queue]'));
+    ok(adds() === 1 && st.doc.items[0].photos.length === 1 && await page.evaluate(() => document.querySelectorAll('.item[data-id="i1"] .tb[data-photo]').length) === 1, '斷線但伺服器已存：重讀後當成功、不重送、不重複');
+    st.mode[A.photoAdd] = 'abort';
+    await page.evaluate(() => window.__pick('i2', 'album', [[600, 400]]));
+    await until(page, () => !!document.querySelector('.item[data-id="i2"] .tb[data-queue="fail"]'));
+    ok(!!(await page.$('.item[data-id="i2"] [data-retry]')) && st.reqs.filter((r) => r.action === A.view).length >= 3, '斷線而且伺服器沒有：重讀確認後才標上傳失敗、給重試');
+    await page.click('.item[data-id="i2"] .tb[data-queue="fail"] button:last-child');
+    st.mode[A.view] = 'abort';
+    await page.evaluate(() => window.__pick('i3', 'album', [[600, 400]]));
+    await until(page, () => !!document.querySelector('.item[data-id="i3"] .tb[data-queue="unsure"]'));
+    const n0 = adds();
+    ok(/不確定有沒有傳上去/.test(await txt(page, '.item[data-id="i3"] .tb[data-queue="unsure"]')) && !!(await page.$('.item[data-id="i3"] [data-recheck]')) && !(await page.$('.item[data-id="i3"] [data-retry]')), '重讀也失敗：顯示不確定有沒有傳上去，按鈕是重新確認');
+    ok(await page.evaluate(() => document.getElementById('finalizeBtn').disabled) && /不確定有沒有傳上去/.test(await txt(page, '#need')), '還有不確定的照片時不能記錄完成');
+    st.mode[A.view] = 'ok';
+    await page.click('.item[data-id="i3"] [data-recheck]');
+    await until(page, () => !!document.querySelector('.item[data-id="i3"] .tb[data-queue="fail"]'));
+    ok(adds() === n0 && !!(await page.$('.item[data-id="i3"] [data-retry]')), '按重新確認只重讀、不直接重送；確定沒有才給重試');
+    st.mode[A.photoAdd] = 'ok';
+    await page.click('.item[data-id="i3"] [data-retry]');
+    await until(page, () => document.querySelectorAll('.item[data-id="i3"] .tb[data-photo]').length === 1);
+    ok(adds() === n0 + 1 && st.doc.items[2].photos.length === 1, '按重試才重送一次');
+    await ctx.close();
+  }
+
+  // 刪除未盡事宜的確認框開著時：輪詢不換清單；清單被換過就用文字找，找不到不刪
+  {
+    const st = { reqs: [], doc: baseDoc({ recorder: '林班長', pendingNotes: ['甲事項', '乙事項'] }), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
+    const { page, ctx } = await open(browser, '?eid=' + ECODE, { st });
+    await page.evaluate(() => stopPoll());
+    await page.click('#pendingList .pn:nth-child(2) .btn');
+    st.doc.pendingNotes = ['新事項', '甲事項', '乙事項']; st.doc.rev++;
+    await page.evaluate(() => pollOnce()); await page.waitForTimeout(400);
+    ok(await page.evaluate(() => [].map.call(document.querySelectorAll('#pendingList textarea'), (t) => t.value).join(',')) === '甲事項,乙事項' && !!(await page.$('#ask')), '確認框開著時輪詢不換掉未盡事宜清單');
+    await page.evaluate(() => { S.pending = ['乙事項', '甲事項']; paintPending(); });
+    await page.click('#askYes');
+    ok(await page.evaluate(() => S.pending.join(',')) === '甲事項', '清單位置變了：用文字找到同一條刪，沒刪錯');
+    await page.click('#pendingList .pn:nth-child(1) .btn');
+    await page.evaluate(() => { S.pending = ['丙事項']; paintPending(); });
+    await page.click('#askYes');
+    ok(await page.evaluate(() => S.pending.join(',')) === '丙事項' && !(await page.$('#ask')), '找不到那一條就不刪並關掉確認框');
+    await ctx.close();
+  }
+
+  // 暫存：七天前的舊暫存清掉；localStorage 不能用時退回 sessionStorage；兩個都不能用頁面也不壞
+  {
+    const st2 = { reqs: [], doc: baseDoc(), mode: {}, imgs: {}, seq: 0, imgFail: {}, imgHits: [] };
+    const c2 = await open(browser, '?eid=' + ECODE, { st: st2, init: () => { localStorage.setItem('yzHoEdit:old1', JSON.stringify({ at: Date.now() - 8 * 86400000, vals: {} })); localStorage.setItem('yzHoEdit:new1', JSON.stringify({ at: Date.now() - 86400000, vals: {} })); localStorage.setItem('other:key', 'x'); } });
+    await c2.page.reload(); await c2.page.waitForSelector('#app[data-view]');
+    const keys = await c2.page.evaluate(() => ({ old: localStorage.getItem('yzHoEdit:old1'), nw: localStorage.getItem('yzHoEdit:new1'), other: localStorage.getItem('other:key') }));
+    ok(keys.old === null && !!keys.nw && keys.other === 'x', '載入時清掉超過 7 天的舊暫存，其他的不動');
+    await c2.ctx.close();
+    const c3 = await open(browser, '?eid=' + ECODE, { init: () => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('denied'); } }); } });
+    c3.st.mode[A.save] = 'db';
+    await c3.page.fill('#note-0', '隱私模式的備註'); await c3.page.locator('#recorder').click();
+    await until(c3.page, () => /儲存失敗/.test(document.querySelector('[data-save="item:i1"]').textContent));
+    ok(await view(c3.page) === 'edit' && /隱私模式的備註/.test(await c3.page.evaluate(() => sessionStorage.getItem(draftKey())) || ''), 'localStorage 不能用時退回 sessionStorage');
+    await c3.ctx.close();
+    const c4 = await open(browser, '?eid=' + ECODE, { init: () => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('denied'); } }); Object.defineProperty(window, 'sessionStorage', { get() { throw new Error('denied'); } }); } });
+    c4.st.mode[A.save] = 'db';
+    await c4.page.fill('#note-0', '都不能存'); await c4.page.locator('#recorder').click();
+    await until(c4.page, () => /儲存失敗/.test(document.querySelector('[data-save="item:i1"]').textContent));
+    ok(await view(c4.page) === 'edit' && !c4.errs.length && await c4.page.inputValue('#note-0') === '都不能存', '兩種暫存都不能用時頁面照常、內容留在畫面');
+    await c4.ctx.close();
   }
 
   // 9. LINE 內建瀏覽器：提示並可改用瀏覽器開啟

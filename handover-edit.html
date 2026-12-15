@@ -100,6 +100,11 @@
   .pn-ro li { padding: 10px 12px; border-top: 1px dotted var(--ink-40); white-space: pre-wrap; overflow-wrap: anywhere; }
   .pn-ro li:first-child { border-top: 0; }
 
+  .lost { margin-top: 16px; padding: 14px; border: 2px solid var(--terra); background: var(--terra-tint); }
+  .lost h2 { font-family: var(--serif); font-weight: 500; font-size: 19px; color: var(--terra); margin: 0 0 6px; }
+  .lost p { margin: 0 0 8px; font-size: 14px; }
+  .lost-h { font-size: 13px; color: var(--ink-60); margin-top: 10px; overflow-wrap: anywhere; }
+  .lost-t { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card); border: 1px solid var(--ink-20); padding: 8px 10px; margin-top: 2px; font-size: 15px; }
   .conflict { margin-top: 8px; padding: 12px; border: 1px solid var(--terra); background: var(--terra-tint); font-size: 14px; }
   .conflict b { display: block; color: var(--terra); margin-bottom: 6px; }
   .cf-h { font-size: 12px; color: var(--ink-60); margin-top: 6px; }
@@ -364,7 +369,8 @@ var S = {
   doc: null, stage: '', recorder: '', notes: {}, pending: [], photos: {}, queue: [], qseq: 0,
   dirty: {}, saving: false, again: false, saveErr: '', savedAt: {}, timer: null, retryTimer: null, retryN: 0,
   finalizing: false, err: '', restored: false, imgRefreshed: false, imgRefreshing: null,
-  rev: null, server: null, conflict: {}, baseOf: {}, editing: null, pollTimer: null, polling: false, lockedNote: false
+  rev: null, server: null, conflict: {}, baseOf: {}, editing: null, pollTimer: null, polling: false, lockedNote: false,
+  askScope: null, lost: null, unloadOn: false
 };
 
 function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -449,8 +455,9 @@ function demoCall(action, p) {
 }
 
 /* ── 對話框 ── */
-function ask(title, text, okLabel, onOk) {
+function ask(title, text, okLabel, onOk, scope) {
   closeAsk();
+  S.askScope = scope || null;
   var m = el('div', 'mask'); m.id = 'ask';
   var d = el('div', 'dlg'); d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
   var no = btn('返回', '', closeAsk); no.id = 'askNo';
@@ -460,7 +467,7 @@ function ask(title, text, okLabel, onOk) {
   document.body.appendChild(m);
   yes.focus();
 }
-function closeAsk() { var m = document.getElementById('ask'); if (m) m.parentNode.removeChild(m); }
+function closeAsk() { S.askScope = null; var m = document.getElementById('ask'); if (m) m.parentNode.removeChild(m); }
 
 /* ── 全螢幕看照片：左右切換、滑動切換、可關閉 ── */
 function openViewer(list, idx) {
@@ -569,7 +576,7 @@ function latestOf(r) {
   return Array.isArray(r.items) ? r : null;
 }
 function revNum(v) { return typeof v === 'number' ? v : /^\d+$/.test(String(v)) ? Number(v) : null; }
-function busyScope(k) { return !!(S.dirty[k] || (S.inflight && S.inflight[k]) || S.editing === k || S.conflict[k]); }
+function busyScope(k) { return !!(S.dirty[k] || (S.inflight && S.inflight[k]) || S.editing === k || S.conflict[k] || S.askScope === k); }
 function sameList(a, b) { return normPending(a).join('\n') === normPending(b).join('\n'); }
 /* 用伺服器最新內容更新畫面：自己正在編輯、有未存修改、或正在處理衝突的欄位不動 */
 function applyLatest(d) {
@@ -578,7 +585,7 @@ function applyLatest(d) {
   if (nr != null && cr != null && nr < cr) return false;
   if (d.stage === 'voided') { stopPoll(); dropDraft(); showInvalid(); return true; }
   if (d.stage && d.stage !== 'draft') {
-    stopPoll(); applyDoc(d); dropDraft();
+    stopPoll(); writeDraft(); applyDoc(d); collectLost(d);
     S.err = '已由 ' + (S.recorder || '同事') + ' 完成記錄，以下是鎖定的內容。';
     showLocked(); return true;
   }
@@ -606,6 +613,7 @@ function setNoteField(id, v) {
 }
 function boot() {
   if (!EID && !DEMO) { showInvalid(); return; }
+  cleanOldDrafts();
   call(ACT.view, { ecode: EID }, VIEW_TIMEOUT_MS).then(function (d) {
     if (!d || !d.ok) { if (d && d.error === 'invalid') showInvalid(); else showLoadError(d); return; }
     if (d.stage === 'voided') { showInvalid(); return; }
@@ -618,7 +626,7 @@ function boot() {
       if (Object.keys(S.dirty).length) scheduleSave(0);
     } else {
       if (S.lockedNote) S.err = '已由 ' + (S.recorder || '同事') + ' 完成記錄，以下是鎖定的內容。';
-      dropDraft(); showLocked();
+      collectLost(d); showLocked();
     }
   }, function () { showLoadError(null); });
 }
@@ -633,7 +641,7 @@ function startPoll() {
 function stopPoll() { clearInterval(S.pollTimer); S.pollTimer = null; }
 function pollOnce() {
   if (document.visibilityState !== 'visible' || S.stage !== 'draft' || S.saving || S.finalizing || S.polling || pumping) return;
-  if (S.queue.some(function (q) { return q.state !== 'fail'; })) return;
+  if (S.queue.some(function (q) { return q.state !== 'fail' && q.state !== 'unsure'; })) return;
   S.polling = true;
   call(ACT.view, { ecode: EID }, VIEW_TIMEOUT_MS).then(function (d) {
     S.polling = false;
@@ -644,21 +652,45 @@ function pollOnce() {
   }, function () { S.polling = false; });
 }
 
-/* ── 還沒存到伺服器的內容：以記錄代碼為鍵暫存在這個分頁；重新整理以伺服器為準，只把沒存到的部分還原（連同當時的版本號，衝突照樣攔得到） ── */
-function draftKey() { return 'yzHoEdit:' + (DEMO ? 'demo' : EID); }
+/* ── 還沒存到伺服器的內容：存在這台手機（localStorage，不能用時退回 sessionStorage，再不行就不暫存）。
+   鍵尾是記錄代碼的短雜湊（不把代碼本身放進鍵）；重新整理或從 LINE 重開以伺服器為準，只把沒存到的部分還原（連同當時的版本號，衝突照樣攔得到） ── */
+var DRAFT_PREFIX = 'yzHoEdit:', DRAFT_TTL_MS = 7 * 24 * 3600 * 1000;
+function pickStore() {
+  var t = function (st) { try { var k = '__yzHoT'; st.setItem(k, '1'); st.removeItem(k); return st; } catch (e) { return null; } };
+  try { var a = t(window.localStorage); if (a) return a; } catch (e) {}
+  try { var b = t(window.sessionStorage); if (b) return b; } catch (e) {}
+  return null;
+}
+var DST = pickStore();
+function shortHash(str) {
+  var h = 0x811c9dc5;
+  for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(36);
+}
+function draftKey() { return DRAFT_PREFIX + (DEMO ? 'demo' : shortHash(EID)); }
+function readDraft() { if (!DST) return null; try { return JSON.parse(DST.getItem(draftKey()) || 'null'); } catch (e) { return null; } }
+function putDraft(obj) { if (!DST) return; try { obj.at = Date.now(); DST.setItem(draftKey(), JSON.stringify(obj)); } catch (e) {} }
+function cleanOldDrafts() {
+  if (!DST) return;
+  try {
+    var ks = []; for (var i = 0; i < DST.length; i++) { var k = DST.key(i); if (k && k.indexOf(DRAFT_PREFIX) === 0) ks.push(k); }
+    ks.forEach(function (k) { var j = null; try { j = JSON.parse(DST.getItem(k) || 'null'); } catch (e) {} if (!j || !j.at || Date.now() - j.at > DRAFT_TTL_MS) DST.removeItem(k); });
+  } catch (e) {}
+}
 function writeDraft() {
   var dirty = Object.keys(S.dirty).concat(Object.keys(S.conflict).filter(function (k) { return !S.dirty[k]; }));
+  if (!DST) return;
   try {
-    if (!dirty.length) { sessionStorage.removeItem(draftKey()); return; }
+    if (!dirty.length) { DST.removeItem(draftKey()); return; }
     var val = function (k) { return S.conflict[k] && !S.dirty[k] ? S.conflict[k].mine : k === 'pending' ? S.pending : k === 'recorder' ? S.recorder : S.notes[k.slice(5)]; };
     var vals = {}; dirty.forEach(function (k) { vals[k] = val(k); });
     var base = {}; dirty.forEach(function (k) { base[k] = S.baseOf[k] != null ? S.baseOf[k] : S.rev; });
-    sessionStorage.setItem(draftKey(), JSON.stringify({ vals: vals, base: base }));
+    putDraft({ vals: vals, base: base });
   } catch (e) {}
 }
-function dropDraft() { try { sessionStorage.removeItem(draftKey()); } catch (e) {} }
+function dropDraft() { if (!DST) return; try { DST.removeItem(draftKey()); } catch (e) {} }
 function restoreDraft() {
-  var j = null; try { j = JSON.parse(sessionStorage.getItem(draftKey()) || 'null'); } catch (e) {}
+  var j = readDraft();
   if (!j || !j.vals) return;
   var ids = {}; S.doc.items.forEach(function (it) { ids[it.id] = 1; });
   Object.keys(j.vals).forEach(function (k) {
@@ -670,6 +702,51 @@ function restoreDraft() {
     S.dirty[k] = 1; S.baseOf[k] = b;
   });
   S.restored = Object.keys(S.dirty).length > 0;
+}
+/* 別支手機已鎖定：把這台還沒存進去的內容（跟鎖定的版本不一樣的）列出來，暫存留著直到按「我知道了」 */
+function collectLost(d) {
+  var j = readDraft();
+  if (!j) { S.lost = null; return; }
+  if (j.lost) { S.lost = j.lost; return; }
+  var snap = snapshot(d), out = [];
+  var items = (d.items || []).filter(function (it) { return it && it.id != null; });
+  Object.keys(j.vals || {}).forEach(function (k) {
+    var v = j.vals[k];
+    if (k.indexOf('item:') === 0 && typeof v === 'string') {
+      var id = k.slice(5), idx = -1;
+      items.forEach(function (it, n) { if (String(it.id) === id) idx = n; });
+      if (!v.trim() || v.trim() === String(snap.notes[id] || '').trim()) return;
+      var it = items[idx] || {};
+      out.push({ label: '第 ' + (idx + 1) + ' 項' + (it.area ? '｜' + it.area : '') + (it.name ? '｜' + it.name : '') + ' 的我方備註', text: v });
+    } else if (k === 'pending' && Array.isArray(v)) {
+      var mine = normPending(v), extra = mine.filter(function (x) { return snap.pending.indexOf(x) < 0; });
+      if (extra.length) out.push({ label: '未盡事宜', text: extra.map(function (x, n) { return (n + 1) + '. ' + x; }).join('\n') });
+    }
+  });
+  if (!out.length) { S.lost = null; dropDraft(); return; }
+  S.lost = out;
+  putDraft({ vals: j.vals, base: j.base, lost: out });
+}
+function lostBox() {
+  if (!S.lost || !S.lost.length) return null;
+  var box = el('div', 'lost'); box.id = 'lostBox'; box.setAttribute('role', 'alert');
+  add(box, el('h2', '', '以下內容沒有存進這張單'), el('p', '', '這張單已鎖定不能再改，請告知完成記錄的同事或回報公司補記。'));
+  var all = [];
+  S.lost.forEach(function (x) {
+    add(box, el('div', 'lost-h', x.label), el('div', 'lost-t', x.text));
+    all.push(x.label + '\n' + x.text);
+  });
+  var cp = btn('複製全部', '', function () { copyText(all.join('\n\n'), cp, '複製全部'); }); cp.id = 'lostCopy';
+  var okb = btn('我知道了', 'primary', function () { S.lost = null; dropDraft(); var b = document.getElementById('lostBox'); if (b) b.parentNode.removeChild(b); }); okb.id = 'lostOk';
+  add(box, add(el('div', 'cf-acts'), cp, okb));
+  return box;
+}
+/* 有沒存好的內容或照片還在傳時，關頁前提醒；都好了就拿掉 */
+function onBeforeUnload(e) { e.preventDefault(); e.returnValue = ''; return ''; }
+function syncUnload() {
+  var need = S.stage === 'draft' && (Object.keys(S.dirty).length || Object.keys(S.conflict).length || S.saving || S.queue.length);
+  if (need && !S.unloadOn) { window.addEventListener('beforeunload', onBeforeUnload); S.unloadOn = true; }
+  else if (!need && S.unloadOn) { window.removeEventListener('beforeunload', onBeforeUnload); S.unloadOn = false; }
 }
 
 /* ── 自動存檔：停止輸入 1.5 秒或離開欄位才存；只送有改的欄位與這些修改所根據的版本號；一次只送一個請求 ── */
@@ -832,7 +909,7 @@ function paintSave() {
 function lockedElsewhere() {
   stopPoll();
   S.lockedNote = true;
-  dropDraft();
+  writeDraft();
   boot();
 }
 function trackEditing(node, scope) {
@@ -892,13 +969,16 @@ function addFiles(itemId, files) {
 var pumping = false;
 function pump() {
   if (pumping || S.stage !== 'draft') return;
-  var q = S.queue.filter(function (x) { return x.state === 'wait'; })[0];
+  var q = S.queue.filter(function (x) { return x.state === 'wait' || x.state === 'recheck'; })[0];
   if (!q) { refreshBottom(); return; }
   pumping = true;
   var next = function () { pumping = false; pump(); };
+  if (q.state === 'recheck') { checkUpload(q).then(next, next); return; }
   var step = q.data ? Promise.resolve(q.data) : (q.state = 'shrink', paintPhotos(q.itemId), shrink(q.file));
   step.then(function (data) {
     q.data = data; q.file = null; q.state = 'up'; paintPhotos(q.itemId);
+    /* 上傳前記下這一項伺服器上已有的照片；一次只傳一張，結果不明時才比對得準 */
+    q.before = (S.photos[q.itemId] || []).map(function (p) { return p.id; });
     return call(ACT.photoAdd, { ecode: EID, itemId: q.itemId, jpeg: data }, PHOTO_TIMEOUT_MS).then(function (r) {
       if (r && r.ok && r.photo && r.photo.id != null) {
         S.queue = S.queue.filter(function (x) { return x !== q; });
@@ -909,12 +989,32 @@ function pump() {
       }
       if (r && r.error === 'locked') { S.queue = []; lockedElsewhere(); return; }
       q.state = 'fail'; q.err = r && r.error === 'busy' ? BUSY_TEXT : errText(r, '上傳失敗'); paintPhotos(q.itemId);
-    }, function () { q.state = 'fail'; q.err = '上傳失敗'; paintPhotos(q.itemId); });
+    }, function () { return checkUpload(q); });
   }, function (e) {
     q.state = 'fail'; q.dead = true; q.file = null;
     q.err = e && e.message === 'too_large' ? '照片太大，請換一張' : '這個檔案無法讀取，請換一張照片';
     paintPhotos(q.itemId);
   }).then(next, next);
+}
+/* 逾時、斷線或回應讀不懂：照片可能已經存進去，先重讀一次；多了照片就當成功，確定沒有才給重試；重讀也失敗就請人按重新確認，不直接重送 */
+function checkUpload(q) {
+  q.state = 'check'; q.err = ''; paintPhotos(q.itemId);
+  return call(ACT.view, { ecode: EID }, VIEW_TIMEOUT_MS).then(function (d) {
+    if (!d || !d.ok) { if (d && d.error === 'invalid') { S.queue = []; showInvalid(); return; } q.state = 'unsure'; paintPhotos(q.itemId); return; }
+    if (d.stage && d.stage !== 'draft') { S.queue = S.queue.filter(function (x) { return x !== q; }); applyLatest(d); return; }
+    var it = (d.items || []).filter(function (x) { return x && String(x.id) === q.itemId; })[0];
+    var before = q.before || [];
+    var added = ((it && it.photos) || []).filter(function (p) { return p && before.indexOf(String(p.id)) < 0; });
+    if (added.length) {
+      S.queue = S.queue.filter(function (x) { return x !== q; });
+      S.photos[q.itemId] = S.photos[q.itemId] || [];
+      applyLatest(d);
+      paintPhotos(q.itemId);
+      return;
+    }
+    if (d.rev != null) applyLatest(d);
+    q.state = 'fail'; q.err = '上傳失敗'; paintPhotos(q.itemId);
+  }, function () { q.state = 'unsure'; paintPhotos(q.itemId); });
 }
 function setPhotoMsg(itemId, text, bad) {
   var n = document.querySelector('.item[data-id="' + cssId(itemId) + '"] .ph-msg:not(.ph-cnt)');
@@ -947,12 +1047,15 @@ function paintPhotos(itemId) {
   S.queue.filter(function (q) { return q.itemId === itemId; }).forEach(function (q) {
     var tb = el('div', 'tb'); tb.setAttribute('data-queue', q.state);
     if (q.data) { var im = el('img'); im.alt = ''; im.src = q.data; tb.appendChild(im); }
-    var ov = el('div', 'q' + (q.state === 'fail' ? ' bad' : ''));
-    if (q.state === 'fail') {
+    var ov = el('div', 'q' + (q.state === 'fail' || q.state === 'unsure' ? ' bad' : ''));
+    if (q.state === 'unsure') {
+      add(ov, el('span', '', '不確定有沒有傳上去'));
+      var rc = el('button', '', '重新確認'); rc.type = 'button'; rc.setAttribute('data-recheck', '1'); rc.addEventListener('click', function () { q.state = 'recheck'; paintPhotos(itemId); pump(); }); add(ov, rc);
+    } else if (q.state === 'fail') {
       add(ov, el('span', '', q.err || '上傳失敗'));
       if (!q.dead) { var rt = el('button', '', '重試'); rt.type = 'button'; rt.setAttribute('data-retry', '1'); rt.addEventListener('click', function () { q.state = 'wait'; q.err = ''; paintPhotos(itemId); pump(); }); add(ov, rt); }
       var cc = el('button', '', '取消'); cc.type = 'button'; cc.addEventListener('click', function () { S.queue = S.queue.filter(function (x) { return x !== q; }); paintPhotos(itemId); }); add(ov, cc);
-    } else add(ov, el('span', '', q.state === 'up' ? '上傳中…' : q.state === 'shrink' ? '處理中…' : '等待上傳'));
+    } else add(ov, el('span', '', q.state === 'up' ? '上傳中…' : q.state === 'check' || q.state === 'recheck' ? '確認中…' : q.state === 'shrink' ? '處理中…' : '等待上傳'));
     tb.appendChild(ov);
     box.appendChild(tb);
   });
@@ -1082,8 +1185,14 @@ function paintPending() {
     ta.addEventListener('input', function () { if (ta.value.length > PENDING_LEN) ta.value = ta.value.slice(0, PENDING_LEN); S.pending[i] = ta.value; markDirty('pending'); });
     trackEditing(ta, 'pending');
     var del = btn('刪除', 'warn', function () {
-      var go = function () { S.pending.splice(i, 1); paintPending(); markDirty('pending'); };
-      if (S.pending[i].trim()) ask('刪除這一條未盡事宜？', S.pending[i], '刪除', go); else go();
+      var want = S.pending[i];
+      /* 確認框開著時清單可能被同步換掉：執行前用文字確認是同一條，找不到就不刪 */
+      var go = function () {
+        var at = S.pending[i] === want ? i : S.pending.indexOf(want);
+        if (at < 0) { closeAsk(); return; }
+        S.pending.splice(at, 1); paintPending(); markDirty('pending');
+      };
+      if (String(want).trim()) ask('刪除這一條未盡事宜？', want, '刪除', go, 'pending'); else go();
     });
     add(row, ta, del);
     list.appendChild(row);
@@ -1095,14 +1204,17 @@ function paintPending() {
 function finalizeMissing() {
   var m = [];
   if (!S.recorder.trim()) m.push('記錄人姓名');
-  var up = S.queue.filter(function (q) { return q.state !== 'fail'; }).length, bad = S.queue.filter(function (q) { return q.state === 'fail'; }).length;
+  var up = S.queue.filter(function (q) { return q.state !== 'fail' && q.state !== 'unsure'; }).length, bad = S.queue.filter(function (q) { return q.state === 'fail'; }).length;
+  var uns = S.queue.filter(function (q) { return q.state === 'unsure'; }).length;
   if (up) m.push(up + ' 張照片還在上傳');
+  if (uns) m.push(uns + ' 張照片不確定有沒有傳上去（請按重新確認）');
   if (bad) m.push(bad + ' 張照片上傳失敗（請重試或取消）');
   if (Object.keys(S.conflict).length) m.push('有欄位跟同事的修改衝突，請先選擇');
   if (S.saveErr && Object.keys(S.dirty).length) m.push(S.fieldErr && Object.keys(S.fieldErr).length ? '有欄位內容需要修改' : '有內容儲存失敗（請按立即重試）');
   return m;
 }
 function refreshBottom() {
+  syncUnload();
   var need = document.getElementById('need'), fin = document.getElementById('finalizeBtn');
   if (!need || !fin) return;
   var m = finalizeMissing();
@@ -1112,7 +1224,7 @@ function refreshBottom() {
   fin.textContent = S.finalizing ? '鎖定中…' : '記錄完成，產生客人簽收連結';
   var gs = document.getElementById('gstat');
   if (gs) {
-    var dirty = Object.keys(S.dirty).length, ups = S.queue.filter(function (q) { return q.state !== 'fail'; }).length;
+    var dirty = Object.keys(S.dirty).length, ups = S.queue.filter(function (q) { return q.state !== 'fail' && q.state !== 'unsure'; }).length;
     gs.textContent = (S.saving ? '儲存中…' : dirty ? (S.saveErr ? '有內容儲存失敗' : '有內容尚未儲存') : '內容都已儲存') + (ups ? '｜照片上傳中 ' + ups + ' 張' : '');
   }
   var er = document.getElementById('errMsg');
@@ -1144,7 +1256,7 @@ function onFinalize() {
       }, function () {
         /* 逾時或連線中斷：後端可能已經鎖定，先重讀狀態 */
         call(ACT.view, { ecode: EID }, VIEW_TIMEOUT_MS).then(function (d) {
-          if (d && d.ok && d.stage && d.stage !== 'draft') { stopPoll(); S.finalizing = false; applyDoc(d); dropDraft(); showLocked(); return; }
+          if (d && d.ok && d.stage && d.stage !== 'draft') { stopPoll(); S.finalizing = false; writeDraft(); applyDoc(d); collectLost(d); showLocked(); return; }
           stop('無法確認是否已鎖定。內容都還在，請再按一次記錄完成。');
         }, function () { stop('無法確認是否已鎖定。內容都還在，請再按一次記錄完成。'); });
       });
@@ -1153,14 +1265,15 @@ function onFinalize() {
 }
 
 /* ── 畫面：已鎖定（唯讀＋QR 碼）、客人已簽收 ── */
-function copyLink(url, b) {
-  var ok = function () { b.textContent = '已複製'; setTimeout(function () { b.textContent = '複製連結'; }, 2000); };
+function copyLink(url, b) { copyText(url, b, '複製連結'); }
+function copyText(url, b, label) {
+  var ok = function () { b.textContent = '已複製'; setTimeout(function () { b.textContent = label; }, 2000); };
   var fallback = function () {
     var t = el('textarea'); t.value = url; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.top = '-1000px';
     document.body.appendChild(t); t.select();
     var done = false; try { done = document.execCommand('copy'); } catch (e) {}
     document.body.removeChild(t);
-    if (done) ok(); else b.textContent = '請長按上方連結複製';
+    if (done) ok(); else b.textContent = '請長按上方文字複製';
   };
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(ok, fallback); else fallback();
 }
@@ -1182,8 +1295,10 @@ function resultRows(box) {
 }
 function showLocked() {
   closeAsk(); closeViewer(); clear(app);
+  syncUnload();
   add(app, headBlock());
   if (S.err) add(app, el('div', 'msg', S.err));
+  add(app, lostBox());
   if (S.stage === 'pending') {
     var qr = el('div', 'qr'); qr.id = 'qrBox';
     add(qr, el('div', 'lbl', 'Client link'), el('h2', '', '請客人掃描簽收'));
