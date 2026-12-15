@@ -83,7 +83,7 @@
 
   .need { margin: 12px 0 10px; padding: 10px 12px; border: 1px dashed var(--ink-40); font-size: 14px; color: var(--ink-60); }
   .need.ready { border-style: solid; border-color: var(--sage); color: var(--sage); }
-  .msg { margin: 0 0 12px; padding: 12px; border: 1px solid var(--terra); background: var(--terra-tint); color: var(--ink); font-size: 14px; }
+  .msg { margin: 0 0 12px; padding: 12px; white-space: pre-line; overflow-wrap: anywhere; border: 1px solid var(--terra); background: var(--terra-tint); color: var(--ink); font-size: 14px; }
   .fine { font-size: 13px; color: var(--ink-60); margin: 10px 0 0; }
 
   .done { padding-top: 22px; }
@@ -127,13 +127,15 @@
 </div>
 <script src="pad.js?v=2"></script>
 <script>
-/* 後端端點與動作名：後端定案後只改這三個常數 */
+/* 後端端點與動作名：動作名放在網址的 action 參數，代碼只放 body */
 var HO_ENDPOINT = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api';
-var HO_ACTION_VIEW = 'handoverCheckGet';
-var HO_ACTION_SIGN = 'handoverCheckSign';
+var HO_ACTION_VIEW = 'handoverView';
+var HO_ACTION_SIGN = 'handoverSubmit';
 
 var COMPANY_PHONE = '0979-893-619';
 var NOTE_MAX = 300;
+var SIGNER_MAX = 40;
+var PNG_MAX_BYTES = 500 * 1024;
 var VIEW_TIMEOUT_MS = 15000;
 var SIGN_TIMEOUT_MS = 40000;
 
@@ -178,13 +180,13 @@ function fmtTime(v) {
 }
 function safeHttps(u) { u = String(u || ''); return /^https:\/\//i.test(u) ? u : ''; }
 
-/* ── 後端呼叫：POST、body 是字串（瀏覽器帶 text/plain、不觸發預檢）；非 200 也照讀 JSON ── */
-function call(payload, timeoutMs) {
+/* ── 後端呼叫：POST、body 是 JSON 字串、text/plain（不觸發預檢）；非 200 也照讀 JSON ── */
+function call(action, payload, timeoutMs) {
   return new Promise(function (resolve, reject) {
     var done = false;
     var ctl = window.AbortController ? new AbortController() : null;
     var tm = setTimeout(function () { if (done) return; done = true; if (ctl) ctl.abort(); reject(new Error('timeout')); }, timeoutMs);
-    fetch(HO_ENDPOINT, { method: 'POST', body: JSON.stringify(payload), cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+    fetch(HO_ENDPOINT + '?action=' + encodeURIComponent(action), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify(payload), cache: 'no-store', signal: ctl ? ctl.signal : undefined })
       .then(function (r) { return r.text(); })
       .then(function (tx) {
         if (done) return; done = true; clearTimeout(tm);
@@ -232,7 +234,7 @@ function loadDraft() {
     var ids = {}; S.doc.items.forEach(function (it) { ids[it.id] = 1; });
     Object.keys(j.sel || {}).forEach(function (k) { if (ids[k] && (j.sel[k] === 'ok' || j.sel[k] === 'bad')) S.sel[k] = j.sel[k]; });
     Object.keys(j.notes || {}).forEach(function (k) { if (ids[k]) S.notes[k] = String(j.notes[k] || '').slice(0, NOTE_MAX); });
-    if (typeof j.signer === 'string') S.signer = j.signer.slice(0, 60);
+    if (typeof j.signer === 'string') S.signer = j.signer.slice(0, SIGNER_MAX);
   } catch (e) {}
 }
 function dropDraft() { try { sessionStorage.removeItem(draftKey()); } catch (e) {} }
@@ -261,12 +263,12 @@ function showInvalid() {
   app.setAttribute('data-view', 'invalid');
   window.scrollTo(0, 0);
 }
-function showLoadError() {
+function showLoadError(why) {
   closeAsk(); clear(app);
   var r = el('button', 'btn primary', '重新讀取'); r.type = 'button';
   r.addEventListener('click', function () { location.reload(); });
   var tel = el('a', 'btn', '撥打 ' + COMPANY_PHONE); tel.href = 'tel:' + COMPANY_PHONE.replace(/\D/g, '');
-  add(app, add(el('div', 'state'), el('h1', '', '暫時讀不到簽收單'), el('p', '', '可能是網路不穩，請稍後再試一次。'), r, tel));
+  add(app, add(el('div', 'state'), el('h1', '', '暫時讀不到簽收單'), el('p', '', why === 'rate_limited' ? '操作太頻繁，請稍等一分鐘再試。' : '可能是網路不穩，請稍後再試一次。'), r, tel));
   app.setAttribute('data-view', 'loaderror');
 }
 
@@ -335,6 +337,7 @@ function refresh() {
     need.textContent = m.length ? '還缺：' + m.join('、') : '都填好了，可以送出。';
     need.className = 'need' + (m.length ? '' : ' ready');
   }
+  var ab = document.getElementById('allOk'); if (ab) ab.disabled = c.done >= c.n;
   var sb = document.getElementById('submitBtn');
   if (sb) { sb.disabled = !!m.length || S.sending; sb.textContent = S.sending ? '送出中…' : '確認送出簽收'; }
   var er = document.getElementById('errMsg');
@@ -400,11 +403,11 @@ function showForm() {
   add(sec, list);
   add(app, sec);
   allBtn.addEventListener('click', function () {
-    var c = counts();
-    var t = '會把 ' + c.n + ' 項都設為「沒問題」。之後仍可逐項修改，簽名並送出後才算完成。';
-    if (c.bad) t += '\n其中 ' + c.bad + ' 項您選了有問題，也會改成沒問題。';
-    ask('全部設為沒問題？', t, '全部設為沒問題', function () {
-      d.items.forEach(function (it) { S.sel[it.id] = 'ok'; });
+    var c = counts(), left = c.n - c.done;
+    if (!left) return;
+    var t = '把還沒選的 ' + left + ' 項都設成沒問題。' + (c.bad ? '您已標示有問題的 ' + c.bad + ' 項不會變動。' : '') + '\n之後仍可逐項修改，簽名並送出後才算完成。';
+    ask('還沒選的都設為沒問題？', t, '設為沒問題', function () {
+      d.items.forEach(function (it) { if (!S.sel[it.id]) S.sel[it.id] = 'ok'; });
       [].forEach.call(document.querySelectorAll('#items .item'), function (card, i) { paintItem(card, d.items[i]); });
       S.err = ''; saveDraft(); refresh();
     });
@@ -414,7 +417,7 @@ function showForm() {
   add(sg, add(el('div', 'sec-h'), el('h2', '', '簽收')));
   var f1 = el('div', 'field');
   var l1 = el('label'); l1.setAttribute('for', 'signer'); add(l1, document.createTextNode('簽收人姓名'), el('span', 'req', '*'));
-  var inp = el('input'); inp.id = 'signer'; inp.type = 'text'; inp.maxLength = 60; inp.autocomplete = 'name'; inp.placeholder = '請輸入姓名'; inp.value = S.signer;
+  var inp = el('input'); inp.id = 'signer'; inp.type = 'text'; inp.maxLength = SIGNER_MAX; inp.autocomplete = 'name'; inp.placeholder = '請輸入姓名'; inp.value = S.signer;
   inp.addEventListener('input', function () { S.signer = inp.value; S.err = ''; saveDraft(); refresh(); });
   add(f1, l1, inp);
   var f2 = el('div', 'field');
@@ -441,53 +444,69 @@ function showForm() {
   refresh();
 }
 
+function pngBytes(dataUrl) {
+  var b64 = String(dataUrl).split(',')[1] || '';
+  var pad0 = /==$/.test(b64) ? 2 : /=$/.test(b64) ? 1 : 0;
+  return Math.floor(b64.length * 3 / 4) - pad0;
+}
+function failMsg(text) {
+  S.sending = false; S.err = text; refresh();
+  var er = document.getElementById('errMsg'); if (er) er.scrollIntoView({ block: 'center' });
+}
+var KEEP = '這次沒有送出，您填的內容都還在。';
+var RESIGN = '請按「清除重簽」，簽名寫大但筆畫簡單一點，再送一次。';
 function submit() {
   if (S.sending || missing().length) return;
+  var png = pad.dataUrl();
+  if (pngBytes(png) > PNG_MAX_BYTES) { failMsg('簽名檔太大，' + KEEP + RESIGN); return; }
   S.sending = true; S.err = ''; refresh();
   var body = {
-    action: HO_ACTION_SIGN, code: CODE, signer: S.signer.trim(), signaturePng: pad.dataUrl(),
+    code: CODE, signer: S.signer.trim(), signaturePng: png,
     results: S.doc.items.map(function (it) {
       var ok = S.sel[it.id] === 'ok';
       return { id: it.id, ok: ok, note: ok ? '' : String(S.notes[it.id] || '').trim().slice(0, NOTE_MAX) };
     })
   };
-  (DEMO ? demoSign(body) : call(body, SIGN_TIMEOUT_MS)).then(function (r) {
-    S.sending = false;
-    if (r && r.ok) { dropDraft(); showDone(r.signedAt, body.signer, body.results, ''); return; }
-    var e = r && r.error;
-    if (e === 'already_signed') {
-      dropDraft();
-      if (r.results && r.results.length) { showDone(r.signedAt, r.signer || '', r.results, r.signatureUrl); return; }
-      return boot();
-    }
-    if (e === 'invalid') { showInvalid(); return; }
-    S.err = e === 'incomplete' ? '還有品項沒有確認或資料不完整，這次沒有送出。請檢查後再送一次。'
-      : e === 'bad_signature' ? '簽名沒有讀取成功，這次沒有送出。請按「清除重簽」後重新簽名再送。'
-      : e === 'too_large' ? '簽名檔太大，這次沒有送出。請按「清除重簽」，簽名寫大但筆畫簡單一點後再送。'
-      : '系統暫時無法處理，這次沒有送出。您填的內容都還在，請稍後再按一次送出。';
-    refresh();
-    document.getElementById('errMsg').scrollIntoView({ block: 'center' });
+  (DEMO ? demoSign(body) : call(HO_ACTION_SIGN, body, SIGN_TIMEOUT_MS)).then(function (r) {
+    if (r && r.ok) { S.sending = false; dropDraft(); showDone(r.signedAt, body.signer, body.results, ''); return; }
+    var e = (r && r.error) || '';
+    if (e === 'already_signed') { S.sending = false; dropDraft(); afterAlreadySigned(r); return; }
+    if (e === 'invalid') { S.sending = false; showInvalid(); return; }
+    if (e === 'rate_limited') { failMsg('操作太頻繁，請稍等一分鐘再試。您填的內容都還在。'); return; }
+    var detail = r && r.detail ? String(r.detail) : '';
+    if (e === 'signature_too_large' || e === 'too_large') { failMsg('簽名檔太大，' + KEEP + RESIGN + (detail ? '\n（' + detail + '）' : '')); return; }
+    if (e === 'signature_not_png' || e === 'bad_signature') { failMsg('簽名沒有讀取成功，' + KEEP + '請按「清除重簽」後重新簽名再送。' + (detail ? '\n（' + detail + '）' : '')); return; }
+    if (detail) { failMsg(KEEP + '\n原因：' + detail); return; }
+    failMsg('系統暫時無法處理，' + KEEP + '請稍後再按一次送出。');
   }, function () {
-    S.sending = false;
-    S.err = '網路連線不穩，這次沒有送出成功。您填的內容都還在，請確認網路後再按一次送出。';
-    refresh();
-    document.getElementById('errMsg').scrollIntoView({ block: 'center' });
+    failMsg('網路連線不穩，這次沒有送出成功。您填的內容都還在，請確認網路後再按一次送出。');
   });
 }
-
+/* 已簽過：重讀一次拿短效簽名圖；重讀失敗就用 409 附的當時結果 */
+function afterAlreadySigned(r) {
+  var fallback = function () { showDone(r.signedAt, r.signer || '', r.results || [], ''); };
+  if (DEMO) { fallback(); return; }
+  call(HO_ACTION_VIEW, { code: CODE }, VIEW_TIMEOUT_MS).then(function (d) {
+    if (d && d.ok && d.status === 'signed') { applyDoc(d); showDone(d.signedAt, d.signer || '', d.results || [], d.signatureUrl); }
+    else fallback();
+  }, fallback);
+}
+function applyDoc(d) {
+  S.doc = { title: d.title || '', clientName: d.clientName || '', typeLabel: d.typeLabel || '', note: d.note || '',
+    items: (d.items || []).filter(function (it) { return it && it.id != null; }).map(function (it) {
+      return { id: String(it.id), area: String(it.area || ''), name: String(it.name || ''), spec: String(it.spec || ''), qty: it.qty, unit: String(it.unit || '') };
+    }) };
+}
 function boot() {
   if (!CODE && !DEMO) { showInvalid(); return; }
-  (DEMO ? demoView() : call({ action: HO_ACTION_VIEW, code: CODE }, VIEW_TIMEOUT_MS)).then(function (d) {
-    if (!d || !d.ok) { if (d && d.error === 'invalid') showInvalid(); else showLoadError(); return; }
-    S.doc = { title: d.title || '', clientName: d.clientName || '', typeLabel: d.typeLabel || '', note: d.note || '',
-      items: (d.items || []).filter(function (it) { return it && it.id != null; }).map(function (it) {
-        return { id: String(it.id), area: String(it.area || ''), name: String(it.name || ''), spec: String(it.spec || ''), qty: it.qty, unit: String(it.unit || '') };
-      }) };
+  (DEMO ? demoView() : call(HO_ACTION_VIEW, { code: CODE }, VIEW_TIMEOUT_MS)).then(function (d) {
+    if (!d || !d.ok) { if (d && d.error === 'invalid') showInvalid(); else showLoadError(d && d.error); return; }
+    applyDoc(d);
     if (d.status === 'signed') { dropDraft(); showDone(d.signedAt, d.signer || '', d.results || [], d.signatureUrl); return; }
     if (!S.doc.items.length) { showLoadError(); return; }
     loadDraft();
     showForm();
-  }, showLoadError);
+  }, function () { showLoadError(); });
 }
 boot();
 </script>

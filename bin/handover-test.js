@@ -41,35 +41,40 @@ const ITEMS = [
   { id: 'i4', area: '茶水間', name: '桌上型植栽', spec: '黃金葛', qty: 2, unit: '盆' },
 ];
 const VIEW = { ok: true, title: '完工驗收簽收單', clientName: '測試客戶股份有限公司', typeLabel: '進場擺設', note: '', items: ITEMS, status: 'pending', signedAt: '', signer: '', results: [] };
-const SIGNED = Object.assign({}, VIEW, { status: 'signed', signedAt: '2026-12-16T07:20:00Z', signer: '王小明', results: ITEMS.map((it) => ({ id: it.id, ok: it.id !== 'i4', note: it.id === 'i4' ? '葉子有黃' : '' })) });
+const SIGNED = Object.assign({}, VIEW, { status: 'signed', signedAt: '2026-12-16T07:20:00Z', signer: '王小明', results: ITEMS.map((it) => ({ id: it.id, ok: it.id !== 'i4', note: it.id === 'i4' ? '葉子有黃' : '' })), signatureUrl: 'https://example.test/sig.png?token=short' });
+const ERR400 = ['results_incomplete', 'results_unknown_item', 'results_duplicate', 'results_invalid', 'note_too_long', 'signer_required', 'signer_too_long', 'signature_too_large', 'signature_not_png'];
 
 async function open(browser, query, o) {
   o = o || {};
   const ctx = await browser.newContext({ viewport: { width: o.width || 390, height: 844 }, deviceScaleFactor: o.dpr || 2, isMobile: true, hasTouch: true, locale: 'zh-TW', timezoneId: 'Asia/Taipei' });
-  const st = { reqs: [], view: o.view || VIEW, sign: o.sign || 'ok', hold: null };
+  const st = { reqs: [], view: o.view || VIEW, sign: o.sign || 'ok', hold: null, bodyAction: 0 };
   await ctx.route('**/*', async (route) => {
     const u = route.request().url();
     if (u.split('?')[0] === PAGE) return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: fs.readFileSync(FILE, 'utf8') });
     if (u.split('?')[0] === ORIGIN + 'pad.js') return route.fulfill({ status: 200, contentType: 'application/javascript', body: fs.readFileSync(PAD, 'utf8') });
     if (u.split('?')[0] === ENDPOINT && route.request().method() === 'POST') {
       let b = {}; try { b = JSON.parse(route.request().postData() || '{}'); } catch (e) {}
-      st.reqs.push({ b, ct: route.request().headers()['content-type'] || '' });
+      const action = new URL(u).searchParams.get('action');
+      b.action === undefined || st.bodyAction++;
+      st.reqs.push({ b, action, ct: route.request().headers()['content-type'] || '' });
       const J = (s, x) => route.fulfill({ status: s, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(x) });
-      if (b.action === ACT_VIEW) {
+      if (action === ACT_VIEW) {
         if (st.view === 'abort') return route.abort('failed');
-        if (st.view === 'invalid') return J(404, { ok: false, error: 'invalid' });
+        if (st.view === 'invalid') return J(404, { ok: false, error: 'invalid', message: '此連結已失效' });
+        if (st.view === 'rate') return J(429, { ok: false, error: 'rate_limited' });
         return J(200, st.view);
       }
-      if (b.action === ACT_SIGN) {
+      if (action === ACT_SIGN) {
         if (st.hold) await st.hold;
         const m = st.sign;
         if (m === 'abort') return route.abort('failed');
-        if (m === 'internal') return J(500, { ok: false, error: 'internal' });
-        if (m === 'already') return J(409, { ok: false, error: 'already_signed', signedAt: SIGNED.signedAt, signer: SIGNED.signer, results: SIGNED.results });
-        if (m === 'bad_signature' || m === 'too_large' || m === 'incomplete') return J(400, { ok: false, error: m });
+        if (m === 'internal') return J(500, { ok: false, error: 'db_error' });
+        if (m === 'rate') return J(429, { ok: false, error: 'rate_limited' });
+        if (m === 'already') { st.view = SIGNED; return J(409, { ok: false, error: 'already_signed', signedAt: SIGNED.signedAt, signer: SIGNED.signer, results: SIGNED.results }); }
+        if (ERR400.includes(m)) return J(400, { ok: false, error: m, detail: '後端說明<b>' + m + '</b>' });
         return J(200, { ok: true, signedAt: '2026-12-16T07:30:00Z' });
       }
-      return J(400, { ok: false, error: 'unknown_action' });
+      return J(400, { ok: false, error: 'action_required' });
     }
     if (o.fonts && /fonts\.(googleapis|gstatic)\.com/.test(u)) return route.continue();
     return route.abort();
@@ -108,7 +113,7 @@ async function fillAll(p) {
   {
     const { page, st, errs, ctx } = await open(browser, '?cid=' + CODE);
     ok(await view(page) === 'form', '打開後是填寫畫面');
-    ok(st.reqs.length === 1 && st.reqs[0].b.action === ACT_VIEW && st.reqs[0].b.code === CODE, '讀取只發一次、帶動作名與代碼');
+    ok(st.reqs.length === 1 && st.reqs[0].action === ACT_VIEW && st.reqs[0].b.code === CODE && Object.keys(st.reqs[0].b).join() === 'code', '讀取只發一次、動作名在網址、body 只有代碼');
     ok(/text\/plain/.test(st.reqs[0].ct), '讀取用 text/plain（不觸發預檢）');
     ok(await txt(page, '#progText') === '已確認 0／4', '進度顯示 已確認 0／4');
     ok(await btnDisabled(page), '一開始送出鈕是灰的');
@@ -131,16 +136,19 @@ async function fillAll(p) {
     ok(await page.inputValue('.item[data-id="i2"] textarea') === '葉子有破', '切回有問題，剛才寫的說明還在');
     ok(await page.evaluate(() => document.querySelector('.item[data-id="i2"] [data-act="bad"]').getAttribute('aria-pressed')) === 'true', '選取狀態有 aria-pressed');
 
-    // 3. 全部沒問題：要先確認、返回不改；確認後全選沒問題但不送出
+    // 3. 全部沒問題：要先確認、返回不改；確認後只補還沒選的，不蓋掉有問題的項目，也不送出
     await page.click('#allOk');
     ok(!!(await page.$('#ask')), '全部沒問題要先跳確認');
-    ok(/1 項您選了有問題/.test(await txt(page, '#ask')), '確認框提醒有問題的項目也會被改掉');
+    const askT = await txt(page, '#ask');
+    ok(/把還沒選的 2 項都設成沒問題/.test(askT) && /有問題的 1 項不會變動/.test(askT), '確認框寫只補還沒選的 2 項、有問題的不變');
     await page.click('#askNo');
     ok(!(await page.$('#ask')) && await txt(page, '#progText') === '已確認 2／4', '按返回什麼都沒改');
     await page.click('#allOk'); await page.click('#askYes');
-    ok(await txt(page, '#progText') === '已確認 4／4', '確認後四項都選成沒問題');
-    ok(await page.evaluate(() => [].every.call(document.querySelectorAll('.item'), (n) => n.getAttribute('data-sel') === 'ok')), '每一項都是沒問題');
-    ok(st.reqs.filter((r) => r.b.action === ACT_SIGN).length === 0 && await view(page) === 'form', '快捷鈕不會自動送出');
+    ok(await txt(page, '#progText') === '已確認 4／4', '確認後全部都選了');
+    ok(await page.evaluate(() => [].map.call(document.querySelectorAll('.item'), (n) => n.getAttribute('data-sel')).join(',')) === 'ok,bad,ok,ok', '快捷鈕不覆蓋已選有問題的項目');
+    ok(await page.inputValue('.item[data-id="i2"] textarea') === '葉子有破', '有問題項目的說明還在');
+    ok(await page.evaluate(() => document.getElementById('allOk').disabled), '全部都選過後快捷鈕變灰');
+    ok(st.reqs.filter((r) => r.action === ACT_SIGN).length === 0 && await view(page) === 'form', '快捷鈕不會自動送出');
     ok(await btnDisabled(page), '快捷鈕後沒姓名簽名仍不能送');
 
     // 4. 缺姓名或簽名都不能送
@@ -159,7 +167,7 @@ async function fillAll(p) {
     await pick(page, 'i3', 'bad'); await page.fill('.item[data-id="i3"] textarea', '盆器刮傷');
     await page.reload(); await page.waitForSelector('#app[data-view="form"]');
     const back = await page.evaluate(() => ({ sel: [].map.call(document.querySelectorAll('.item'), (n) => n.getAttribute('data-sel')).join(','), note: document.querySelector('.item[data-id="i3"] textarea').value, name: document.getElementById('signer').value, need: document.getElementById('need').textContent }));
-    ok(back.sel === 'ok,ok,bad,ok' && back.note === '盆器刮傷' && back.name === '王小明', '重新整理後選項、說明、姓名都還在');
+    ok(back.sel === 'ok,bad,bad,ok' && back.note === '盆器刮傷' && back.name === '王小明', '重新整理後選項、說明、姓名都還在');
     ok(/手寫簽名/.test(back.need) && !/還沒確認/.test(back.need), '重新整理後只缺簽名');
     ok(await page.evaluate((k) => !!sessionStorage.getItem(k), 'yzHandover:' + CODE), '暫存以代碼為鍵');
     ok(!(await page.evaluate((k) => sessionStorage.getItem(k), 'yzHandover:' + CODE)).includes('data:image'), '暫存不含簽名');
@@ -169,7 +177,7 @@ async function fillAll(p) {
     await page.click('#submitBtn');
     ok(/送出後無法修改/.test(await txt(page, '#ask')), '送出前最後確認寫送出後無法修改');
     await page.click('#askNo');
-    ok(st.reqs.filter((r) => r.b.action === ACT_SIGN).length === 0, '最後確認按返回不送');
+    ok(st.reqs.filter((r) => r.action === ACT_SIGN).length === 0, '最後確認按返回不送');
     let release; st.hold = new Promise((r) => { release = r; });
     await page.click('#submitBtn'); await page.click('#askYes');
     await page.waitForTimeout(100);
@@ -178,10 +186,11 @@ async function fillAll(p) {
     ok(!(await page.$('#ask')), '送出中再按不會再跳確認');
     release(); st.hold = null;
     await page.waitForSelector('#app[data-view="done"]');
-    const signs = st.reqs.filter((r) => r.b.action === ACT_SIGN);
+    const signs = st.reqs.filter((r) => r.action === ACT_SIGN);
     ok(signs.length === 1, '只送出一次（' + signs.length + '）');
     const sb = signs[0].b;
     ok(sb.code === CODE && sb.signer === '王小明' && /^data:image\/png;base64,/.test(sb.signaturePng), '送出帶代碼、姓名、PNG 簽名');
+    ok(st.bodyAction === 0 && signs[0].action === ACT_SIGN && /text\/plain/.test(signs[0].ct), '送出動作名在網址、body 不帶 action、用 text/plain');
     ok(sb.results.length === 4 && sb.results.every((r) => typeof r.ok === 'boolean') && sb.results[2].ok === false && sb.results[2].note === '盆器刮傷' && sb.results[0].note === '', '逐項結果格式正確，有問題才帶說明');
     ok(sb.signaturePng.length < 400000, '簽名檔大小合理（' + sb.signaturePng.length + ' 字元）');
     const done = await page.evaluate(() => ({ t: document.getElementById('app').textContent, first: document.querySelector('#resultList .rrow').getAttribute('data-ok'), inputs: document.querySelectorAll('#app button, #app input, #app textarea').length }));
@@ -194,15 +203,20 @@ async function fillAll(p) {
   }
 
   // 7. 送出失敗（網路斷、後端錯誤、簽名問題）：提示沒送成、內容保留、可重送
-  for (const mode of ['abort', 'internal', 'bad_signature', 'too_large', 'incomplete']) {
+  for (const mode of ['abort', 'internal', 'rate'].concat(ERR400)) {
     const { page, st, ctx } = await open(browser, '?cid=' + CODE, { sign: mode });
     await fillAll(page);
     await page.click('#submitBtn'); await page.click('#askYes');
     await page.waitForFunction(() => document.getElementById('errMsg').style.display !== 'none', null, { timeout: 5000 }).catch(() => {});
     const r = await page.evaluate(() => ({ v: document.getElementById('app').getAttribute('data-view'), msg: document.getElementById('errMsg').textContent, sel: [].map.call(document.querySelectorAll('.item'), (n) => n.getAttribute('data-sel')).join(','), note: document.querySelector('.item[data-id="i2"] textarea').value, name: document.getElementById('signer').value, dis: document.getElementById('submitBtn').disabled }));
-    ok(r.v === 'form' && /沒有送出/.test(r.msg), mode + '：明確寫沒有送出（' + r.msg + '）');
+    ok(r.v === 'form' && (mode === 'rate' ? /操作太頻繁，請稍等一分鐘再試/.test(r.msg) : /沒有送出/.test(r.msg) && /內容都還在/.test(r.msg)), mode + '：明確寫沒有送出、內容都還在（' + r.msg.replace(/\n/g, ' ') + '）');
+    if (ERR400.includes(mode)) {
+      const h = await page.evaluate(() => document.getElementById('errMsg').innerHTML);
+      ok(r.msg.includes('後端說明<b>' + mode + '</b>') && !/<b>/.test(h), mode + '：顯示後端 detail 且有跳脫');
+    }
+    if (mode === 'signature_too_large') ok(/清除重簽/.test(r.msg) && /筆畫簡單/.test(r.msg), mode + '：提示清除重簽、筆畫簡單一點');
     ok(r.sel === 'ok,bad,ok,ok' && r.note === '盆器邊緣有缺角' && r.name === '王小明', mode + '：已填內容都還在');
-    if (mode === 'abort' || mode === 'internal' || mode === 'incomplete') {
+    if (!/^signature_/.test(mode)) {
       ok(!r.dis, mode + '：可以直接再按送出');
       st.sign = 'ok';
       await page.click('#submitBtn'); await page.click('#askYes');
@@ -226,7 +240,9 @@ async function fillAll(p) {
     await page.click('#submitBtn'); await page.click('#askYes');
     await page.waitForSelector('#app[data-view="done"]', { timeout: 5000 }).catch(() => {});
     const t = await txt(page, '#app');
-    ok(await view(page) === 'done' && /已簽收/.test(t) && /葉子有黃/.test(t), 'already_signed 顯示已簽收與當時結果');
+    ok(await view(page) === 'done' && /已簽收/.test(t) && /葉子有黃/.test(t), '409 already_signed 顯示已簽收與當時結果');
+    ok(await page.evaluate(() => { const i = document.querySelector('.sig-img'); return i ? i.getAttribute('src') : ''; }) === SIGNED.signatureUrl, '409 後重讀一次，拿到簽名圖網址');
+    ok((await txt(page, '#app')).includes('2026/12/16 15:20'), '409 後顯示當時的簽收時間');
     await ctx.close();
   }
 
@@ -253,6 +269,22 @@ async function fillAll(p) {
   {
     const { page, ctx } = await open(browser, '?c=' + CODE);
     ok(await view(page) === 'invalid', '只認 cid，不認 c');
+    await ctx.close();
+  }
+  {
+    const { page, ctx } = await open(browser, '?cid=' + CODE, { view: 'rate' });
+    ok(await view(page) === 'loaderror' && /操作太頻繁，請稍等一分鐘再試/.test(await txt(page, '#app')), '讀取 429 顯示操作太頻繁');
+    await ctx.close();
+  }
+  {
+    const { page, st, ctx } = await open(browser, '?cid=' + CODE);
+    await fillAll(page);
+    await page.evaluate(() => { pad.dataUrl = function () { return 'data:image/png;base64,' + 'A'.repeat(700000); }; });
+    await page.click('#submitBtn'); await page.click('#askYes');
+    await page.waitForTimeout(200);
+    const m = await txt(page, '#errMsg');
+    ok(/簽名檔太大/.test(m) && /內容都還在/.test(m) && st.reqs.filter((r) => r.action === ACT_SIGN).length === 0, '簽名圖超過 500KB 先擋、不送出');
+    ok(await view(page) === 'form' && await page.inputValue('#signer') === '王小明', '擋下後內容保留');
     await ctx.close();
   }
   {
