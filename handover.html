@@ -119,6 +119,26 @@
   .dlg .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .dlg .acts .btn { width: 100%; }
 
+  .rec { margin-top: 10px; padding: 10px 12px; background: var(--paper); border: 1px solid var(--ink-10); }
+  .rec .rec-h { font-size: 12px; color: var(--ink-60); letter-spacing: .08em; margin-bottom: 4px; }
+  .rec .rec-t { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+  .tb { position: relative; aspect-ratio: 1 / 1; border: 1px solid var(--ink-20); background: var(--card); overflow: hidden; }
+  .tb > button { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; }
+  .tb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .tb .broken { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 4px; font-size: 11px; text-align: center; color: var(--ink-60); }
+  .meta-line { margin-top: 8px; font-size: 13px; color: var(--ink-60); overflow-wrap: anywhere; }
+  .pn-ro { list-style: none; margin: 0; padding: 0; border: 1px solid var(--ink-20); background: var(--card); }
+  .pn-ro li { padding: 10px 12px; border-top: 1px dotted var(--ink-40); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; }
+  .pn-ro li:first-child { border-top: 0; }
+  .viewer { position: fixed; inset: 0; z-index: 50; background: var(--ink); color: #fff; display: flex; flex-direction: column; }
+  .viewer .vtop { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; }
+  .viewer .vstage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 8px; touch-action: pan-y; }
+  .viewer .vstage img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .viewer .vbot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 12px 16px; }
+  .viewer .btn { background: transparent; color: #fff; border-color: rgba(255,255,255,.5); }
+  .viewer .btn[disabled] { background: transparent; color: rgba(255,255,255,.3); border-color: rgba(255,255,255,.2); }
+  .viewer .vcnt { font-feature-settings: "tnum"; font-variant-numeric: tabular-nums; }
   .ft { margin: 32px 0 12px; text-align: center; font-size: 12px; color: var(--ink-40); line-height: 1.8; }
 </style>
 </head>
@@ -126,7 +146,7 @@
 <header class="hdr"><span class="lg">有植</span><span class="en">YUZHI</span></header>
 <div class="wrap">
   <div id="app"><div class="state"><h1>載入中</h1><p>正在讀取簽收單，請稍候</p></div></div>
-  <div class="ft">植間設計股份有限公司｜有植 YUZHI<br>聯絡電話 0979-893-619<br><span style="opacity:.6">handover v1</span></div>
+  <div class="ft">植間設計股份有限公司｜有植 YUZHI<br>聯絡電話 0979-893-619<br><span style="opacity:.6">handover v2</span></div>
 </div>
 <script src="pad.js?v=2"></script>
 <script>
@@ -188,6 +208,102 @@ function fmtTime(v) {
   } catch (e) { return d.toLocaleString(); }
 }
 function safeHttps(u) { u = String(u || ''); return /^https:\/\//i.test(u) ? u : ''; }
+/* 照片只用後端給的 https 網址；示範模式另外允許頁內產生的圖 */
+function safeImg(u) { u = String(u || ''); if (/^https:\/\//i.test(u)) return u; if (DEMO && /^data:image\/(jpeg|png);base64,/.test(u)) return u; return ''; }
+
+/* ── 全螢幕看照片：左右切換、滑動切換、可關閉 ── */
+function openViewer(list, idx) {
+  closeViewer();
+  var i = idx;
+  var v = el('div', 'viewer'); v.id = 'viewer'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true');
+  var cnt = el('span', 'vcnt');
+  var close = el('button', 'btn sm', '關閉'); close.type = 'button'; close.id = 'vClose'; close.addEventListener('click', closeViewer);
+  var stage = el('div', 'vstage');
+  var img = el('img'); img.alt = '現場照片'; img.id = 'vImg';
+  var bad = el('div', '', '照片暫時無法顯示'); bad.style.display = 'none';
+  img.addEventListener('error', function () { img.style.display = 'none'; bad.style.display = ''; });
+  add(stage, img, bad);
+  var prev = el('button', 'btn', '上一張'); prev.type = 'button'; prev.id = 'vPrev'; prev.addEventListener('click', function () { go(-1); });
+  var next = el('button', 'btn', '下一張'); next.type = 'button'; next.id = 'vNext'; next.addEventListener('click', function () { go(1); });
+  function show() {
+    cnt.textContent = (i + 1) + '／' + list.length;
+    img.style.display = ''; bad.style.display = 'none';
+    var u = safeImg(list[i].url); if (u) img.src = u; else { img.style.display = 'none'; bad.style.display = ''; }
+    prev.disabled = i === 0; next.disabled = i === list.length - 1;
+  }
+  function go(d) { var n = i + d; if (n < 0 || n >= list.length) return; i = n; show(); }
+  var sx = null;
+  stage.addEventListener('touchstart', function (e) { sx = e.touches[0].clientX; }, { passive: true });
+  stage.addEventListener('touchend', function (e) { if (sx == null) return; var dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); });
+  v._key = function (e) { if (e.key === 'Escape') closeViewer(); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1); };
+  document.addEventListener('keydown', v._key);
+  add(v, add(el('div', 'vtop'), cnt, close), stage, list.length > 1 ? add(el('div', 'vbot'), prev, next) : null);
+  document.body.appendChild(v);
+  show();
+  close.focus();
+}
+function closeViewer() { var v = document.getElementById('viewer'); if (v) { document.removeEventListener('keydown', v._key); v.parentNode.removeChild(v); } }
+
+/* ── 照片網址是短效的：第一次載入失敗就重讀一次資料換新網址（整頁只重讀一次、不重畫畫面），仍失敗顯示暫時無法顯示 ── */
+var IMG = { done: false, p: null, map: {} };
+function refreshPhotoUrls() {
+  if (IMG.p) return IMG.p;
+  if (IMG.done) return Promise.resolve(IMG.map);
+  IMG.p = call(HO_ACTION_VIEW, { code: CODE }, VIEW_TIMEOUT_MS).then(function (d) {
+    ((d && d.ok && d.items) || []).forEach(function (it) { (it.photos || []).forEach(function (p) { if (p && p.id != null) IMG.map[String(p.id)] = String(p.url || ''); }); });
+    if (S.doc) S.doc.items.forEach(function (it) { it.photos.forEach(function (p) { if (IMG.map[p.id]) p.url = IMG.map[p.id]; }); });
+    IMG.done = true; IMG.p = null; return IMG.map;
+  }, function () { IMG.done = true; IMG.p = null; return IMG.map; });
+  return IMG.p;
+}
+function photoImg(ph, holder) {
+  var img = el('img'); img.alt = '現場照片'; img.setAttribute('data-photo-id', ph.id);
+  var broken = function () { img.style.display = 'none'; if (!holder.querySelector('.broken')) add(holder, el('div', 'broken', '照片暫時無法顯示')); };
+  img.addEventListener('error', function () {
+    if (img.getAttribute('data-retried') === '1' || DEMO) { broken(); return; }
+    img.setAttribute('data-retried', '1');
+    refreshPhotoUrls().then(function (map) { var nu = safeImg(map[ph.id]); if (nu && nu !== ph.url0) { ph.url = nu; img.src = nu; } else broken(); }, broken);
+  });
+  var u = safeImg(ph.url); ph.url0 = ph.url;
+  if (u) img.src = u; else setTimeout(broken, 0);
+  return img;
+}
+/* 每項的現場記錄（我方備註與照片）；兩樣都沒有就不顯示 */
+function recordBlock(it) {
+  var photos = it.photos || [];
+  if (!it.ourNote && !photos.length) return null;
+  var box = el('div', 'rec');
+  add(box, el('div', 'rec-h', '現場記錄'));
+  if (it.ourNote) add(box, el('div', 'rec-t', it.ourNote));
+  if (photos.length) {
+    var th = el('div', 'thumbs');
+    photos.forEach(function (ph, i) {
+      var tb = el('div', 'tb');
+      var b = el('button'); b.type = 'button'; b.setAttribute('aria-label', '放大第 ' + (i + 1) + ' 張照片');
+      b.appendChild(photoImg(ph, tb));
+      b.addEventListener('click', function () { openViewer(photos, i); });
+      th.appendChild(add(tb, b));
+    });
+    add(box, th);
+  }
+  return box;
+}
+function recorderLine() {
+  var d = S.doc, m = [];
+  if (d.recorder) m.push('記錄人 ' + d.recorder);
+  if (d.recordedAt) m.push('記錄時間 ' + fmtTime(d.recordedAt));
+  if (!m.length) return null;
+  var n = el('div', 'meta-line', m.join('｜')); n.id = 'recMeta';
+  return n;
+}
+function pendingBlock() {
+  var list = (S.doc.pendingNotes || []).filter(Boolean);
+  if (!list.length) return null;
+  var sec = el('div', 'sec'); sec.id = 'pendingSec';
+  add(sec, add(el('div', 'sec-h'), el('h2', '', '未盡事宜（後續補齊）')));
+  var ul = el('ul', 'pn-ro'); list.forEach(function (x) { ul.appendChild(el('li', '', x)); });
+  return add(sec, ul);
+}
 
 /* ── 後端呼叫：POST、body 是 JSON 字串、text/plain（不觸發預檢）；非 200 也照讀 JSON ── */
 function call(action, payload, timeoutMs) {
@@ -218,8 +334,24 @@ var DEMO_DOC = {
     { id: 'd6', area: '開放辦公區', name: '桌上型植栽', spec: '虎尾蘭＋陶瓷盆（白）', qty: 4, unit: '盆' }
   ]
 };
+function demoPhoto(bg, leaf) {
+  var c = document.createElement('canvas'); c.width = 480; c.height = 360;
+  var x = c.getContext('2d');
+  x.fillStyle = bg; x.fillRect(0, 0, 480, 360);
+  x.fillStyle = '#8A7F6E'; x.fillRect(190, 240, 100, 100);
+  x.fillStyle = leaf;
+  [[240, 150, 70, 34, -0.6], [200, 190, 60, 26, 0.5], [285, 185, 62, 28, -0.4], [240, 95, 50, 24, 0.2]].forEach(function (e) { x.beginPath(); x.ellipse(e[0], e[1], e[2], e[3], e[4], 0, Math.PI * 2); x.fill(); });
+  return c.toDataURL('image/jpeg', 0.8);
+}
 function demoView() {
   var d = JSON.parse(JSON.stringify(DEMO_DOC));
+  d.recorder = '林班長'; d.recordedAt = '2026-12-16T06:40:00Z';
+  d.pendingNotes = ['觀音棕竹預計 12/28 補進場', '會議室盆器底盤明天下午更換'];
+  d.items.forEach(function (it) { it.ourNote = ''; it.photos = []; });
+  d.items[0].ourNote = '盆器底部已加墊，避免刮傷地板。';
+  d.items[0].photos = [{ id: 'dp1', url: demoPhoto('#E8E1D2', '#5F6E58') }, { id: 'dp2', url: demoPhoto('#DCD6C8', '#4F6147') }];
+  d.items[1].ourNote = '盆器邊緣有一處出廠小缺角，已拍照。';
+  d.items[1].photos = [{ id: 'dp3', url: demoPhoto('#EFEEE9', '#6F8A5E') }];
   if (DEMO === 'invalid') return Promise.resolve({ ok: false, error: 'invalid' });
   if (DEMO === 'signed') {
     d.status = 'signed'; d.signedAt = '2026-12-16T07:20:00Z'; d.signer = '王小明';
@@ -283,7 +415,7 @@ function showLoadError(why) {
 
 /* ── 畫面：已簽收（唯讀摘要，有問題的排最上面） ── */
 function showDone(signedAt, signer, results, sigUrl) {
-  closeAsk(); clear(app);
+  closeAsk(); closeViewer(); clear(app);
   var byId = {}; (results || []).forEach(function (r) { if (r && r.id != null) byId[String(r.id)] = r; });
   var items = (S.doc && S.doc.items) || [];
   /* 只有 ok 明確為 true 才算沒問題；找不到結果的標無紀錄，不可當成沒問題 */
@@ -297,6 +429,7 @@ function showDone(signedAt, signer, results, sigUrl) {
   add(meta, el('div', '', '簽收時間　' + (fmtTime(signedAt) || '已記錄')));
   if (signer) add(meta, el('div', '', '簽收人　' + signer));
   if (S.doc && S.doc.clientName) add(meta, el('div', '', '客戶　' + S.doc.clientName));
+  if (S.doc && S.doc.recorder) add(meta, el('div', '', '現場記錄人　' + S.doc.recorder + (S.doc.recordedAt ? '（' + fmtTime(S.doc.recordedAt) + '）' : '')));
   add(st, el('div', 'lbl', 'Signed'), el('h1', '', DEMO ? '示範：已簽收畫面' : '已簽收'), meta);
   var su = safeHttps(sigUrl);
   if (su) { var im = el('img', 'sig-img'); im.alt = '簽名'; im.src = su; add(st, im); }
@@ -316,11 +449,13 @@ function showDone(signedAt, signer, results, sigUrl) {
     add(tx, el('div', 'sub', [x.it.area, q].filter(Boolean).join('｜')), el('b', '', x.it.name || ''));
     if (x.it.spec) add(tx, el('div', 'sub', x.it.spec));
     if (x.st === 'bad' && x.note) add(tx, el('div', 'rn', '說明：' + x.note));
+    add(tx, recordBlock(x.it));
     add(row, el('span', 'tag ' + x.st, TAG[x.st]), tx);
     list.appendChild(row);
   });
   add(sec, list);
   add(wrap, sec);
+  if (S.doc) add(wrap, pendingBlock());
   add(wrap, el('p', 'fine', '此簽收單已完成，內容無法再修改。如有任何問題，請來電 ' + COMPANY_PHONE + '。'));
   add(app, wrap);
   app.setAttribute('data-view', 'done');
@@ -369,7 +504,7 @@ function buildItem(it, idx) {
   var card = el('div', 'item'); card.setAttribute('data-id', it.id);
   var q = qtyText(it);
   var nm = add(el('div', 'nm'), el('b', '', it.name || ''), q ? el('span', 'qty', q) : null);
-  add(card, el('div', 'area', it.area || ''), nm, it.spec ? el('div', 'spec', it.spec) : null);
+  add(card, el('div', 'area', it.area || ''), nm, it.spec ? el('div', 'spec', it.spec) : null, recordBlock(it));
   var ch = el('div', 'choice');
   var bo = el('button', 'btn'); bo.type = 'button'; bo.setAttribute('data-act', 'ok'); add(bo, svg('ok'), document.createTextNode('沒問題'));
   var bb = el('button', 'btn'); bb.type = 'button'; bb.setAttribute('data-act', 'bad'); add(bb, svg('bad'), document.createTextNode('有問題'));
@@ -393,13 +528,14 @@ function buildItem(it, idx) {
   return card;
 }
 function showForm() {
-  closeAsk(); clear(app);
+  closeAsk(); closeViewer(); clear(app);
   var d = S.doc;
   var intro = el('div', 'intro');
   add(intro, el('div', 'lbl', d.typeLabel ? 'Check · ' + d.typeLabel : 'Check'), el('h1', '', d.title || '完工驗收簽收單'));
   if (d.clientName) add(intro, el('p', 'client', d.clientName));
   add(intro, el('p', '', '請逐項確認現場的植栽與盆器，全部確認後簽名送出。打開此頁不會成立任何事，簽名並送出後才算完成簽收。'));
   if (d.note) add(intro, el('div', 'note', d.note));
+  add(intro, recorderLine());
   add(app, intro);
 
   var sec = el('div', 'sec');
@@ -414,6 +550,7 @@ function showForm() {
   d.items.forEach(function (it, i) { list.appendChild(buildItem(it, i)); });
   add(sec, list);
   add(app, sec);
+  add(app, pendingBlock());
   allBtn.addEventListener('click', function () {
     var c = counts(), left = c.n - c.done;
     if (!left) return;
@@ -513,8 +650,12 @@ function afterAlreadySigned(r) {
 }
 function applyDoc(d) {
   S.doc = { title: d.title || '', clientName: d.clientName || '', typeLabel: d.typeLabel || '', note: d.note || '',
+    recorder: String(d.recorder || ''), recordedAt: d.recordedAt || '',
+    pendingNotes: (Array.isArray(d.pendingNotes) ? d.pendingNotes : []).map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean),
     items: (d.items || []).filter(function (it) { return it && it.id != null; }).map(function (it) {
-      return { id: String(it.id), area: String(it.area || ''), name: String(it.name || ''), spec: String(it.spec || ''), qty: it.qty, unit: String(it.unit || '') };
+      return { id: String(it.id), area: String(it.area || ''), name: String(it.name || ''), spec: String(it.spec || ''), qty: it.qty, unit: String(it.unit || ''),
+        ourNote: String(it.ourNote || ''),
+        photos: (Array.isArray(it.photos) ? it.photos : []).filter(function (p) { return p && p.id != null; }).map(function (p) { return { id: String(p.id), url: String(p.url || '') }; }) };
     }) };
 }
 function boot() {

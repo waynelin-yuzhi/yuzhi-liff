@@ -1,10 +1,12 @@
 // 完工驗收簽收頁測試：用假後端把 handover.html 在無頭 Chrome 跑起來，走填寫、快捷鈕、簽名、送出、失敗重送、已簽收、失效、重新整理、版面寬度
-// 用法：node bin/handover-test.js [handover.html] [--shots 截圖資料夾]
+// 用法：node bin/handover-test.js [handover.html] [--shots 截圖資料夾] [--shots-record 現場記錄版截圖資料夾]
 // 需要 playwright-core 與本機 Chrome；路徑可用 PW_CORE、CHROME_PATH 指定。禁字清單用 FRONT_DENYLIST 指定（不在 repo 內，找不到就略過那一題）
 const fs = require('fs'), path = require('path'), vm = require('vm'), os = require('os');
 const args = process.argv.slice(2);
 const shotIdx = args.indexOf('--shots');
 const SHOTS = shotIdx >= 0 ? args.splice(shotIdx, 2)[1] : '';
+const shot2Idx = args.indexOf('--shots-record');
+const SHOTS2 = shot2Idx >= 0 ? args.splice(shot2Idx, 2)[1] : '';
 const FILE = args[0] || path.join(__dirname, '..', 'handover.html');
 const PAD = path.join(path.dirname(FILE), 'pad.js');
 const html = fs.readFileSync(FILE, 'utf8');
@@ -42,14 +44,20 @@ const ITEMS = [
 ];
 const VIEW = { ok: true, title: '完工驗收簽收單', clientName: '測試客戶股份有限公司', typeLabel: '進場擺設', note: '', items: ITEMS, status: 'pending', signedAt: '', signer: '', results: [] };
 const SIGNED = Object.assign({}, VIEW, { status: 'signed', signedAt: '2026-12-16T07:20:00Z', signer: '王小明', results: ITEMS.map((it) => ({ id: it.id, ok: it.id !== 'i4', note: it.id === 'i4' ? '葉子有黃' : '' })), signatureUrl: 'https://example.test/sig.png?token=short' });
+let JPEG = null;
+const XSS = '<img src=x onerror="window.__x=1">';
+const ph = (id, v) => ({ id, url: 'https://img.test/' + id + '.jpg?v=' + (v || 1) });
+const RECORD = { recorder: '林班長', recordedAt: '2026-12-16T06:40:00Z', pendingNotes: ['觀音棕竹預計 12/28 補進場', '會議室盆器底盤明天下午更換'] };
+const VIEW2 = Object.assign({}, VIEW, RECORD, { items: ITEMS.map((it, i) => Object.assign({}, it, i === 0 ? { ourNote: '盆器底部已加墊，避免刮傷地板。', photos: [ph('p1'), ph('p2')] } : i === 1 ? { ourNote: '盆器邊緣有出廠小缺角。', photos: [] } : i === 2 ? { ourNote: '', photos: [ph('p3')] } : { ourNote: '', photos: [] })) });
 const ERR400 = ['results_incomplete', 'results_unknown_item', 'results_duplicate', 'results_invalid', 'note_too_long', 'signer_required', 'signer_too_long', 'signature_too_large', 'signature_not_png'];
 
 async function open(browser, query, o) {
   o = o || {};
   const ctx = await browser.newContext({ viewport: { width: o.width || 390, height: 844 }, deviceScaleFactor: o.dpr || 2, isMobile: true, hasTouch: true, locale: 'zh-TW', timezoneId: 'Asia/Taipei' });
-  const st = { reqs: [], view: o.view || VIEW, sign: o.sign || 'ok', hold: null, bodyAction: 0 };
+  const st = { reqs: [], view: o.view || VIEW, sign: o.sign || 'ok', hold: null, bodyAction: 0, imgFail: o.imgFail || {}, imgHits: [] };
   await ctx.route('**/*', async (route) => {
     const u = route.request().url();
+    if (/^https:\/\/img\.test\//.test(u)) { st.imgHits.push(u); return st.imgFail[u] || !JPEG ? route.fulfill({ status: 403, body: 'expired' }) : route.fulfill({ status: 200, contentType: 'image/jpeg', body: JPEG }); }
     if (u.split('?')[0] === PAGE) return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: fs.readFileSync(FILE, 'utf8') });
     if (u.split('?')[0] === ORIGIN + 'pad.js') return route.fulfill({ status: 200, contentType: 'application/javascript', body: fs.readFileSync(PAD, 'utf8') });
     if (u.split('?')[0] === ENDPOINT && route.request().method() === 'POST') {
@@ -62,6 +70,7 @@ async function open(browser, query, o) {
         if (st.view === 'abort') return route.abort('failed');
         if (st.view === 'invalid') return J(404, { ok: false, error: 'invalid', message: '此連結已失效' });
         if (st.view === 'rate') return J(429, { ok: false, error: 'rate_limited' });
+        if (Array.isArray(st.view)) return J(200, st.view.length > 1 ? st.view.shift() : st.view[0]);
         return J(200, st.view);
       }
       if (action === ACT_SIGN) {
@@ -87,6 +96,7 @@ async function open(browser, query, o) {
   await page.waitForSelector('#app[data-view]', { timeout: 8000 }).catch(() => {});
   return { ctx, page, st, errs, dialogs };
 }
+const until2 = (p, fn, ms) => p.waitForFunction(fn, null, { timeout: ms || 8000 }).catch(() => {});
 const view = (p) => p.evaluate(() => document.getElementById('app').getAttribute('data-view'));
 const txt = (p, sel) => p.evaluate((s) => { const n = document.querySelector(s); return n ? n.textContent : null; }, sel);
 const btnDisabled = (p) => p.evaluate(() => document.getElementById('submitBtn').disabled);
@@ -109,6 +119,66 @@ async function fillAll(p) {
 
 (async () => {
   const browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  {
+    const c0 = await browser.newContext(); const p0 = await c0.newPage();
+    JPEG = Buffer.from((await p0.evaluate(() => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; const x = c.getContext('2d'); x.fillStyle = '#e8e1d2'; x.fillRect(0, 0, 320, 240); x.fillStyle = '#5F6E58'; x.beginPath(); x.ellipse(160, 100, 80, 40, -0.5, 0, 7); x.fill(); x.fillStyle = '#8A7F6E'; x.fillRect(120, 160, 80, 70); return c.toDataURL('image/jpeg', 0.8); })).split(',')[1], 'base64');
+    await c0.close();
+  }
+
+  // 現場記錄：每項的我方備註與照片、未盡事宜、記錄人與時間
+  {
+    const { page, ctx, errs } = await open(browser, '?cid=' + CODE, { view: VIEW2 });
+    await until2(page, () => [].every.call(document.querySelectorAll('.rec img'), (i) => i.complete && i.naturalWidth > 0));
+    const r = await page.evaluate(() => ({
+      recs: [].map.call(document.querySelectorAll('#items .item'), (c) => { const b = c.querySelector('.rec'); return b ? (b.querySelector('.rec-h').textContent + ':' + b.querySelectorAll('img').length) : '-'; }).join(','),
+      note: document.querySelector('.item[data-id="i1"] .rec-t').textContent,
+      meta: document.getElementById('recMeta').textContent,
+      pend: [].map.call(document.querySelectorAll('#pendingSec li'), (l) => l.textContent),
+      head: document.querySelector('#pendingSec h2').textContent,
+      order: (() => { const its = document.getElementById('items'), pn = document.getElementById('pendingSec'), sg = document.getElementById('signer'); return !!(its.compareDocumentPosition(pn) & 4) && !!(pn.compareDocumentPosition(sg) & 4); })(),
+      imgsOk: [].every.call(document.querySelectorAll('.rec img'), (i) => i.naturalWidth > 0)
+    }));
+    ok(r.recs === '現場記錄:2,現場記錄:0,現場記錄:1,-', '每項顯示現場記錄與照片縮圖，沒有備註與照片的不顯示（' + r.recs + '）');
+    ok(r.note === '盆器底部已加墊，避免刮傷地板。' && r.imgsOk, '我方備註與照片都顯示');
+    ok(r.meta === '記錄人 林班長｜記錄時間 2026/12/16 14:40', '頂部顯示記錄人與記錄時間');
+    ok(r.head === '未盡事宜（後續補齊）' && r.pend.length === 2 && r.order, '未盡事宜在品項之後、簽名區之前');
+    await page.click('.item[data-id="i1"] .rec .tb button');
+    ok(await txt(page, '.vcnt') === '1／2' && await page.evaluate(() => document.getElementById('vImg').src.startsWith('https://img.test/')), '點縮圖全螢幕檢視 1／2');
+    await page.click('#vNext'); ok(await txt(page, '.vcnt') === '2／2' && await page.evaluate(() => document.getElementById('vNext').disabled), '可切到下一張');
+    await page.click('#vPrev'); ok(await txt(page, '.vcnt') === '1／2', '可切回上一張');
+    await page.keyboard.press('Escape'); ok(!(await page.$('#viewer')), '可關閉全螢幕檢視');
+    ok(!errs.length, '現場記錄畫面沒有頁面錯誤');
+    // 已簽收唯讀畫面同樣顯示
+    await ctx.close();
+    const sg = await open(browser, '?cid=' + CODE, { view: Object.assign({}, VIEW2, { status: 'signed', signedAt: '2026-12-16T07:20:00Z', signer: '王小明', results: ITEMS.map((it) => ({ id: it.id, ok: true })) }) });
+    const t = await txt(sg.page, '#app');
+    ok(await view(sg.page) === 'done' && /盆器底部已加墊/.test(t) && sg.page && (await sg.page.$$('#resultList .rec img')).length === 3 && /觀音棕竹預計 12\/28 補進場/.test(await txt(sg.page, '#pendingSec')) && /現場記錄人　林班長/.test(t), '已簽收畫面也顯示現場記錄、照片、未盡事宜與記錄人');
+    await sg.ctx.close();
+  }
+  // 照片網址過期：重讀一次換新網址；仍失敗顯示照片暫時無法顯示，整頁照常
+  {
+    const v1 = JSON.parse(JSON.stringify(VIEW2)), v2 = JSON.parse(JSON.stringify(VIEW2));
+    v2.items[0].photos = [ph('p1', 2), ph('p2', 2)]; v2.items[2].photos = [ph('p3', 2)];
+    const fails = { 'https://img.test/p1.jpg?v=1': 1, 'https://img.test/p2.jpg?v=1': 1, 'https://img.test/p2.jpg?v=2': 1 };
+    const o = await open(browser, '?cid=' + CODE, { view: [v1, v2], imgFail: fails });
+    await until2(o.page, () => !!document.querySelector('.item[data-id="i1"] .broken') && document.querySelector('img[data-photo-id="p1"]').naturalWidth > 0);
+    ok(o.st.reqs.filter((x) => x.action === ACT_VIEW).length === 2, '照片載入失敗時重讀一次資料（只重讀一次）');
+    ok(await o.page.evaluate(() => document.querySelector('img[data-photo-id="p1"]').naturalWidth > 0 && /v=2/.test(document.querySelector('img[data-photo-id="p1"]').src)), '換新網址後照片顯示');
+    ok(/照片暫時無法顯示/.test(await o.page.evaluate(() => document.querySelector('img[data-photo-id="p2"]').parentNode.parentNode.textContent)), '新網址也失敗顯示照片暫時無法顯示');
+    await pick(o.page, 'i1', 'ok');
+    ok(await view(o.page) === 'form' && await txt(o.page, '#progText') === '已確認 1／4', '照片壞掉不影響填寫');
+    await o.ctx.close();
+  }
+  // 後端回來的文字一律當純文字；照片只用 https
+  {
+    const evil = Object.assign({}, VIEW2, { recorder: XSS, pendingNotes: [XSS], items: [Object.assign({}, ITEMS[0], { name: XSS, ourNote: XSS, photos: [{ id: 'e1', url: 'javascript:alert(1)' }, { id: 'e2', url: 'http://img.test/p1.jpg' }] })] });
+    const o = await open(browser, '?cid=' + CODE, { view: evil });
+    await o.page.waitForTimeout(400);
+    const r = await o.page.evaluate(() => ({ x: window.__x, img: document.querySelectorAll('img[src="x"]').length, bad: [].filter.call(document.querySelectorAll('img'), (i) => /^(javascript|http:)/.test(i.getAttribute('src') || '')).length, t: document.getElementById('app').textContent }));
+    ok(r.x === undefined && r.img === 0 && r.t.includes('<img src=x'), '塞入標籤字串的備註、未盡事宜、記錄人只當文字顯示');
+    ok(r.bad === 0 && /照片暫時無法顯示/.test(r.t), '不是 https 的照片網址不載入');
+    await o.ctx.close();
+  }
 
   // 1. 打開：進度 0／4、送出鈕灰、寫出缺什麼；讀取請求用 text/plain、帶代碼
   {
@@ -357,7 +427,7 @@ async function fillAll(p) {
 
   // 12. 360 與 430 寬：沒有橫向捲動、按鈕夠大、不重疊
   for (const w of [360, 430]) {
-    const { page, ctx } = await open(browser, '?cid=' + CODE, { width: w });
+    const { page, ctx } = await open(browser, '?cid=' + CODE, { width: w, view: VIEW2 });
     await pick(page, 'i1', 'ok'); await pick(page, 'i3', 'bad');
     await page.fill('.item[data-id="i3"] textarea', '很長的說明'.repeat(40));
     const lay = await page.evaluate(() => {
@@ -379,13 +449,28 @@ async function fillAll(p) {
     const dl = await page.evaluate(() => { const r = [].map.call(document.querySelectorAll('#ask button'), (b) => b.getBoundingClientRect()); return { sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, ov: r[0].right > r[1].left, h: Math.min(r[0].height, r[1].height) }; });
     ok(dl.sw <= dl.cw && !dl.ov && dl.h >= 48, w + 'px 確認框按鈕不重疊、夠大');
     await ctx.close();
-    const s2 = await open(browser, '?cid=' + CODE, { width: w, view: SIGNED });
+    const s2 = await open(browser, '?cid=' + CODE, { width: w, view: Object.assign({}, VIEW2, { status: 'signed', signedAt: SIGNED.signedAt, signer: '王小明', results: SIGNED.results }) });
     const d2 = await s2.page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
     ok(d2.sw <= d2.cw, w + 'px 已簽收畫面沒有橫向捲動');
     await s2.ctx.close();
   }
 
   // 截圖（示範資料）：填寫中、有問題展開、已簽收
+  if (SHOTS2) {
+    fs.mkdirSync(SHOTS2, { recursive: true });
+    const a = await open(browser, '?cid=' + CODE, { view: VIEW2, fonts: true });
+    await until2(a.page, () => [].every.call(document.querySelectorAll('.rec img'), (i) => i.complete && i.naturalWidth > 0));
+    await pick(a.page, 'i1', 'ok'); await a.page.waitForTimeout(1000);
+    await a.page.evaluate(() => window.scrollTo(0, 0));
+    await a.page.screenshot({ path: path.join(SHOTS2, '03_客人頁現場記錄與照片.png'), fullPage: true });
+    await fillAll(a.page);
+    await a.page.click('#submitBtn'); await a.page.click('#askYes');
+    await a.page.waitForSelector('#app[data-view="done"]');
+    await until2(a.page, () => [].every.call(document.querySelectorAll('.rec img'), (i) => i.complete && i.naturalWidth > 0));
+    await a.page.waitForTimeout(400);
+    await a.page.screenshot({ path: path.join(SHOTS2, '04_客人頁已簽收.png'), fullPage: true });
+    await a.ctx.close();
+  }
   if (SHOTS) {
     fs.mkdirSync(SHOTS, { recursive: true });
     const { page, ctx } = await open(browser, '?demo=1', { width: 390, fonts: true });
