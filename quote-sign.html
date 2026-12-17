@@ -153,7 +153,10 @@ function drawFast(r) {
   if (!html) return;
   var isStmt = isStmtOf(r);
   FAST = { docHtml: html, isStmt: isStmt };
-  app.innerHTML = headHtml(isStmt) + docBlockHtml('<a class="ghost" id="pdfdl" style="margin:16px 0 22px;opacity:.5;pointer-events:none">下載報價單 PDF</a>')
+  var fastDl = pdfDlUrl(r);
+  app.innerHTML = headHtml(isStmt) + docBlockHtml(fastDl
+      ? '<a class="ghost" id="pdfdl" style="margin:16px 0 22px" href="' + esc(fastDl) + '" target="_blank">下載報價單 PDF</a>'
+      : '<a class="ghost" id="pdfdl" style="margin:16px 0 22px;opacity:.5;pointer-events:none">下載報價單 PDF</a>')
     + payHtml(isStmt) + '<div id="signslot">' + (isStmt
         ? '<div style="text-align:center;margin:4px 0 26px"><span style="font-size:12px;color:#A09A8C">公司內部需要簽收確認？簽收區準備中</span></div>'
         : '<div class="card signph">簽名區準備中，請先看報價單內容</div>') + '</div>';
@@ -218,8 +221,16 @@ function docBlockHtml(pdfHtml) {
     + '<div style="font-size:11.5px;color:#A09A8C;margin:6px 0 0;text-align:center">點報價單或放大鏡＝全螢幕檢視、可雙指縮放看金額細節</div>'
     + pdfHtml;
 }
+/* 下載鈕直接用檔案 id 組下載網址：快速預覽就能按，不必等主系統；不經 drive.google.com 轉址（手機 Drive App 可能攔走要選帳號）。
+   LINE 內建瀏覽器不支援直接下載檔案，改開零登入預覽頁（可看、頁上另有下載鈕） */
+function pdfDlUrl(d) {
+  var id = String((d && d.pdfId) || '').replace(/[^A-Za-z0-9_-]/g, '');
+  if (!id) return (d && d.pdfUrl) || '';
+  return IN_LINE ? 'doc-view.html?id=' + id : 'https://drive.usercontent.google.com/download?id=' + id + '&export=download';
+}
 function pdfLinkHtml(d) {
-  return d.pdfUrl ? '<a class="ghost" id="pdfdl" style="margin:16px 0 22px" href="' + esc(d.pdfUrl) + '" target="_blank">下載報價單 PDF</a>' : '';
+  var u = pdfDlUrl(d);
+  return u ? '<a class="ghost" id="pdfdl" style="margin:16px 0 22px" href="' + esc(u) + '" target="_blank">下載報價單 PDF</a>' : '';
 }
 function payHtml(isStmt) {
   return '<div class="card"><div style="font-size:11px;color:#A09A8C;letter-spacing:.15em;margin-bottom:8px">匯款帳號　PAYMENT</div>'
@@ -303,8 +314,9 @@ function finalizeFast(d, isStmt) {
   window.__pdfUrl = d.pdfViewUrl || d.pdfUrl || '';
   var pl = document.getElementById('pdfdl');
   if (pl) {
-    if (d.pdfUrl) { pl.setAttribute('href', d.pdfUrl); pl.setAttribute('target', '_blank'); pl.style.opacity = ''; pl.style.pointerEvents = ''; }
-    else pl.parentNode.removeChild(pl);
+    var dlu = pdfDlUrl(d);
+    if (dlu) { pl.setAttribute('href', dlu); pl.setAttribute('target', '_blank'); pl.style.opacity = ''; pl.style.pointerEvents = ''; }
+    else if (!pl.getAttribute('href')) pl.parentNode.removeChild(pl);
   }
   var slot = document.getElementById('signslot');
   slot.insertAdjacentHTML('beforebegin', confirmHtml(d, isStmt));
@@ -320,8 +332,8 @@ function stampBlock(d) {
     + '<li><b>下載 PDF 蓋章</b><br>下載報價單，列印後蓋公司章，或以電子用印。</li>'
     + '<li><b>回到本頁上傳</b><br>拍照或掃描成 PDF，在下方選擇檔案。</li>'
     + '<li><b>完成</b><br>按「上傳用印檔」，本單即完成簽回。</li></ol>'
-    + (d.pdfUrl
-        ? '<a class="ghost" id="stampdl" href="' + esc(d.pdfUrl) + '" target="_blank">下載報價單 PDF</a>'
+    + (pdfDlUrl(d)
+        ? '<a class="ghost" id="stampdl" href="' + esc(pdfDlUrl(d)) + '" target="_blank">下載報價單 PDF</a>'
         : '<div style="font-size:12.5px;color:#8a6a2e;background:#FBF3E4;border:1px solid #E3C990;border-radius:8px;padding:10px 12px;margin-top:10px">PDF 尚未產生，請回 LINE 對話向植間索取。</div>')
     + '</div>'
     + '<div class="card"><div class="field"><label>用印公司或經手人（選填）</label><input id="stampsigner" maxlength="60" placeholder="未填則記為「客戶用印」" autocomplete="organization"></div>'
