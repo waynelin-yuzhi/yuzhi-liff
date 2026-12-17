@@ -2298,7 +2298,7 @@ body.ln-open{overflow:hidden}
     if (mb && window.ResizeObserver) new ResizeObserver(function () { root.style.setProperty('--compose-h', mb.offsetHeight + 'px'); }).observe(mb);
     window.yzV2 = { back: function () {   // 手機返回鍵：先收選單與面板
       if (actIsOpen()) { actClose(); return true; }
-      var cp = document.getElementById('composePanel'); if (cp && cp.classList.contains('on')) { cp.classList.remove('on'); return true; }
+      if (mb && mb.cpShown && document.getElementById('composePanel') && mb.cpShown()) { mb.cpShut(); return true; }
       var dm = document.getElementById('dmMenu'); if (dm && dm.classList.contains('on')) { dm.classList.remove('on'); return true; }
       if (objIsOpen()) { objClose(); return true; }
       return false;
@@ -2882,8 +2882,13 @@ body.ln-open{overflow:hidden}
       + (sc.length ? '<div class="cp-sched">已排程 ' + sc.length + ' 則：' + sc.map(function (x) { return esc(x.at); }).join('、') + '（到「已排程」分頁可取消）</div>' : '')
       + '<span id="manualMsg"></span><div class="att" id="att-compose"></div>'
       + '<div class="cin-row"><button type="button" class="cin-plus" id="composePlus" aria-label="更多動作（預定時間、附加、改手動、主動聯繫）"><svg><use href="#yzs-plus"/></svg></button><textarea id="manualText" rows="1" placeholder="' + (t.manual ? '手動回覆中，打字直接發給' + whoC : '自己回一句給' + whoC) + '"></textarea><button class="btn main" id="manualSend"' + (t.extrasLoaded === false ? ' disabled' : '') + '>' + (t.extrasLoaded === false ? '確認稿件中' : '發送') + '</button></div></div>';
-    var cpP = document.getElementById('composePanel'), cpDot = function () { var b = document.getElementById('composePlus'), a = document.getElementById('manualAt'); if (b) b.classList.toggle('has', !!((a && a.value) || ATT.list.length)); var w = document.getElementById('manualWhen'); if (w) w.textContent = a && a.value ? '預定 ' + a.value.replace('T', ' ') : '預定時間'; };
-    document.getElementById('composePlus').onclick = function () { cpP.classList.toggle('on'); tcStick(false); };
+    var cpP = document.getElementById('composePanel'), cpDot = function () { var b = document.getElementById('composePlus'), a = document.getElementById('manualAt'); var bt = document.getElementById('briefText'), st = document.getElementById('selfText2'); if (b) b.classList.toggle('has', !!((a && a.value) || ATT.list.length || (bt && bt.value.trim()) || (st && st.value.trim()))); var w = document.getElementById('manualWhen'); if (w) w.textContent = a && a.value ? '預定 ' + a.value.replace('T', ' ') : '預定時間'; };
+    var cpShown = function () { return cpP.offsetParent !== null && getComputedStyle(cpP).display !== 'none'; };   // 面板會因為裡面有展開的框而顯示（還原草稿時會自動展開），所以收合要連裡面的框一起收，不然加號關不掉
+    var cpShut = function () { cpP.classList.remove('on'); Array.prototype.forEach.call(cpP.querySelectorAll('.fbbox.on, .when.on'), function (x) { x.classList.remove('on'); }); cpDot(); };
+    mb.cpShown = cpShown; mb.cpShut = cpShut;
+    var bmEl = document.getElementById('briefMsg'), bbEl = document.getElementById('briefBox');   // 主動聯繫擬稿中把面板收起來後，失敗或逾時的訊息要自己把框打開，不可以寫在看不見的地方
+    if (bmEl && bbEl && window.MutationObserver) new MutationObserver(function () { var tx = bmEl.textContent || ''; if (tx && !/^(客服擬稿中|稿好了|後台慢了一下)/.test(tx) && !bbEl.classList.contains('on')) bbEl.classList.add('on'); }).observe(bmEl, { childList: true, characterData: true, subtree: true });
+    document.getElementById('composePlus').onclick = function () { if (cpShown()) cpShut(); else cpP.classList.add('on'); tcStick(false); };
     document.getElementById('manualAt').addEventListener('input', cpDot); document.getElementById('manualAt').addEventListener('change', cpDot);
     mb.cpDot = cpDot;
     var mwLabel = function () { var a = document.getElementById('manualAt'), b = document.getElementById('manualWhen'); if (b) b.textContent = a && a.value ? '預定 ' + a.value.replace('T', ' ') : '預定時間'; };   // 已填時間時按鈕直接寫出時間（收合後也看得出來）

@@ -617,6 +617,30 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   await page.evaluate(() => { const a = document.getElementById('manualAt'); a.value = ''; a.dispatchEvent(new Event('input', { bubbles: true })); });
   const svBox = await page.evaluate(() => { const r = (id) => { const p = document.getElementById('composePanel').getBoundingClientRect(), e = document.getElementById(id).getBoundingClientRect(); return e.height > 0 && e.top >= p.top - 1 && e.bottom <= p.bottom + 1; }; document.getElementById('btnSelf2').click(); const a = r('selfBox2'); document.getElementById('selfCancel2').click(); document.getElementById('btnBrief').click(); const b = r('briefBox'); document.getElementById('briefCancel').click(); return a && b; });
   ok(svBox, '補記與主動聯繫的框展開時捲到面板看得到的地方');
+  // 加號面板一定關得掉（2026-12-17）：還原草稿時只有裡面的框是展開的，面板本身沒有記號，以前按加號收不起來
+  const shut = await page.evaluate(() => {
+    const p = document.getElementById('composePanel'), plus = document.getElementById('composePlus'), bb = document.getElementById('briefBox'), bt = document.getElementById('briefText');
+    const shown = () => getComputedStyle(p).display !== 'none';
+    p.classList.remove('on'); bb.classList.add('on'); bt.value = '還原回來的需求';
+    const before = shown(); plus.click();
+    const o = { before, afterPlus: shown(), boxOff: !bb.classList.contains('on'), kept: bt.value, dot: plus.classList.contains('has') };
+    plus.click(); o.reopen = shown(); bb.classList.add('on'); p.classList.remove('on');
+    o.back = window.yzV2.back(); o.afterBack = shown();
+    bt.value = ''; plus.click(); plus.click(); o.dotOff = !plus.classList.contains('has'); o.end = shown();
+    return o;
+  });
+  const shutMsg = await page.evaluate(async () => {
+    const p = document.getElementById('composePanel'), bb = document.getElementById('briefBox'), bm = document.getElementById('briefMsg'), shown = () => getComputedStyle(p).display !== 'none';
+    const tick = () => new Promise((r) => setTimeout(r, 30));
+    bm.textContent = '客服擬稿中，好了會自己出現在對話最下面'; await tick(); const quiet = !shown();
+    bm.textContent = '沒有擬出來：測試'; await tick(); const o = { quiet, opened: shown() && bb.classList.contains('on') };
+    bm.textContent = ''; document.getElementById('composePlus').click(); o.end = shown();
+    document.getElementById('back').click(); await tick(); o.listBack = document.getElementById('manualBox').cpShown();
+    return o;
+  });
+  ok(shutMsg.quiet && shutMsg.opened && !shutMsg.end && shutMsg.listBack === false, '加號面板收起來後：擬稿進行中不打擾，擬稿失敗的訊息會自己把框打開；回到清單時不算面板還開著');
+  await page.evaluate((c) => openThread(c), EB); await run(7000);
+  ok(shut.before && !shut.afterPlus && shut.boxOff && shut.kept === '還原回來的需求' && shut.dot && shut.reopen && shut.back === true && !shut.afterBack && shut.dotOff && !shut.end, '加號面板：裡面有展開的框時按加號與返回鍵都收得起來，打的字留著、加號亮小圓點，再按可打開');
   // 程式回填與清空時間後：按鈕文字、加號小圓點、時間欄的值三者一致
   await page.evaluate(() => { const a = document.getElementById('manualAt'); a.value = '2026-12-16T15:30'; a.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('manualWhen').click(); });   // 填好再收起
   await page.evaluate(() => document.getElementById('back').click()); await run(500);
