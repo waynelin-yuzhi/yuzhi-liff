@@ -110,15 +110,34 @@ input[type=email],input[type=text],input[type=search]{width:100%;padding:10px 12
       var acts = '';
       if (it.shareUrl) acts += '<a href="' + esc(it.shareUrl) + '" target="_blank">客戶版</a><button data-url="' + esc(it.shareUrl) + '">複製連結</button>';
       if (it.signUrl && (it.status === '報價中' || it.status === '待簽回')) acts += '<a href="' + esc(it.signUrl) + '" target="_blank">簽署頁</a>';
+      if (D.qe && window.QuoteEdit && window.QuoteEdit.listable(it, D.qe)) acts += '<button data-edit="' + esc(it.quoteNo) + '">改單</button>';
       return '<div class="row"><div class="n"><div class="t"><span class="chip ' + chipCls(it.status) + '">' + esc(it.status) + '</span> ' + esc(it.customer || it.clientShort || '(無客戶)') + (it.subtitle ? '<span style="font-weight:400;color:var(--ink-60)">・' + esc(it.subtitle) + '</span>' : '') + '</div>'
         + '<div class="m">' + meta.map(function (m) { return '<span>' + m + '</span>'; }).join('') + '</div></div>'
         + '<div class="acts">' + acts + '</div></div>';
     }).join('');
+    if (D.qe && window.QuoteEdit) Array.prototype.forEach.call($('list').querySelectorAll('button[data-edit]'), function (b) { b.onclick = function () { openEdit(b.getAttribute('data-edit')); }; });
     Array.prototype.forEach.call($('list').querySelectorAll('button[data-url]'), function (b) { b.onclick = function () { var u = b.getAttribute('data-url'); if (!navigator.clipboard) { prompt('手動複製：', u); return; } navigator.clipboard.writeText(u).then(function () { toast('連結已複製'); }, function () { prompt('手動複製：', u); }); }; });
   }
   function load() {
-    api({ limit: 1000 }).then(function (d) { if (!d || !d.ok) { $('list').innerHTML = '<div class="ld">載入失敗：' + esc((d && d.error) || '') + '</div>'; return; } D.items = d.items || []; D.truncated = !!d.truncated; render(); })
+    api({ limit: 1000 }).then(function (d) { if (!d || !d.ok) { $('list').innerHTML = '<div class="ld">載入失敗：' + esc((d && d.error) || '') + '</div>'; return; } D.items = d.items || []; D.truncated = !!d.truncated; D.qe = d.quoteEdit || null; if (D.qe) loadEditor(); render(); })
       .catch(function (e) { $('list').innerHTML = '<div class="ld">' + esc(e.message || '連線失敗') + '</div>'; });
+  }
+  // 改單（Q5a）：引擎回 quoteEdit（旗標 core.sync_state ui.quoteEdit 開）才載入 quote-edit.js；沒開時這段完全不會跑
+  function loadEditor() {
+    if (window.QuoteEdit || D.qeLoading) return; D.qeLoading = true;
+    var sc = document.createElement('script'); sc.src = 'quote-edit.js?v=1'; sc.onload = function () { if (D.items) render(); }; document.head.appendChild(sc);
+  }
+  function post(action, payload, ms) {
+    return sb.auth.getSession().then(function (r) {
+      var s = r.data && r.data.session; if (!s) { showGate(); throw new Error('請先登入'); }
+      var ctl = new AbortController(); var tm = setTimeout(function () { ctl.abort(); }, ms || 30000);
+      return fetch(CFG.engine + '?action=' + encodeURIComponent(action), { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + s.access_token }, body: JSON.stringify(payload || {}), signal: ctl.signal })
+        .then(function (res) { return res.text().then(function (t) { clearTimeout(tm); var o = null; try { o = JSON.parse(t); } catch (e) { o = null; } return { status: res.status, out: o }; }); }, function (e) { clearTimeout(tm); throw e; });
+    });
+  }
+  function openEdit(qn) {
+    var it = (D.items || []).filter(function (x) { return x.quoteNo === qn; })[0]; if (!it) return;
+    window.QuoteEdit.open(it, { post: post, toast: toast, onSaved: function () { load(); } });
   }
   $('q').addEventListener('input', function () { D.q = this.value.trim().toLowerCase(); if (D.items) render(); });
   $('gateSend').onclick = function () {
