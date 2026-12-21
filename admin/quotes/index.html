@@ -125,7 +125,7 @@ input[type=email],input[type=text],input[type=search]{width:100%;padding:10px 12
   // 改單（Q5a）：引擎回 quoteEdit（旗標 core.sync_state ui.quoteEdit 開）才載入 quote-edit.js；沒開時這段完全不會跑
   function loadEditor() {
     if (window.QuoteEdit || D.qeLoading) return; D.qeLoading = true;
-    var sc = document.createElement('script'); sc.src = 'quote-edit.js?v=2'; sc.onload = function () { if (D.items) render(); }; sc.onerror = function () { D.qeLoading = false; sc.remove(); toast('改單功能載入失敗，請重新整理頁面'); }; document.head.appendChild(sc);
+    var sc = document.createElement('script'); sc.src = 'quote-edit.js?v=3'; sc.onload = function () { if (D.items) render(); }; sc.onerror = function () { D.qeLoading = false; sc.remove(); toast('改單功能載入失敗，請重新整理頁面'); }; document.head.appendChild(sc);
   }
   function post(action, payload, ms) {
     return sb.auth.getSession().then(function (r) {

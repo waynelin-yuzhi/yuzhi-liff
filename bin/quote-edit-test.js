@@ -195,6 +195,8 @@ const text = (pg) => pg.evaluate(() => document.body.innerText);
     const grand1200 = Math.round((2400 + 999 + 500) * 1.05);
     t = await flow({ save: () => ({ ok: true, total: grand1200, pdfRegen: true }) }, 'save-match');
     ok(t.includes('已存好') && t.includes('總額現在是 NT$ ' + grand1200.toLocaleString('zh-TW')), '總額相符顯示已存好');
+    t = await flow({ save: () => ({ ok: true, total: String(grand1200), pdfRegen: true }) }, 'save-match-str');
+    ok(t.includes('已存好') && !t.includes('總額跟試跑不同'), '回的總額是字串也算相符');
     t = await flow({ save: () => ({ ok: true, total: 1, pdfRegen: true }) }, 'save-mismatch');
     ok(t.includes('已存，但總額跟試跑不同') && t.includes('試跑 NT$ ' + grand1200.toLocaleString('zh-TW')) && t.includes('實存 NT$ 1') && !t.includes('已存好'), '總額不同顯示黃色提醒');
     t = await flow({ save: () => ({ ok: true, pdfRegen: true }) }, 'save-nototal');

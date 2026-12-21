@@ -361,7 +361,7 @@
         S.locked = true; lockInputs(); drawSummary();
         var nodes;
         if (c.kind === 'ok') {
-          var o = c.out, want = S.dry.next.grandTotal, same = o.total != null && o.total !== '' && Number(o.total) === want;
+          var o = c.out, want = Number(S.dry.next.grandTotal), same = o.total != null && o.total !== '' && Number(o.total) === want;
           var lines = same ? ['總額現在是 ' + money(o.total) + '。'] : ['試跑 ' + money(want) + '、實存 ' + (o.total != null && o.total !== '' ? money(o.total) : '系統沒有回總額') + '，請到報價紀錄確認。'];
           if (o.replay) lines.push('系統認得這是同一次送出，先前已經存好，這次沒有重複寫入。');
           if (o.pdfRegen === false) lines.push('客戶頁的內容已更新，但下載用的 PDF 沒有重產成功，請到報價單製作原頁按重產 PDF。');
