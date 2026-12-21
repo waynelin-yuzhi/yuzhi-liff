@@ -240,6 +240,10 @@
 
     function edited() { return applyEdits(S.doc, S.edits); }
     function invalidate() { S.dry = null; }
+    function lockInputs() {
+      var off = S.busy || S.locked;
+      Array.prototype.forEach.call(body.querySelectorAll('.qe-it input, .qe-it textarea, .qe-it button'), function (el) { el.disabled = off; });
+    }
 
     function itemCard(x, i) {
       var e = S.edits[i] || (S.edits[i] = {});
@@ -330,37 +334,39 @@
       sumBox = h('div', { cls: 'qe-sum' }); actBox = h('div');
       paint([h('div', { cls: 'qe-sub', text: '只能改原單已有的品項：數量、單價、規格說明，或刪掉整行。新增品項、費用、稅別請到報價單製作原頁。' })]
         .concat(list).concat([sumBox, actBox]));
-      drawSummary();
+      drawSummary(); lockInputs();
     }
 
     function dryRun() {
-      var next = edited(), local = diff(S.doc, next);
-      S.busy = true; drawSummary();
-      ctx.post('adminCall', { fn: 'quoteUpdateJson', params: { quoteNo: it.quoteNo, json: JSON.stringify(next), dryRun: true } }, 60000).then(function (r) {
-        S.busy = false;
+      var next = edited(), local = diff(S.doc, next), sent = JSON.stringify(next);
+      S.busy = true; drawSummary(); lockInputs();
+      ctx.post('adminCall', { fn: 'quoteUpdateJson', params: { quoteNo: it.quoteNo, json: sent, dryRun: true } }, 60000).then(function (r) {
+        S.busy = false; lockInputs();
+        if (JSON.stringify(edited()) !== sent) { S.dry = null; drawSummary(); actBox.insertBefore(msg('warn', '內容已變更，請重新試跑', ['試跑送出後畫面上的內容又改過，這次試跑結果不算數，沒有存。']), actBox.firstChild); return; }
         var c = classify(r.status, r.out, null);
         if (c.kind !== 'ok') { S.dry = null; drawSummary(); actBox.insertBefore(msg('bad', '試跑沒有成功，沒有存', [c.text]), actBox.firstChild); return; }
         S.dry = { next: next, server: r.out.diff || { changes: [] }, match: sameDiff(local, r.out.diff) && Number(r.out.total) === local.totalTo };
         S.rid = newRequestId();
         drawSummary();
-      }, function () { S.busy = false; drawSummary(); actBox.insertBefore(msg('bad', '試跑沒有成功，沒有存', ['連線中斷，可以再按一次試跑。']), actBox.firstChild); });
+      }, function (e) { S.busy = false; lockInputs(); drawSummary(); actBox.insertBefore(msg('bad', '試跑沒有成功，沒有存', [e && e.notSent ? '登入已過期，這次沒有送出。請重新登入後再試跑。' : '連線中斷，可以再按一次試跑。']), actBox.firstChild); });
     }
 
     function save() {
       if (!S.dry || !S.dry.match || S.busy) return;
-      S.busy = true; drawSummary();
+      S.busy = true; drawSummary(); lockInputs();
       var payload = { fn: 'quoteUpdateJson', params: { quoteNo: it.quoteNo, json: JSON.stringify(S.dry.next), requestId: S.rid } };
       var done = function (c) {
         S.busy = false;
-        if (c.kind === 'fail') { S.dry = null; drawSummary(); actBox.insertBefore(msg('bad', '沒有存', [c.text]), actBox.firstChild); return; }
-        S.locked = true; drawSummary();
+        if (c.kind === 'fail') { S.dry = null; lockInputs(); drawSummary(); actBox.insertBefore(msg('bad', '沒有存', [c.text]), actBox.firstChild); return; }
+        S.locked = true; lockInputs(); drawSummary();
         var nodes;
         if (c.kind === 'ok') {
-          var o = c.out, lines = ['總額現在是 ' + money(o.total) + '。'];
+          var o = c.out, want = S.dry.next.grandTotal, same = o.total != null && o.total !== '' && Number(o.total) === want;
+          var lines = same ? ['總額現在是 ' + money(o.total) + '。'] : ['試跑 ' + money(want) + '、實存 ' + (o.total != null && o.total !== '' ? money(o.total) : '系統沒有回總額') + '，請到報價紀錄確認。'];
           if (o.replay) lines.push('系統認得這是同一次送出，先前已經存好，這次沒有重複寫入。');
           if (o.pdfRegen === false) lines.push('客戶頁的內容已更新，但下載用的 PDF 沒有重產成功，請到報價單製作原頁按重產 PDF。');
           if (o.recordFailed) lines.push('已存好，但系統留存這次紀錄時出錯，不影響這張單。');
-          nodes = [msg('ok', '已存好', lines)];
+          nodes = [same ? msg('ok', '已存好', lines) : msg('warn', '已存，但總額跟試跑不同', lines)];
           if (S.shareUrl) nodes.push(shareBox());
           ctx.onSaved && ctx.onSaved();
         } else if (c.kind === 'reused') {
@@ -370,7 +376,7 @@
         }
         nodes.forEach(function (n) { actBox.appendChild(n); });
       };
-      ctx.post('adminCall', payload, 150000).then(function (r) { done(classify(r.status, r.out, null)); }, function () { done(classify(0, null, true)); });
+      ctx.post('adminCall', payload, 150000).then(function (r) { done(classify(r.status, r.out, null)); }, function (e) { done(e && e.notSent ? { kind: 'fail', text: '登入已過期，這次沒有送出，沒有存。請重新登入後再改。' } : classify(0, null, true)); });
     }
 
     function shareBox() {

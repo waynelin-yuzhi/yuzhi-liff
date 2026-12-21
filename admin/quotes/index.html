@@ -125,11 +125,11 @@ input[type=email],input[type=text],input[type=search]{width:100%;padding:10px 12
   // 改單（Q5a）：引擎回 quoteEdit（旗標 core.sync_state ui.quoteEdit 開）才載入 quote-edit.js；沒開時這段完全不會跑
   function loadEditor() {
     if (window.QuoteEdit || D.qeLoading) return; D.qeLoading = true;
-    var sc = document.createElement('script'); sc.src = 'quote-edit.js?v=1'; sc.onload = function () { if (D.items) render(); }; document.head.appendChild(sc);
+    var sc = document.createElement('script'); sc.src = 'quote-edit.js?v=2'; sc.onload = function () { if (D.items) render(); }; sc.onerror = function () { D.qeLoading = false; sc.remove(); toast('改單功能載入失敗，請重新整理頁面'); }; document.head.appendChild(sc);
   }
   function post(action, payload, ms) {
     return sb.auth.getSession().then(function (r) {
-      var s = r.data && r.data.session; if (!s) { showGate(); throw new Error('請先登入'); }
+      var s = r.data && r.data.session; if (!s) { showGate(); var ne = new Error('請先登入'); ne.notSent = true; throw ne; }
       var ctl = new AbortController(); var tm = setTimeout(function () { ctl.abort(); }, ms || 30000);
       return fetch(CFG.engine + '?action=' + encodeURIComponent(action), { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + s.access_token }, body: JSON.stringify(payload || {}), signal: ctl.signal })
         .then(function (res) { return res.text().then(function (t) { clearTimeout(tm); var o = null; try { o = JSON.parse(t); } catch (e) { o = null; } return { status: res.status, out: o }; }); }, function (e) { clearTimeout(tm); throw e; });

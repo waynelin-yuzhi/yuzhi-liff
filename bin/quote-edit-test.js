@@ -74,7 +74,7 @@ const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = 'https://waynelin-yuzhi.github.io/yuzhi-liff/';
 const ENGINE = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api';
 const SB_STUB = `window.supabase = { createClient: function () { return { auth: {
-  getSession: function () { return Promise.resolve({ data: { session: { access_token: 'tok' } } }); },
+  getSession: function () { return Promise.resolve({ data: { session: window.__noSession ? null : { access_token: 'tok' } } }); },
   signOut: function () { return Promise.resolve({}); }, signInWithOtp: function () { return Promise.resolve({}); }, verifyOtp: function () { return Promise.resolve({}); } } }; } };`;
 const ITEMS = [
   { row: 3, quoteNo: 'Q-T-001', status: '報價中', customer: '測試客戶甲', subtitle: '辦公室植栽', type: '植栽', total: 3674, jsonId: 'J1', shareUrl: 'https://example.test/quote-view?h=fake1', date: '2026/12/20' },
@@ -88,7 +88,7 @@ function engineFor(o) {
     if (action === 'adminCall' && b.params && b.params.dryRun) {
       const next = JSON.parse(b.params.json);
       const d = QE.diff(land, next); if (o.stale) d.totalFrom = 9999;
-      return { ok: true, dryRun: true, quoteNo: b.params.quoteNo, total: next.grandTotal, diff: d, note: '試跑', stamp: 'kept' };
+      return { ok: true, dryRun: true, quoteNo: b.params.quoteNo, total: next.grandTotal, diff: d, note: '試跑', stamp: 'kept', ...(o.dryDelay ? { __delay: o.dryDelay } : {}) };
     }
     if (action === 'adminCall') return o.save ? o.save(b) : { ok: true, quoteNo: b.params.quoteNo, total: JSON.parse(b.params.json).grandTotal, pdfRegen: true, diff: {} };
     return { ok: false, error: 'forbidden' };
@@ -99,6 +99,7 @@ async function openPage(browser, o) {
   const st = { calls: [], files: [], errors: [] };
   await ctx.route('**/*', async (route) => {
     const u = route.request().url(); const p0 = u.split('?')[0];
+    if (o.noEditor && /quote-edit\.js$/.test(p0)) return route.fulfill({ status: 404, body: '' });
     if (p0.indexOf(BASE) === 0) { let f = path.join(ROOT, p0.slice(BASE.length)); if (/\/$/.test(p0)) f = path.join(f, 'index.html'); st.files.push(p0.slice(BASE.length)); if (fs.existsSync(f)) return route.fulfill({ status: 200, contentType: /\.html$/.test(f) ? 'text/html; charset=utf-8' : 'application/javascript', body: fs.readFileSync(f, 'utf8').replace(/ integrity="[^"]*"/, '') }); return route.fulfill({ status: 404, body: '' }); }
     if (/supabase-js/.test(u)) return route.fulfill({ status: 200, contentType: 'application/javascript', body: SB_STUB });
     if (p0 === ENGINE) {
@@ -106,6 +107,7 @@ async function openPage(browser, o) {
       st.calls.push({ action, b });
       const r = engineFor(o)(action, b);
       if (r.__abort) return route.abort('failed');
+      if (r.__delay) { await new Promise((res) => setTimeout(res, r.__delay)); delete r.__delay; }
       return route.fulfill({ status: r.__http || 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(r) });
     }
     return route.fulfill({ status: 204, body: '' });
@@ -186,8 +188,68 @@ const text = (pg) => pg.evaluate(() => document.body.innerText);
     ok(t.includes('先試跑'), '明確失敗後可回去重來');
     t = await flow({ stale: true }, 'stale');
     ok(t.includes('雲端上的單跟這裡讀到的不一樣') && !t.includes('確認存檔'), '試跑差異對不上不給存');
-    t = await flow({ save: () => ({ ok: true, replay: true, total: 3000, pdfRegen: true }) }, 'replay');
+    t = await flow({ save: () => ({ ok: true, replay: true, total: Math.round((2400 + 999 + 500) * 1.05), pdfRegen: true }) }, 'replay');
     ok(t.includes('同一次送出'), 'replay 白話');
+
+    // 存檔回的總額跟試跑不同或沒回：不可顯示綠色已存好
+    const grand1200 = Math.round((2400 + 999 + 500) * 1.05);
+    t = await flow({ save: () => ({ ok: true, total: grand1200, pdfRegen: true }) }, 'save-match');
+    ok(t.includes('已存好') && t.includes('總額現在是 NT$ ' + grand1200.toLocaleString('zh-TW')), '總額相符顯示已存好');
+    t = await flow({ save: () => ({ ok: true, total: 1, pdfRegen: true }) }, 'save-mismatch');
+    ok(t.includes('已存，但總額跟試跑不同') && t.includes('試跑 NT$ ' + grand1200.toLocaleString('zh-TW')) && t.includes('實存 NT$ 1') && !t.includes('已存好'), '總額不同顯示黃色提醒');
+    t = await flow({ save: () => ({ ok: true, pdfRegen: true }) }, 'save-nototal');
+    ok(t.includes('已存，但總額跟試跑不同') && t.includes('系統沒有回總額') && !t.includes('NT$ 0') && !t.includes('已存好'), '沒回總額不顯示 NT$ 0');
+
+    // 試跑等回應時輸入與刪除鈕鎖住；回應回來時內容若變了就丟棄結果
+    {
+      const r = await openPage(browser, { flag: true, dryDelay: 800 });
+      await r.pg.click('button[data-edit="Q-T-001"]'); await r.pg.waitForTimeout(300);
+      await (await r.pg.$$('.qe input'))[0].fill('3'); await r.pg.waitForTimeout(80);
+      await r.pg.click('.qe-btn:text("先試跑")'); await r.pg.waitForTimeout(200);
+      const lk = await r.pg.$$eval('.qe-it input, .qe-it textarea, .qe-it button', (els) => els.map((e) => e.disabled));
+      ok(lk.length >= 5 && lk.every(Boolean), '試跑中輸入框、規格說明、刪除鈕全部鎖住');
+      await r.pg.evaluate(() => { const el = document.querySelector('.qe-it input'); el.disabled = false; el.value = '7'; el.dispatchEvent(new Event('input')); });
+      await r.pg.waitForTimeout(900);
+      const tt = await text(r.pg);
+      ok(tt.includes('內容已變更，請重新試跑') && !tt.includes('確認存檔'), '試跑回來內容已變就丟棄結果、不給存');
+      const unl = await r.pg.$$eval('.qe-it input, .qe-it textarea, .qe-it button', (els) => els.every((e) => !e.disabled));
+      ok(unl, '試跑結束後解鎖');
+      eq(r.st.errors, [], '試跑鎖：沒有錯誤'); await shot(r.pg, 'dry-changed'); await r.ctx.close();
+    }
+    {
+      const r = await openPage(browser, { flag: true, save: () => ({ ok: true, total: Math.round((3000 + 999 + 500) * 1.05), pdfRegen: true, __delay: 800 }) });
+      await r.pg.click('button[data-edit="Q-T-001"]'); await r.pg.waitForTimeout(300);
+      await (await r.pg.$$('.qe input'))[0].fill('3'); await r.pg.waitForTimeout(80);
+      await r.pg.click('.qe-btn:text("先試跑")'); await r.pg.waitForTimeout(300);
+      await r.pg.click('.qe-btn:text("確認存檔")'); await r.pg.waitForTimeout(200);
+      ok(await r.pg.$$eval('.qe-it input, .qe-it textarea, .qe-it button', (els) => els.length > 0 && els.every((e) => e.disabled)), '存檔中輸入與刪除鈕鎖住');
+      await r.pg.waitForTimeout(900);
+      ok((await text(r.pg)).includes('已存好'), '存檔延遲後顯示已存好');
+      ok(await r.pg.$$eval('.qe-it input, .qe-it textarea, .qe-it button', (els) => els.every((e) => e.disabled)), '存好後輸入維持鎖住');
+      eq(r.st.errors, [], '存檔鎖：沒有錯誤'); await r.ctx.close();
+    }
+    // 沒有登入（session 過期）時沒送出：歸「沒有存」，不是結果不明
+    {
+      const r = await openPage(browser, { flag: true });
+      await r.pg.click('button[data-edit="Q-T-001"]'); await r.pg.waitForTimeout(300);
+      await (await r.pg.$$('.qe input'))[0].fill('3'); await r.pg.waitForTimeout(80);
+      await r.pg.click('.qe-btn:text("先試跑")'); await r.pg.waitForTimeout(300);
+      await r.pg.evaluate(() => { window.__noSession = true; });
+      await r.pg.click('.qe-btn:text("確認存檔")'); await r.pg.waitForTimeout(300);
+      const tt = await text(r.pg);
+      ok(tt.includes('登入已過期') && tt.includes('沒有存') && !tt.includes('結果不明'), '沒 session 歸沒有存');
+      eq(r.st.calls.filter((c) => c.action === 'adminCall').length, 1, '沒 session 不送出存檔');
+      eq(r.st.errors, [], '沒 session：沒有錯誤'); await r.ctx.close();
+    }
+    // quote-edit.js 載入失敗：提示並可重試
+    {
+      const r = await openPage(browser, { flag: true, noEditor: true });
+      const tt = await text(r.pg);
+      ok(tt.includes('改單功能載入失敗'), '載入失敗有提示');
+      ok(!(await r.pg.$('button[data-edit]')), '載入失敗不出改單鈕');
+      ok(await r.pg.evaluate(() => !document.querySelector('script[src*="quote-edit"]')), '失敗的 script 已移除，下次可重載');
+      await r.ctx.close();
+    }
   } finally { await browser.close(); }
   console.log((fail ? 'FAIL' : 'PASS') + ' ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
