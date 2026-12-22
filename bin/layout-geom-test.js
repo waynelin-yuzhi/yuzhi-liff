@@ -168,7 +168,53 @@ const mg = G.fromWhiteboard({}, [
   { id: 'd', cat: 'door', x1: 2.01, y1: 0, x2: 3, y2: 0 },
   { id: 'b', cat: 'wall', x1: 3, y1: 0.02, x2: 5, y2: 0.02 }
 ]);
-ok(mg.scene.walls.length === 1 && mg.scene.walls[0].id === 'w_a' && mg.scene.walls[0].srcIds.join() === 'a,d,b' && mg.scene.walls[0].openings.length === 1 && mg.scene.walls[0].openings[0].from === 201 && mg.scene.walls[0].openings[0].to === 300 && mg.warnings.some(w => w.kind === 'merged_wall'), '牆門牆共線相接併成一道牆');
+ok(mg.scene.walls.length === 1 && mg.scene.walls[0].id === 'w_a' && mg.scene.walls[0].srcIds.join() === 'a,b' && mg.scene.walls[0].srcId === 'a' && mg.scene.walls[0].openings.length === 1 && mg.scene.walls[0].openings[0].from === 201 && mg.scene.walls[0].openings[0].to === 300 && mg.warnings.some(w => w.kind === 'merged_wall'), '牆門牆共線相接併成一道牆');
+// 1. A 牆穿過門：遠端不在門的另一側，不可併
+const thru = G.fromWhiteboard({}, [
+  { id: 'A', cat: 'wall', x1: 2, y1: 0, x2: 4, y2: 0 },
+  { id: 'd', cat: 'door', x1: 2, y1: 0, x2: 3, y2: 0 },
+  { id: 'B', cat: 'wall', x1: 3, y1: 0, x2: 6, y2: 0 }
+]);
+const tA = thru.scene.walls.find(w => w.id === 'w_A'), tB = thru.scene.walls.find(w => w.id === 'w_B');
+ok(thru.scene.walls.length === 2 && tA && tB && tA.a[0] === 200 && tA.b[0] === 400 && !thru.warnings.some(w => w.kind === 'merged_wall'), '牆穿過門時不併，A 牆整段保留');
+ok(tA.openings.length === 1 && tA.openings[0].from === 0 && tA.openings[0].to === 100 && thru.scene.walls.every(w => w.openings.every(o => o.to - o.from > 0.5)), '不併時門照一般方式對到 A 牆、開口長度為正');
+// 2. 併後的牆 id 依原清單順序，跟門的畫線方向無關
+const mk2 = flip => G.fromWhiteboard({}, [
+  { id: 'A', cat: 'wall', x1: 0, y1: 0, x2: 2, y2: 0 },
+  { id: 'B', cat: 'wall', x1: 3, y1: 0, x2: 5, y2: 0 },
+  flip ? { id: 'd', cat: 'door', x1: 3, y1: 0, x2: 2, y2: 0 } : { id: 'd', cat: 'door', x1: 2, y1: 0, x2: 3, y2: 0 }
+]).scene.walls;
+const m1 = mk2(false), m2 = mk2(true);
+ok(m1.length === 1 && m2.length === 1 && m1[0].id === 'w_A' && m2[0].id === 'w_A' && JSON.stringify(m1[0].a) === JSON.stringify(m2[0].a) && m1[0].openings[0].from === m2[0].openings[0].from, '併後 id 與方向跟門的畫線方向無關');
+const mk3 = G.fromWhiteboard({}, [
+  { id: 'B', cat: 'wall', x1: 3, y1: 0, x2: 5, y2: 0 },
+  { id: 'A', cat: 'wall', x1: 0, y1: 0, x2: 2, y2: 0 },
+  { id: 'd', cat: 'door', x1: 2, y1: 0, x2: 3, y2: 0 }
+]).scene.walls;
+ok(mk3.length === 1 && mk3[0].id === 'w_B' && mk3[0].openings[0].from === 200 && mk3[0].openings[0].to === 300, '先出現的牆決定 id 與起點');
+// 3. 牆沒有 id、門有 id：併後不可拿門的 id 當牆的來源，也不可出現假的長度不符
+const noid = G.fromWhiteboard({}, [
+  { cat: 'wall', x1: 0, y1: 0, x2: 2, y2: 0, real: 2 },
+  { id: 'd', cat: 'door', x1: 2, y1: 0, x2: 3, y2: 0 },
+  { cat: 'wall', x1: 3, y1: 0, x2: 5, y2: 0, real: 2 }
+]);
+const nw0 = noid.scene.walls[0];
+ok(noid.scene.walls.length === 1 && nw0.srcId === undefined && nw0.srcIds === undefined && nw0.approx === true && !noid.warnings.some(w => w.kind === 'real_mismatch'), '牆無 id 時併後不帶門的 id、不出現假的長度不符');
+ok(nw0.openings[0].srcId === 'd', '開口仍帶門的 id');
+// 5. id 重複
+const dupR = G.fromWhiteboard({}, [
+  { id: 'X', cat: 'wall', x1: 0, y1: 0, x2: 1, y2: 0 },
+  { id: 'X', cat: 'wall', x1: 0, y1: 1, x2: 1, y2: 1 },
+  { id: 'X', cat: 'low', x1: 0, y1: 2, x2: 1, y2: 2 }
+]);
+const dIds = dupR.scene.walls.map(w => w.id).concat(dupR.scene.railings.map(r => r.id));
+ok(dIds.join() === 'w_X,w_X_2,r_X_3' && dupR.warnings.filter(w => w.kind === 'dup_id').length === 2, 'id 重複時第二筆起加尾碼並列 warning（' + dIds.join() + '）');
+// 6. 文字說明只有一個點
+const one = G.fromWhiteboard({}, [{ id: 'n', cat: 'note', label: '排水孔', x1: 1, y1: 2 }]);
+const oa1 = one.scene.meta.annotations[0];
+ok(oa1 && oa1.a[0] === 100 && oa1.a[1] === -200 && oa1.b[0] === 100 && oa1.b[1] === -200 && !one.warnings.some(w => w.kind === 'bad_item'), '文字說明只有一個點時用 x1、y1 當位置');
+const dimOne = G.fromWhiteboard({}, [{ id: 'm', cat: 'dim', x1: 1, y1: 2 }]);
+ok(dimOne.scene.meta.annotations.length === 0 && dimOne.warnings.some(w => w.kind === 'bad_item'), '尺寸線缺終點仍略過並列 warning');
 const nomg = G.fromWhiteboard({}, [
   { id: 'a', cat: 'wall', x1: 0, y1: 0, x2: 2, y2: 0 },
   { id: 'd', cat: 'door', x1: 2, y1: 0, x2: 3, y2: 0 },

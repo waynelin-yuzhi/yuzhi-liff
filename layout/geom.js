@@ -275,20 +275,32 @@
       return any;
     }
 
-    var lines = [], doors = [], areas = [], xs = [], ys = [];
-    list.forEach(function (o) {
+    var lines = [], doors = [], areas = [], xs = [], ys = [], seenSrc = {};
+    list.forEach(function (o, order) {
+      // 白板的文字說明存成兩點同一位置；萬一只有一個點，就用 x1、y1 當位置。
+      if (o && String(o.cat) === 'note' && num(o.x1) && num(o.y1) && (!num(o.x2) || !num(o.y2))) o = Object.assign({}, o, { x2: o.x1, y2: o.y1 });
       if (!o || !num(o.x1) || !num(o.y1) || !num(o.x2) || !num(o.y2)) {
         warnings.push({ kind: 'bad_item', text: '有一筆座標不完整，已略過', srcId: o && o.id != null ? o.id : null });
         return;
       }
-      var cat = String(o.cat || ''), a = [X(o.x1), Y(o.y1)], b = [X(o.x2), Y(o.y2)], src = o.id == null ? null : String(o.id);
+      var cat = String(o.cat || ''), a = [X(o.x1), Y(o.y1)], b = [X(o.x2), Y(o.y2)], src = o.id == null || o.id === '' ? null : String(o.id);
+      if (src != null) {
+        if (seenSrc[src]) {
+          seenSrc[src]++;
+          var dup = src + '_' + seenSrc[src];
+          while (seenSrc[dup]) dup += '_' + seenSrc[src];
+          warnings.push({ kind: 'dup_id', srcId: src, text: '白板有兩筆以上物件的 id 都是 ' + src + '，第 ' + seenSrc[src] + ' 筆改用 ' + dup });
+          src = dup;
+          seenSrc[dup] = 1;
+        } else seenSrc[src] = 1;
+      }
       var isLine = ['wall', 'low', 'grille', 'glass', 'door', 'dim'].indexOf(cat) >= 0;
       if (isLine && dist(a, b) < 0.5) {
         warnings.push({ kind: 'zero_length', srcId: src, text: '有一條長度為 0 的線（' + cat + (o.label ? '，' + o.label : '') + '），已略過' });
         return;
       }
       if (cat !== 'dim' && cat !== 'note' && cat !== '') { xs.push(a[0], b[0]); ys.push(a[1], b[1]); }
-      if (cat === 'wall') lines.push({ cat: cat, o: o, src: src, a: a, b: b, srcIds: src ? [src] : [], ops: [] });
+      if (cat === 'wall') lines.push({ cat: cat, o: o, src: src, a: a, b: b, srcIds: src ? [src] : [], segs: 1, order: order, ops: [] });
       else if (cat === 'low' || cat === 'grille' || cat === 'glass') lines.push({ cat: cat, o: o, src: src, a: a, b: b });
       else if (cat === 'door') doors.push({ o: o, src: src, a: a, b: b, used: false });
       else if (cat === 'col' || cat === 'cov' || cat === 'open' || cat === 'plant') {
@@ -336,31 +348,45 @@
     }
     function lenOf(l) { return dist(l.a, l.b); }
 
-    // (a) 牆、門、牆首尾相接且共線：併成一道牆，門成為這道牆的開口
+    // (a) 牆、門、牆首尾相接且共線：併成一道牆，門成為這道牆的開口。
+    // 兩道牆的遠端必須在門的兩側（a 端那道在門起點之前、b 端那道在門終點之後），否則不併。
     var merged = true;
     while (merged) {
       merged = false;
       for (var i = 0; i < doors.length && !merged; i++) {
         var d = doors[i];
-        if (d.used) continue;
-        var ends = [d.a, d.b], hit = [null, null];
+        if (d.used || d.noMerge) continue;
+        var DLm = dist(d.a, d.b), ends = [d.a, d.b], hit = [null, null];
         walls.forEach(function (w) {
           if (offLine(w.a, d.a, d.b) > TOL || offLine(w.b, d.a, d.b) > TOL || offLine(d.a, w.a, w.b) > TOL || offLine(d.b, w.a, w.b) > TOL) return;
           ends.forEach(function (e, k) {
             if (hit[k]) return;
-            if (dist(w.a, e) <= TOL) hit[k] = { w: w, far: w.b };
-            else if (dist(w.b, e) <= TOL) hit[k] = { w: w, far: w.a };
+            var far = dist(w.a, e) <= TOL ? w.b : dist(w.b, e) <= TOL ? w.a : null;
+            if (!far) return;
+            var t = along(far, d.a, d.b);
+            if (k === 0 ? t <= TOL : t >= DLm - TOL) hit[k] = { w: w, far: far };
           });
         });
         if (hit[0] && hit[1] && hit[0].w !== hit[1].w) {
-          var A = hit[0].w, B = hit[1].w;
-          var nw = { cat: 'wall', o: A.o, src: A.src, a: hit[0].far, b: hit[1].far, srcIds: A.srcIds.concat(d.src ? [d.src] : [], B.srcIds), ops: A.ops.concat(B.ops, [{ d: d, pa: d.a, pb: d.b }]) };
-          walls.splice(walls.indexOf(A), 1);
-          walls.splice(walls.indexOf(B), 1);
-          walls.push(nw);
-          d.used = true;
-          merged = true;
-          warnings.push({ kind: 'merged_wall', text: '牆 ' + (A.src || '?') + '、開口 ' + (d.src || '?') + '、牆 ' + (B.src || '?') + ' 首尾共線，併成一道牆（開口上方畫門楣）' });
+          var first = hit[0].w.order <= hit[1].w.order ? 0 : 1, F = hit[first], S2 = hit[1 - first];
+          var na = F.far, nb = S2.far, A = F.w, B = S2.w;
+          var LL = dist(na, nb), s0 = along(d.a, na, nb), s1 = along(d.b, na, nb);
+          var lo = Math.max(0, Math.min(s0, s1)), hi = Math.min(LL, Math.max(s0, s1));
+          if (hi - lo > 0.5) {
+            var nw = { cat: 'wall', o: A.o, src: A.src, a: na, b: nb, srcIds: A.srcIds.concat(B.srcIds), segs: A.segs + B.segs, order: A.order, ops: A.ops.concat(B.ops, [{ d: d, pa: d.a, pb: d.b }]) };
+            walls.splice(walls.indexOf(A), 1);
+            walls.splice(walls.indexOf(B), 1);
+            walls.push(nw);
+            d.used = true;
+            merged = true;
+            warnings.push({ kind: 'merged_wall', text: '牆 ' + (A.src || '?') + '、開口 ' + (d.src || '?') + '、牆 ' + (B.src || '?') + ' 首尾共線，併成一道牆（開口上方畫門楣）' });
+          } else {
+            d.noMerge = true;
+            warnings.push({ kind: 'merge_rejected', srcId: d.src, text: '開口 ' + (d.src || '?') + ' 兩端貼著牆，但併起來開口長度不成立，改用一般方式對牆' });
+          }
+        } else if (hit[0] || hit[1]) {
+          // 一端貼著牆但另一端沒有符合條件的牆：照一般方式對牆
+          d.noMerge = true;
         }
       }
     }
@@ -425,9 +451,9 @@
     walls.forEach(function (l) {
       var ab = shift(l, D.wallThick);
       var w = { id: makeId('w', l.src), name: nm(l.o, '外牆'), a: ab[0], b: ab[1], thick: D.wallThick, h: D.wallHeight, openings: [] };
-      if (l.srcIds.length === 1) w.srcId = l.srcIds[0];
-      else if (l.srcIds.length > 1) { w.srcId = l.srcIds[0]; w.srcIds = l.srcIds; }
-      if (l.srcIds.length > 1) {
+      if (l.src) w.srcId = l.src;
+      if (l.segs > 1 && l.srcIds.length) w.srcIds = l.srcIds;
+      if (l.segs > 1) {
         w.approx = true;
         need(w.id, w.name, ['size'], w.id + ' 由多段併成，長度請確認');
       } else realLine(l.o, w, roundHalf(dist(l.a, l.b)));

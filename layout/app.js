@@ -383,6 +383,7 @@ function drawAnno() {
   g.textContent = '';
   const meta = sc.meta || {};
   (meta.annotations || []).forEach(an => {
+    if (!an || !an.a || !an.b) return;
     if (an.cat === 'note') { annoText(g, an.a[0], an.a[1], an.label || '', '#1B1A17'); return; }
     if (an.cat !== 'dim' || !S.showDims) return;
     const dx = an.b[0] - an.a[0], dy = an.b[1] - an.a[1], L = Math.hypot(dx, dy) || 1, nx = -dy / L * px(5), ny = dx / L * px(5);
