@@ -30,19 +30,21 @@ function makeCtx() {
   ctx.gateOn = () => ctx.gate;
   ctx.toast = (t) => ctx.toasts.push(t);
   ctx.cname = (c) => '客' + c;
-  ctx.apDone = (ids, cid, note) => { ctx.apDoneCalls.push({ ids, cid, note }); ctx.unsureClear(cid, 'draft'); };
+  // 跟真的 apDone 一樣寬：整位客戶的草稿暫存、draft 標記都清掉，記 DONE_NOTE
+  ctx.apDone = (ids, cid, note) => { ctx.apDoneCalls.push({ ids, cid, note }); ids.forEach((id) => { if (id) ctx.DONE_AP[id] = ctx.NOW; }); ctx.localStorage.removeItem('yz_draft:' + cid); ctx.unsureClear(cid, 'draft'); if (note) ctx.DONE_NOTE[cid] = { t: note, at: ctx.NOW }; };
+  ctx.DONE_AP = {}; ctx.DONE_NOTE = {}; ctx.QR = { run: null }; ctx.qrN = 0; ctx.qrAbort = () => { ctx.qrN++; ctx.QR.run = null; }; ctx.OV = { pending: [] }; ctx.THREAD = null; ctx.listN = 0; ctx.mergeOverview = () => {}; ctx.renderList = () => { ctx.listN++; };
   ctx.unsureResolve = (cid, t, x) => ctx.resolveCalls.push({ cid, t, x });
   ctx.unsureRecheck = (cid) => { ctx.recheckCalls.push(cid); return true; };
   ctx.REPLY = null;   // 假 api 的回應：函式（回 Promise）
   ctx.api = (payload, quiet) => { ctx.calls.push({ payload, quiet }); return ctx.REPLY(payload); };
   ctx.SENDLOG = {
     list: () => JSON.parse(JSON.stringify(ctx.LOG)),
-    set: (id, state, note) => ctx.LOG.forEach((x) => { if (x.id === id) { x.state = state; x.note = note; x.doneAt = ctx.NOW; } }),
+    set: (id, state, note, extra) => ctx.LOG.forEach((x) => { if (x.id === id) { x.state = state; x.note = note; x.doneAt = ctx.NOW; if (extra) Object.assign(x, extra); } }),
     mark: (id, extra) => ctx.LOG.forEach((x) => { if (x.id === id) Object.assign(x, extra); }),
     drop: (id) => { ctx.LOG = ctx.LOG.filter((x) => x.id !== id); },
   };
   vm.createContext(ctx);
-  vm.runInContext([svLine].concat(['normTxt', 'tpeSecond', 'tpeMinute', 'sameMsgHit', 'unsureGet', 'unsureClear', 'svKind', 'svManualOf', 'svLive', 'svDue', 'svWhen', 'svTick', 'svCheck', 'svApply', 'svResolved'].map(grab)).join('\n'), ctx);
+  vm.runInContext([svLine].concat(['normTxt', 'tpeSecond', 'tpeMinute', 'sameMsgHit', 'unsureGet', 'unsureClear', 'svKind', 'svManualOf', 'svLive', 'svDue', 'svWhen', 'svTick', 'svCheck', 'svApply', 'svApGone', 'svApSent', 'svPasted', 'svResolved', 'apGone'].map(grab)).join('\n'), ctx);
   return ctx;
 }
 const tick = () => new Promise((r) => setImmediate(r));
@@ -128,7 +130,7 @@ async function runCase(setup) {
 
   // 整頁重載留下的（沒有本機標記，只有 ap）
   r = await runCase({ prep: (c) => { c.LOG = [entry({ ap: 'AP-1234', note: '這則是在另一個畫面或重新載入前送出的，結果不明，請看對話紀錄再決定，不會自動重送' })]; c.REPLY = resolveWith(thread({ apStatus: { id: 'AP-1234', found: true, status: '已排程', scheduled: true, publishAt: '2026-12-24 08:30' } })); } });
-  ok(r.ctx.LOG[0].state === 'done' && r.ctx.apDoneCalls.length === 1 && r.ctx.toasts[0] === '（客Ua）已確認：已排程 12-24 08:30 送出', '重載前送出、只有 ap：已排程也能確認（隔天寫月日）');
+  ok(r.ctx.LOG[0].state === 'done' && r.ctx.apDoneCalls.length === 0 && r.ctx.DONE_AP['AP-1234'] && r.ctx.toasts[0] === '（客Ua）已確認：已排程 12-24 08:30 送出', '重載前送出、只有 ap：已排程也能確認（隔天寫月日；沒有標記不呼叫 apDone）');
 
   // 登入門、背景
   r = await runCase({ prep: (c) => { c.gate = true; c.LOG = [entry({ ap: 'AP-1234' })]; c.REPLY = resolveWith(thread({})); } });
@@ -187,6 +189,76 @@ async function runCase(setup) {
   ok(/if \(mHit\) \{ svResolved\(cid, 'manual', m,/.test(ur), 'unsureResolve 手動回覆命中：同步結果列');
   ok(/if \(dHit\) \{ svResolved\(cid, 'draft', d,/.test(ur) && /lineSent === true && aps\.status !== '待核可'\) \{ svResolved\(cid, 'draft', d,/.test(ur) && /aps\.scheduled === true\) \{ svResolved\(cid, 'draft', d,/.test(ur) && /if \(dSched\) \{ svResolved\(cid, 'draft', d,/.test(ur), 'unsureResolve 四個確認點（對話紀錄、lineSent、兩種已排程）都同步結果列');
 
+  // 審查退回（標記被後一次送出蓋掉）：s1(AP-1) 命中時不可以清掉 AP-2 的標記、附件、草稿暫存、預定時間
+  const crossSetup = (withMarker) => (c) => {
+    c.LOG = [entry({ id: 's2', ap: 'AP-2', at: T0 + 60000, doneAt: T0 + 60000 }), entry({ id: 's1', ap: 'AP-1' })];
+    if (withMarker) marker(c, 'Ua', 'draft', { ap: 'AP-2', text: '第二張稿', att: [{ url: 'u1', kind: 'image' }], approved: true, rolledBack: true });
+    c.localStorage.setItem('yz_draft:Ua', JSON.stringify({ ap: 'AP-3', text: '改到一半' }));
+    c.OV.pending = [{ id: 'AP-1', contactId: 'Ua' }, { id: 'AP-3', contactId: 'Ua' }];
+    c.QR.run = { ap: 'AP-3' };
+    c.REPLY = (pl) => Promise.resolve(pl.inbox.apId === 'AP-1' ? thread({ apStatus: { id: 'AP-1', found: true, status: '已發佈', lineSent: true, scheduled: false } }) : thread({ apStatus: { id: pl.inbox.apId, found: true, status: '已核可', lineSent: false, scheduled: false } }));
+  };
+  for (const withMarker of [true, false]) {
+    const c = makeCtx(); crossSetup(withMarker)(c); c.NOW = T0 + 2000; c.svTick(false); await tick(); await tick();
+    const s1 = c.LOG.find((y) => y.id === 's1'), s2 = c.LOG.find((y) => y.id === 's2'), mk = c.unsureGet('Ua').draft;
+    const lbl = withMarker ? '標記是 AP-2' : '沒有任何標記（重載前送出）';
+    ok(s1.state === 'done' && s1.note === '後台紀錄已送到客戶', lbl + '：s1(AP-1) 命中改成已送出');
+    ok(s2.state === 'unsure', lbl + '：s2(AP-2) 仍是結果不明');
+    ok(withMarker ? (mk && mk.ap === 'AP-2' && mk.att.length === 1 && mk.rolledBack === true) : !mk, lbl + '：AP-2 的標記與保管的附件都還在');
+    ok(c.localStorage.getItem('yz_draft:Ua') === JSON.stringify({ ap: 'AP-3', text: '改到一半' }) && c.KEEP_AT.Ua === '2026-12-23 08:30' && !c.DONE_NOTE.Ua, lbl + '：yz_draft、KEEP_AT、DONE_NOTE 都沒被動');
+    ok(c.apDoneCalls.length === 0 && c.DONE_AP['AP-1'] && !c.DONE_AP['AP-2'] && c.OV.pending.length === 1 && c.OV.pending[0].id === 'AP-3' && c.listN === 1 && c.qrN === 0, lbl + '：不呼叫 apDone，只把 AP-1 記成已處理、從清單拿掉，別張稿的快捷修改不中止');
+    ok(c.toasts[0] === '（客Ua）已確認：後台紀錄已送到客戶', lbl + '：照常提示');
+  }
+  {
+    const c = makeCtx(); c.LOG = [entry({ ap: 'AP-1' })]; marker(c, 'Ua', 'draft', { ap: 'AP-1' }); c.localStorage.setItem('yz_draft:Ua', '{"x":1}');
+    c.REPLY = resolveWith(thread({ apStatus: { id: 'AP-1', found: true, status: '已發佈', lineSent: true } }));
+    c.NOW = T0 + 2000; c.svTick(false); await tick(); await tick();
+    ok(c.apDoneCalls.length === 1 && c.apDoneCalls[0].ids[0] === 'AP-1' && !c.unsureGet('Ua').draft && c.localStorage.getItem('yz_draft:Ua') === null && !('Ua' in c.KEEP_AT), '標記就是這張稿：照舊 apDone 收掉');
+  }
+
+  // 第 3 點：不留過期的結果不明列
+  {
+    const c = makeCtx(); c.LOG = [entry({ id: 's3', ap: 'AP-1', state: 'done' }), entry({ id: 's1', ap: 'AP-1' }), entry({ id: 's2', ap: 'AP-2' }), entry({ id: 's4', cid: 'Ub', ap: 'AP-1' })];
+    c.svApSent('Ua', 'AP-1', 's3', '已排程 2026-12-23 08:30');
+    ok(c.LOG[1].state === 'done' && c.LOG[1].note === '已排程 2026-12-23 08:30' && c.LOG[2].state === 'unsure' && c.LOG[3].state === 'unsure' && c.LOG[0].note === '', '再送一次成功：同一位同一張稿先前的結果不明一起改成已送出，別張與別位不動');
+    const c2 = makeCtx(); c2.LOG = [entry({ id: 's1', ap: 'AP-1' }), entry({ id: 's2', ap: 'AP-2' })];
+    c2.svResolved('Ua', 'draft', { ap: 'AP-1' }, '你已確認送到');
+    ok(c2.LOG[0].state === 'done' && c2.LOG[0].note === '你已確認送到' && c2.LOG[1].state === 'unsure', '紅框「已經送到了」：那筆改成已送出、備註你已確認送到');
+  }
+  {
+    const c = makeCtx(); c.LOG = [entry({ id: 's1', ap: 'AP-1' })];
+    c.svPasted('Ua', 'draft', { ap: 'AP-1', mode: 'ap', rolledBack: false });
+    ok(c.LOG[0].state === 'unsure' && /貼回框裡/.test(c.LOG[0].note) && !/已送出/.test(c.LOG[0].note.replace('後台若查到已送出', '')), '「沒送到，貼回框裡」：維持結果不明，不寫已送出');
+    c.REPLY = resolveWith(thread({ messages: [{ side: 'out', ts: '2026-12-23 09:00:30', text: '您好，明天見' }], apStatus: { id: 'AP-1', found: true, status: '待核可', lineSent: false } }));
+    c.NOW = T0 + 2000; c.svTick(false); await tick(); await tick();
+    ok(c.LOG[0].state === 'unsure', '貼回後只認後台紀錄：對話紀錄有同樣文字也不下結論（可能是他再送的那次）');
+    c.REPLY = resolveWith(thread({ apStatus: { id: 'AP-1', found: true, status: '已排程', scheduled: true, publishAt: '2026-12-23 08:30' } }));
+    c.NOW = T0 + 10000; c.cur = 'Ua'; c.svTick(true); await tick(); await tick();
+    ok(c.LOG[0].state === 'prior' && c.LOG[0].note === '已排程 2026-12-23 08:30，你貼回框裡的字不要再送' && c.toasts[0] === '（客Ua）已確認：已排程 08:30 送出，框裡貼回的字不要再送' && c.apDoneCalls.length === 0, '貼回後查到後台已排程：照實顯示並提醒不要再送（他在那位也提醒），結果列留著要按知道了');
+    const c2 = makeCtx(); c2.LOG = [entry({ id: 's1', ap: 'AP-1' })]; c2.svPasted('Ua', 'draft', { ap: 'AP-1', mode: 'ap', rolledBack: true });
+    c2.REPLY = resolveWith(thread({ apStatus: { id: 'AP-1', found: true, status: '已排程', scheduled: true } })); c2.NOW = T0 + 2000; c2.svTick(false); await tick(); await tick();
+    ok(c2.LOG[0].state === 'unsure', '貼回的是舊後台退回的稿：照稿區規則不自動收');
+    const c3 = makeCtx(); c3.LOG = [entry({ id: 's1', m: 1 })]; marker(c3, 'Ua', 'manual', { text: '您好，明天見', lg: 's1', sent: T0 });
+    c3.svPasted('Ua', 'manual', c3.unsureGet('Ua').manual); c3.unsureClear('Ua', 'manual');
+    c3.REPLY = resolveWith(thread({ messages: [{ side: 'out', ts: '2026-12-23 09:00:30', text: '您好，明天見' }] })); c3.NOW = T0 + 2000;
+    ok(c3.svTick(true) === 0 && c3.LOG[0].state === 'unsure' && /貼回框裡/.test(c3.LOG[0].note) && !c3.svLive(c3.LOG[0], c3.NOW), '手動回覆貼回：維持不明、不再背景確認（文字分不出是哪一次）');
+  }
+  // 手動標記被後一次送出蓋掉
+  {
+    const c = makeCtx(); c.LOG = [entry({ id: 's2', m: 1, at: T0 + 60000, doneAt: T0 + 60000 }), entry({ id: 's1', m: 1 })];
+    marker(c, 'Ua', 'manual', { mode: '', lg: 's2', sent: T0 + 60000 });
+    ok(!c.svManualOf(c.LOG[1], c.unsureGet('Ua').manual) && c.svManualOf(c.LOG[0], c.unsureGet('Ua').manual), '手動標記被後一次蓋掉：只對得上後一次（lg）');
+    ok(!c.svManualOf(c.LOG[1], { text: '您好，明天見', sent: T0 + 60000 }), '沒有 lg 的舊標記：比這一筆晚按下的不拿來判');
+    c.REPLY = resolveWith(thread({ messages: [{ side: 'out', ts: '2026-12-23 09:01:30', text: '您好，明天見' }] }));
+    c.NOW = T0 + 63000; c.svTick(true); await tick(); await tick(); c.NOW += 5000; c.svTick(true); await tick(); await tick();
+    ok(c.LOG.find((y) => y.id === 's2').state === 'done' && c.LOG.find((y) => y.id === 's1').state === 'unsure', '後一次命中：只改後一次，前一次維持不明');
+  }
+  ok(/var finish = function \(msg\) \{ svResolved\(cid, 'draft', d, '你已確認送到'\);/.test(html) && /'unsMOk'\)\.onclick = function \(ev\) \{ ev\.preventDefault\(\); svResolved\(cid, 'manual', m, '你已確認送到'\);/.test(html), '接線：兩個「已經送到了」同步結果列');
+  ok(/svPasted\(cid, 'manual', m\); unsureClear\(cid, 'manual'\);/.test(html) && /svPasted\(cid, 'draft', d\); unsureClear\(cid, 'draft'\);/.test(html), '接線：兩個「沒送到，貼回框裡」記到結果列');
+  ok(/sendLogDraft\(lg, r\); if \(r\.ok\) svApSent\(cid0, p\.id, lg,/.test(html) && /if \(r2\.ok\) \{ svApSent\(cid0, p\.id, '',/.test(html), '接線：草稿送出成功、用自己的字送出成功都收掉同張稿的舊列');
+  ok((html.match(/'）送出沒有收到確定結果，回到這位時請先確認再決定'/g) || []).length === 1 && /mineUnsure = function[\s\S]{0,300}送出沒有收到確定結果，回到這位時請先確認再決定/.test(html) && (html.match(/送出時 LINE 沒有回應，回到這位時請先確認再決定/g) || []).length === 2 && (html.match(/正在自動確認，先不要重送/g) || []).length >= 4, 'toast：非預期錯誤改成正在自動確認，LINE 沒回應那兩則照舊');
+  ok(!/apDone\(|unsureClear\(|KEEP_AT|yz_draft|DONE_NOTE|STASH|localStorage/.test(grab('svApGone').replace(/\/\/.*$/gm, '')), 'svApGone 沒有任何以整位客戶為單位的副作用');
+
   // 接線與文字（字串比對）
   ok(/lg = SENDLOG\.add\(cid0, edited \? taTxt : p\.text, \{ ap: p\.id \}\)/.test(html) && /lgM = SENDLOG\.add\(cid0, txt, \{ m: 1 \}\)/.test(html) && /lg2 = SENDLOG\.add\(cid0, '你改的文字'\);/.test(html), 'SENDLOG.add：草稿帶 ap、手動回覆帶 m；改字送出不帶（不做背景確認）');
   ok(/function mark\(id, extra\)/.test(html) && /mark: mark,/.test(html), 'SENDLOG.mark：只記次數，不改狀態');
@@ -195,7 +267,7 @@ async function runCase(setup) {
   ok(!html.includes('回到這位時會自動確認') && (html.match(/送出沒有收到結果，正在自動確認，先不要重送/g) || []).length === 2, 'toast 改成不用回去也會確認的說法');
   ok(html.includes("svLive(x, now) ? '可能已經送到，正在自動確認；先不要重送' : '可能已經送到，先回到那位看對話紀錄再決定，不會自動重送'"), '結果列預定說明：還在自動確認才這樣寫，到上限或無法確認照舊');
   ok(/addEventListener\('visibilitychange', function \(\) \{ if \(document\.visibilityState === 'visible'\) svTick\(true\); \}\)/.test(html) && /addEventListener\('pageshow', function \(\) \{ svTick\(true\); \}\)/.test(html) && /addEventListener\('online', function \(\) \{ svTick\(true\); \}\)/.test(html) && /setInterval\(function \(\) \{ svTick\(false\); \}, 1000\)/.test(html), '觸發：每秒看退避、回前景、pageshow、online');
-  const svSrc = ['svTick', 'svCheck', 'svApply', 'svResolved'].map(grab).join('\n');
+  const svSrc = ['svTick', 'svCheck', 'svApply', 'svApGone', 'svApSent', 'svPasted', 'svResolved'].map(grab).join('\n');
   ok(!/csInbox(Send|Reply|SelfReplied|DocSend)|run\(|openThread\(|refreshAll\(|cur =[^=]|'fail'/.test(svSrc), '背景確認不呼叫任何送出、不 openThread、不改 cur、不寫沒送出');
   ok(!/[—–]/.test(svSrc) && !/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u.test(svSrc), '新增文字沒有破折號與 emoji');
 

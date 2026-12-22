@@ -1628,8 +1628,8 @@ body.ln-open{overflow:hidden}
     var md = MDONE[cid]; if (!m && md && Date.now() - md.at < 90000 && mm && !mm.textContent) mm.textContent = md.t;   // 回覆區之後重畫也補回來（90 秒）
     if (m && mm && !document.getElementById('unsMOk')) {
       mm.innerHTML = unsureHtml(m, sameMsgClue(t, m), 'unsM');
-      document.getElementById('unsMOk').onclick = function (ev) { ev.preventDefault(); unsureClear(cid, 'manual'); var mt = document.getElementById('manualText'); if (mt && normTxt(mt.value) === normTxt(m.text)) mt.value = ''; var e = document.getElementById('manualMsg'); if (e) e.textContent = ''; stashSave(); };
-      document.getElementById('unsMBack').onclick = function (ev) { ev.preventDefault(); if (!pasteBack(document.getElementById('manualText'), m.text)) return; unsureClear(cid, 'manual'); var e = document.getElementById('manualMsg'); if (e) e.textContent = '已貼回，確認對話紀錄沒有這則再按發送。' + (m.att && m.att.length ? '這次附的 ' + attCountText(m.att) + '沒有放回，要附請重新附加。' : ''); stashSave(); };
+      document.getElementById('unsMOk').onclick = function (ev) { ev.preventDefault(); svResolved(cid, 'manual', m, '你已確認送到'); unsureClear(cid, 'manual'); var mt = document.getElementById('manualText'); if (mt && normTxt(mt.value) === normTxt(m.text)) mt.value = ''; var e = document.getElementById('manualMsg'); if (e) e.textContent = ''; stashSave(); };
+      document.getElementById('unsMBack').onclick = function (ev) { ev.preventDefault(); if (!pasteBack(document.getElementById('manualText'), m.text)) return; svPasted(cid, 'manual', m); unsureClear(cid, 'manual'); var e = document.getElementById('manualMsg'); if (e) e.textContent = '已貼回，確認對話紀錄沒有這則再按發送。' + (m.att && m.att.length ? '這次附的 ' + attCountText(m.att) + '沒有放回，要附請重新附加。' : ''); stashSave(); };
       bindRecheck('unsMRe', cid);
     }
     var d = o.draft; if (!d) { var un0 = document.getElementById('unsureNote'); if (un0) un0.remove(); return; }
@@ -1676,7 +1676,7 @@ body.ln-open{overflow:hidden}
     bindRecheck('unsDRe', cid);
     document.getElementById('unsDOk').onclick = function (ev) {
       ev.preventDefault(); var okA = this; if (okA.getAttribute('data-busy')) return;
-      var finish = function (msg) { unsureClear(cid, 'draft'); box.remove(); delete KEEP_AT[cid]; apDone([d.ap], cid, msg); };
+      var finish = function (msg) { svResolved(cid, 'draft', d, '你已確認送到'); unsureClear(cid, 'draft'); box.remove(); delete KEEP_AT[cid]; apDone([d.ap], cid, msg); };
       if (!d.rolledBack) { finish('已標記為送到。'); return; }   // 新後台：稿已是已核可，只清本機
       okA.setAttribute('data-busy', '1'); okA.textContent = '收掉稿中…';   // 舊後台：稿還在待核可，先在後台收掉並把這段記進對話紀錄
       var keep = function () {   // 警告存進標記本身：之後稿區重畫也帶得出來
@@ -1692,7 +1692,7 @@ body.ln-open{overflow:hidden}
     };
     document.getElementById('unsDBack').onclick = function (ev) { ev.preventDefault(); var ta = document.getElementById('draft'); var toDraft = !!(ta && shownAp() === d.ap && !d.approved);   /* 已核可的稿不能再送：一律貼到手動回覆框 */   // 稿區是另一張稿：貼到手動回覆框，不貼進新稿
       if (!pasteBack(toDraft ? ta : document.getElementById('manualText'), d.text)) return;
-      if (toDraft && ta.oninput) ta.oninput(); unsureClear(cid, 'draft');   /* 只貼回文字；照片要在確定沒送出時按「把照片放回附件」 */ box.remove(); if (d.att && d.att.length) { var pmB = document.getElementById(toDraft ? 'pendMsg' : 'manualMsg'); if (pmB) pmB.textContent = '已貼回文字。這次附的 ' + attCountText(d.att) + '沒有放回，要附請重新附加。'; } stashSave(); };
+      if (toDraft && ta.oninput) ta.oninput(); svPasted(cid, 'draft', d); unsureClear(cid, 'draft');   /* 只貼回文字；照片要在確定沒送出時按「把照片放回附件」 */ box.remove(); if (d.att && d.att.length) { var pmB = document.getElementById(toDraft ? 'pendMsg' : 'manualMsg'); if (pmB) pmB.textContent = '已貼回文字。這次附的 ' + attCountText(d.att) + '沒有放回，要附請重新附加。'; } stashSave(); };
   }
   // 結果不明的自動回查（2026-11-20）：回到前景、整頁重載、標記後幾秒各查一次。只重抓對話串與待核可（唯讀），絕不重送
   var RECHECK = { at: {} }, MDONE = {};
@@ -2715,7 +2715,7 @@ body.ln-open{overflow:hidden}
       var pmNow = function () { return (cur === cid0 && document.getElementById('pendMsg')) || awaySink(cid0, 'pend'); };   // 還在這位就寫畫面；已切走就存成那位的結果留言
       var pm = pmNow(), here = function () { return cur === cid0; };
       run('csInboxSend', [{ apId: p.id, contactId: cid0, text: edited ? taTxt : null, publishAt: at, attachments: attD, nightOk: nightOk, keepMods: modKeep(), keepReminder: (function () { var rk = document.getElementById('remKeep'); return rk ? !!rk.checked : false; })() }], function (r) {
-      delete SENDLK[cid0]; inflightOff('ap:' + p.id); localSendOff(p.id); pm = pmNow(); r = asResp(r); sendLogDraft(lg, r);
+      delete SENDLK[cid0]; inflightOff('ap:' + p.id); localSendOff(p.id); pm = pmNow(); r = asResp(r); sendLogDraft(lg, r); if (r.ok) svApSent(cid0, p.id, lg, r.status === '已排程' || r.publishAt ? '已排程 ' + (r.publishAt || '') : '這張稿後來已送出');
       if (r.ok) { localSendOk([p.id]); delete KEEP_AT[cid0]; try { localStorage.removeItem('yz_draft:' + cid0); } catch (eL1) {} var doneT = r.quietGuard ? ('靜默時段，已排在 ' + r.publishAt + ' 送出') : ('完成：' + r.status + (r.publishAt ? '（' + r.publishAt + '）' : '')); if (here()) pm.textContent = doneT; apDone([p.id], cid0, doneT); laterRefresh(cid0, ['pend'], r.quietGuard ? 2500 : 1200); return; }
       busy(sendBtn, false); renderAtt();   // 失敗不動 dirty：改過的稿要留著，「改成現在送出」才會帶修改版
       if (r.error === 'publishAt_past') {   // 流程不准斷在半路：就地給一鍵現在送，不要叫他回頭改時間
@@ -2743,7 +2743,7 @@ body.ln-open{overflow:hidden}
           busy(sendBtn, true, '送出中'); inflightOn('ap:' + p.id, sendBtn); localSendOn(p.id); SENDLK[cid0] = Date.now(); var lg2 = SENDLOG.add(cid0, '你改的文字');
           run('csInboxReply', [{ contactId: cid0, text: myTxt, force: true, forceApId: forceApId, forceScheduled: !!forceSched, scheduleAt: mAt2, nightOk: !!nightOk2, attachments: attD }], function (r2) {
             delete SENDLK[cid0]; inflightOff('ap:' + p.id); localSendOff(p.id); busy(sendBtn, false); renderAtt(); pm = pmNow(); r2 = asResp(r2); sendLogReply(lg2, r2, here(), attD.filter(function (a) { return a.kind === 'image'; }).length);
-            if (r2.ok) { localSendOk([p.id, forceApId]); delete KEEP_AT[cid0]; try { localStorage.removeItem('yz_draft:' + cid0); } catch (eL2) {} var mineT = (r2.scheduled ? '已排程 ' + (r2.sendAt || mAt2) + ' 送出你改的文字' : '已用你改的文字送出') + '，客服新稿已撤。'; if (here()) pm.textContent = mineT; apDone([p.id, forceApId], cid0, mineT); laterRefresh(cid0, ['pend'], 1500); return; }
+            if (r2.ok) { svApSent(cid0, p.id, '', r2.scheduled ? '已排程 ' + (r2.sendAt || mAt2 || '') + '，改用你的文字' : '後來改用你的文字送出'); localSendOk([p.id, forceApId]); delete KEEP_AT[cid0]; try { localStorage.removeItem('yz_draft:' + cid0); } catch (eL2) {} var mineT = (r2.scheduled ? '已排程 ' + (r2.sendAt || mAt2) + ' 送出你改的文字' : '已用你改的文字送出') + '，客服新稿已撤。'; if (here()) pm.textContent = mineT; apDone([p.id, forceApId], cid0, mineT); laterRefresh(cid0, ['pend'], 1500); return; }
             if (!here() && /^(pending_exists|scheduled_exists|quiet_hours)$/.test(String(r2.error || ''))) { attBack(attD, cid0); pm.textContent = '你改的文字還沒送出（需要你決定要不要送），回來後請再按一次送出。'; return; }   // 要他決定的問題不在別人的畫面上問
             if (r2.error === 'pending_exists' && r2.apId) { if (confirm('客服又換了一份新稿（' + r2.apId + '）。一樣用你的文字送出並撤掉它？')) sendMine(r2.apId, forceSched, mAt2, nightOk2); else { attBack(attD, cid0); pm.textContent = '你的文字還在框裡；新稿 ' + r2.apId + ' 在下方。'; } return; }
             if (r2.error === 'scheduled_exists') { if (confirm('這位已有排程中的訊息。仍要送出你的文字？')) sendMine(forceApId, true, mAt2, nightOk2); else { attBack(attD, cid0); pm.textContent = '未送出，你的文字還在框裡。'; } return; }
@@ -2769,7 +2769,7 @@ body.ln-open{overflow:hidden}
         if (attD.length) pm.textContent += '（這次附的 ' + attCountText(attD) + '沒有送出，還在附件裡）';
         return;
       }   // 送出前就被擋下：講原因（textContent 寫入）
-      unsureMark(cid0, 'draft', sentTxt, p.id, 'ap', tSend, { publishAt: at || '', sentNow: !at, att: attD }); if (here()) pm.textContent = '這次沒有收到確定結果，可能已經送到客戶，正在重新確認（對話紀錄有我方那則＝已送出）…'; else toast('（' + cname(cid0) + '）送出沒有收到確定結果，回到這位時請先確認再決定'); laterRefresh(cid0, null, 3000);
+      unsureMark(cid0, 'draft', sentTxt, p.id, 'ap', tSend, { publishAt: at || '', sentNow: !at, att: attD }); if (here()) pm.textContent = '這次沒有收到確定結果，可能已經送到客戶，正在重新確認（對話紀錄有我方那則＝已送出）…'; else toast('（' + cname(cid0) + '）送出沒有收到確定結果，正在自動確認，先不要重送'); laterRefresh(cid0, null, 3000);
     }, function (e) { delete SENDLK[cid0]; SENDLOG.set(lg, noSession(e) ? 'fail' : 'unsure', noSession(e) ? '登入失效，沒有送出' : ''); inflightOff('ap:' + p.id); localSendOff(p.id); busy(sendBtn, false); renderAtt(); if (noSession(e)) { attBack(attD, cid0); return; } unsureMark(cid0, 'draft', sentTxt, p.id, 'ap', tSend, { publishAt: at || '', sentNow: !at, att: attD }); if (here()) pmNow().textContent = NO_REPLY_MSG; else toast('（' + cname(cid0) + '）送出沒有收到結果，正在自動確認，先不要重送'); laterRefresh(cid0, null, 3000); }); };   // 逾時、畫面切走被系統中斷、斷網：一律不判失敗，進結果不明的自動回查
     inflightPaint('ap:' + p.id, document.getElementById('btnSend'), '送出中');
     document.getElementById('btnFb').onclick = function () { var fb = document.getElementById('fbBox'); if (fb.classList.toggle('on')) revealBox(fb, document.getElementById('fbText')); };
@@ -2790,8 +2790,8 @@ body.ln-open{overflow:hidden}
   //   只沿用稿區既有的證據（對話紀錄有一模一樣的我方訊息、後台 lineSent、已排程）；查不到一律維持結果不明，絕不說成沒送出、絕不重送
   var SV = { wait: [1500, 6000, 20000, 75000, 180000, 420000], max: 9, gap: 4000, busy: {} };
   function svKind(x) { return x && x.ap && /^AP-\d+$/.test(String(x.ap)) ? 'ap' : (x && x.m ? 'm' : ''); }
-  function svManualOf(x, m) { if (!x || !m) return false; return m.lg ? m.lg === x.id : String(m.text || '').replace(/\s+/g, ' ').slice(0, 30) === x.text; }   // 標記只留最後一次：要確定是同一次送出才拿來判
-  function svLive(x, now) { var k = svKind(x); if (!k || now - Number(x.at || 0) > 6 * 3600000 || Number(x.vn || 0) >= SV.max) return false; return k === 'ap' || svManualOf(x, unsureGet(x.cid).manual); }
+  function svManualOf(x, m) { if (!x || !m) return false; return m.lg ? m.lg === x.id : (String(m.text || '').replace(/\s+/g, ' ').slice(0, 30) === x.text && Number(m.sent || 0) <= Number(x.at || 0) + 1000); }   // 標記只留最後一次（後一次送出會蓋掉）：要確定是同一次送出才拿來判；沒有 lg 的舊標記至少要是這一筆之前按下的
+  function svLive(x, now) { var k = svKind(x); if (!k || x.vstop || now - Number(x.at || 0) > 6 * 3600000 || Number(x.vn || 0) >= SV.max) return false; return k === 'ap' || svManualOf(x, unsureGet(x.cid).manual); }
   function svDue(x, now, fg) {
     if (!x || x.state !== 'unsure' || !svLive(x, now) || now - Number(x.vt || 0) < SV.gap) return false;
     var n = Number(x.vn || 0); return !!fg || (n < SV.wait.length && now >= Number(x.doneAt || x.at || 0) + SV.wait[n]);
@@ -2823,16 +2823,36 @@ body.ln-open{overflow:hidden}
       SENDLOG.set(id, 'done', '對話紀錄 ' + mh + ' 有這則'); if (cur !== cid) toast('（' + cname(cid) + '）已確認：已送出，對話紀錄 ' + mh + ' 有這則');
       return 'done';
     }
-    if (!k || (d && d.rolledBack)) return '';   // 舊後台退回待核可的稿：照稿區規則不自動收
-    var hit = d ? sameMsgHit(t, d) : '', a = t.apStatus, aps = (!d || d.mode === 'ap') && a && typeof a === 'object' && a.found === true && !a.error && a.id === x.ap ? a : null, note = '', row = '', say = '';
+    var ev = d || (x.pb && typeof x.pb === 'object' ? x.pb : null);   // 他貼回框裡之後標記已清，判定改看結果列記下的那張稿的種類
+    if (!k || (ev && ev.rolledBack)) return '';   // 舊後台退回待核可的稿：照稿區規則不自動收
+    var hit = d ? sameMsgHit(t, d) : '', a = t.apStatus, aps = (!ev || ev.mode === 'ap') && a && typeof a === 'object' && a.found === true && !a.error && a.id === x.ap ? a : null, note = '', row = '', say = '';   // 貼回後只認後台紀錄：框裡的字可能被他再送一次，文字比對分不出是哪一次
     if (hit) { note = '已送出（對話紀錄 ' + hit + ' 有這則）'; row = '對話紀錄 ' + hit + ' 有這則'; say = '已送出，對話紀錄 ' + hit + ' 有這則'; }
     else if (aps && aps.lineSent === true && aps.status !== '待核可') { note = '已送出（後台紀錄' + (aps.sentAt ? ' ' + String(aps.sentAt).slice(11, 16) : '') + ' 已送到客戶）'; row = '後台紀錄已送到客戶'; say = '後台紀錄已送到客戶'; }
     else if (aps && aps.scheduled === true) { note = '已排程，' + (aps.publishAt || '') + ' 送出'; row = '已排程 ' + (aps.publishAt || ''); say = '已排程' + (aps.publishAt ? ' ' + svWhen(aps.publishAt) : '') + ' 送出'; }
     else return '';
-    SENDLOG.set(id, 'done', row);
-    if (cur === cid) return 'done';   // 他在那位但本機沒有標記（整頁重載前送出的）：只改結果列，稿區等那位自己的重抓，不跟畫面打架
-    delete KEEP_AT[cid]; apDone([x.ap], cid, note); toast('（' + cname(cid) + '）已確認：' + say);
+    if (x.pb) { SENDLOG.set(id, 'prior', row + '，你貼回框裡的字不要再送'); toast('（' + cname(cid) + '）已確認：' + say + '，框裡貼回的字不要再送'); }   // 他以為沒送到、字已貼回：在不在那位都要提醒，結果列留著直到按知道了
+    else SENDLOG.set(id, 'done', row);
+    if (cur === cid) return 'done';   // 他在那位但本機沒有這張稿的標記：只改結果列，稿區等那位自己的重抓，不跟畫面打架
+    if (d) { delete KEEP_AT[cid]; apDone([x.ap], cid, note); }   // 標記就是這張稿：照稿區收掉
+    else svApGone(x.ap, cid);   // 標記是另一張稿或沒有標記：apDone 會清整位的標記、草稿暫存與預定時間，只能做以稿為單位的部分
+    if (!x.pb) toast('（' + cname(cid) + '）已確認：' + say);
     return 'done';
+  }
+  function svApGone(ap, cid) {   // apDone 裡以稿為單位的部分：記成已處理、中止那張稿的快捷修改、清單拿掉；不動 yz_draft、不明標記、KEEP_AT、DONE_NOTE
+    DONE_AP[ap] = Date.now();
+    if (QR.run && QR.run.ap === ap) qrAbort();
+    OV.pending = (OV.pending || []).filter(function (y) { return !apGone(y.id); }); mergeOverview(); renderList();
+    if (THREAD && THREAD.contactId === cid && THREAD.pending && THREAD.pending.id === ap) THREAD.pending = null;
+  }
+  function svApSent(cid, ap, keepId, row) {   // 這張稿這次確定送出或排好：同一位同一張稿先前留著的結果不明列一起收掉
+    SENDLOG.list().forEach(function (x) { if (x.state === 'unsure' && x.cid === cid && x.ap === ap && x.id !== keepId) SENDLOG.set(x.id, 'done', row); });
+  }
+  function svPasted(cid, kind, u) {   // 他按「沒送到，貼回框裡」＝自己判定沒送：維持結果不明不寫已送出；稿還會用後台紀錄確認，手動回覆沒有可分辨的證據就停
+    if (!u) return; SENDLOG.list().forEach(function (x) {
+      if (x.state !== 'unsure' || x.cid !== cid) return;
+      if (kind === 'draft' && x.ap && x.ap === u.ap) SENDLOG.set(x.id, 'unsure', '你已把文字貼回框裡，請先看對話紀錄確認沒送到再送；後台若查到已送出會再提醒你', { pb: { mode: u.mode || 'ap', rolledBack: !!u.rolledBack } });
+      else if (kind === 'manual' && x.m && svManualOf(x, u)) SENDLOG.set(x.id, 'unsure', '你已把文字貼回框裡，請先看對話紀錄確認沒送到再送', { vstop: 1 });
+    });
   }
   function svResolved(cid, kind, u, row) {   // 稿區或回覆區用證據確認了：結果列同一次送出一起改成已送出，不用再按知道了
     if (!u) return; SENDLOG.list().forEach(function (x) { if (x.state === 'unsure' && x.cid === cid && (kind === 'draft' ? (x.ap && x.ap === u.ap) : (x.m && svManualOf(x, u)))) SENDLOG.set(x.id, 'done', row); });
@@ -2869,7 +2889,7 @@ body.ln-open{overflow:hidden}
       if (x.state === 'run') return '<div class="sb-row run" data-sbgo="' + esc(x.cid) + '"><span class="spin"></span>正在送給 ' + who + '<span class="sb-t">　已 ' + Math.round((now - x.at) / 1000) + ' 秒，可以先做別的</span></div>';
       if (x.state === 'done') return '<div class="sb-row done">已送出給 ' + who + '　' + esc(hhmm(x.doneAt || x.at)) + (x.note ? '<span class="sb-t">　' + esc(x.note) + '</span>' : '') + '</div>';
       if (x.state === 'fail') return '<div class="sb-row fail"><b>沒送出</b>：' + who + '　' + esc(hhmm(x.at)) + '<div class="sb-t">' + esc(x.note || '這則沒有送出') + tx + '</div>' + acts + '</div>';
-      if (x.state === 'prior') return '<div class="sb-row prior"><b>先前已送出或排好</b>：' + who + '　' + esc(hhmm(x.at)) + '<div class="sb-t">這次沒有再送一次，請看對話紀錄，不要補發' + tx + '</div>' + acts + '</div>';
+      if (x.state === 'prior') return '<div class="sb-row prior"><b>先前已送出或排好</b>：' + who + '　' + esc(hhmm(x.at)) + '<div class="sb-t">' + esc(x.note || '這次沒有再送一次，請看對話紀錄，不要補發') + tx + '</div>' + acts + '</div>';
       if (x.state === 'partial') return '<div class="sb-row partial"><b>照片可能沒有全部送到</b>：' + who + '　' + esc(hhmm(x.doneAt || x.at)) + '<div class="sb-t">' + esc(x.note) + tx + '</div>' + acts + '</div>';
       return '<div class="sb-row unsure"><b>結果不明</b>：' + who + '　' + esc(hhmm(x.at)) + '<div class="sb-t">' + esc(x.note || (svLive(x, now) ? '可能已經送到，正在自動確認；先不要重送' : '可能已經送到，先回到那位看對話紀錄再決定，不會自動重送')) + tx + '</div>' + acts + '</div>';
     }
@@ -2970,7 +2990,7 @@ body.ln-open{overflow:hidden}
         if (r && r.error === 'scheduled_exists') { busy(mBtn, false); var when = (r.items || []).map(function (x) { return x.at; }).join('、'); if (confirm('這位已有排程要發的訊息（' + when + '）。仍要現在再送這段嗎？')) { busy(mBtn, true, '發送中'); sendManual(force, forceApId, true); } else attBack(attC, cid0); return; }
         if (!r.ok && !definiteFail(r, REPLY_DEFINITE)) {   // 白名單以外（LINE 沒回應、轉址落空、引擎錯誤…）＝結果不明，不顯示成確定失敗
           var lineNoReply = r.error === 'line_push_failed';
-          busy(mBtn, false); unsureMark(cid0, 'manual', txt, '', '', tSendM, lineNoReply ? { msg: LINE_UNKNOWN_MANUAL, att: attC, lg: lgM } : { att: attC, lg: lgM }); clearSent(); var mmU = here() ? document.getElementById('manualMsg') : null; if (mmU) mmU.textContent = ''; if (here()) unsureResolve(cid0, THREAD, undefined); else toast('（' + cname(cid0) + '）' + (lineNoReply ? '送出時 LINE 沒有回應' : '送出沒有收到確定結果') + '，回到這位時請先確認再決定'); return;
+          busy(mBtn, false); unsureMark(cid0, 'manual', txt, '', '', tSendM, lineNoReply ? { msg: LINE_UNKNOWN_MANUAL, att: attC, lg: lgM } : { att: attC, lg: lgM }); clearSent(); var mmU = here() ? document.getElementById('manualMsg') : null; if (mmU) mmU.textContent = ''; if (here()) unsureResolve(cid0, THREAD, undefined); else toast('（' + cname(cid0) + '）' + (lineNoReply ? '送出時 LINE 沒有回應，回到這位時請先確認再決定' : '送出沒有收到確定結果，正在自動確認，先不要重送')); return;
         }
         if (!r.ok) attBack(attC, cid0);   // 確定失敗（白名單內、送出前就被擋下）：照片放回
         if (r.ok) { unsureClear(cid0, 'manual'); if (here()) { var mtO = document.getElementById('manualText'); if (mtO) mtO.value = ''; var maC = document.getElementById('manualAt'); if (maC) maC.value = ''; whenSync(); stashSave(); } else stashDrop(cid0, ['#manualText', '#manualAt']); laterRefresh(cid0, ['compose'], 1500); }
