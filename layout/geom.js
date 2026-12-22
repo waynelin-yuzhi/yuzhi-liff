@@ -165,6 +165,8 @@
     (scene.walls || []).forEach(function (w) { add(w.a); add(w.b); });
     (scene.railings || []).forEach(function (w) { add(w.a); add(w.b); });
     (scene.zones || []).forEach(function (z) { (z.poly || []).forEach(add); });
+    (scene.marks || []).forEach(function (m) { add(m.a); add(m.b); });
+    ((scene.meta && scene.meta.annotations) || []).forEach(function (an) { if (an.a) add(an.a); if (an.b) add(an.b); });
     (scene.views || []).forEach(function (v) { if (v.plan !== false) add(v.eye); });
     (scene.pots || []).forEach(function (p) { add([p.x, p.y]); });
     if (!xs.length) return { minX: 0, minY: 0, maxX: 100, maxY: 100 };
@@ -208,115 +210,255 @@
   function validHash(h) { return /^[0-9a-f]{24,64}$/.test(String(h || '')); }
 
   // 尺寸白板（公尺、y 向下）轉成場景（公分、y 向上）。回傳 {scene, warnings, needs}。
-  // board = {name, t, bg?}；items = [{cat, x1, y1, x2, y2, label, t, real?, realW?, realH?}]
+  // board = {id?, name, t, bg?}；items = 陣列或以 id 為鍵的物件，每筆 {id?, cat, x1, y1, x2, y2, label, t, real?, realW?, realH?}
+  // opts：wallHeight、wallThick、railHeight、railThick（數字或 {low, grille, glass}）、sill、head、colHeight、wallLine（'center'|'face'）
   function fromWhiteboard(board, items, opts) {
     board = board || {};
     items = items || board.items || [];
     opts = opts || {};
+    var list = Array.isArray(items) ? items.slice() : Object.keys(items).map(function (k) { return Object.assign({ id: k }, items[k]); });
+    function pick(v, d) { return v != null ? v : d; }
+    var RT = { low: 15, grille: 8, glass: 6 };
+    if (opts.railThick != null) {
+      if (typeof opts.railThick === 'object') ['low', 'grille', 'glass'].forEach(function (k) { if (opts.railThick[k] != null) RT[k] = opts.railThick[k]; });
+      else RT = { low: opts.railThick, grille: opts.railThick, glass: opts.railThick };
+    }
     var D = {
-      wallHeight: opts.wallHeight != null ? opts.wallHeight : 300,
-      wallThick: opts.wallThick != null ? opts.wallThick : 20,
-      railHeight: opts.railHeight != null ? opts.railHeight : 110,
-      railThick: opts.railThick != null ? opts.railThick : 5,
-      sill: opts.sill != null ? opts.sill : 0,
-      head: opts.head != null ? opts.head : 210,
-      colHeight: opts.colHeight != null ? opts.colHeight : (opts.wallHeight != null ? opts.wallHeight : 300)
+      wallHeight: pick(opts.wallHeight, 300), wallThick: pick(opts.wallThick, 20), railHeight: pick(opts.railHeight, 110),
+      sill: pick(opts.sill, 0), head: pick(opts.head, 210), colHeight: pick(opts.colHeight, pick(opts.wallHeight, 300))
     };
-    var TOL = 3, REAL_TOL = 5;
+    var wallLine = opts.wallLine === 'face' ? 'face' : 'center';
+    var TOL = 3, DOOR_TOL = 10, REAL_TOL = 5;
     var warnings = [], needs = [];
     var scene = {
       version: 1, name: board.name || '白板匯入', units: 'cm', floor: [], surfaces: [], walls: [], railings: [],
       blocks: [], zones: [], marks: [], views: [], potTypes: [], pots: [], rules: {},
       meta: { source: 'whiteboard', boardT: board.t == null ? null : board.t, annotations: [] }
     };
+    if (board.id != null && board.id !== '') scene.meta.boardId = String(board.id);
     function X(v) { return roundHalf(Number(v) * 100); }
     function Y(v) { return roundHalf(-Number(v) * 100); }
     function num(v) { return v != null && v !== '' && isFinite(Number(v)); }
-    function name(it, fallback) { return it.label ? String(it.label) : fallback; }
-    function realCheck(it, obj, what, drawn, key, ref) {
-      if (!num(it[key])) return;
-      var real = roundHalf(Number(it[key]) * 100);
-      obj.real = obj.real || {};
-      obj.real[what] = real;
-      if (Math.abs(real - drawn) > REAL_TOL) {
-        warnings.push({ kind: 'real_mismatch', ref: ref, text: ref + (it.label ? '（' + it.label + '）' : '') + ' 畫的' + (what === 'len' ? '長度' : what === 'w' ? '寬' : '深') + ' ' + drawn + '，輸入尺寸 ' + real + '，差 ' + roundHalf(real - drawn) + ' 公分', drawn: drawn, real: real });
+    function dist(p, q) { return hypot(q[0] - p[0], q[1] - p[1]); }
+    function nm(o, fallback) { return o.label ? String(o.label) : fallback; }
+    var seq = {};
+    function makeId(prefix, src) {
+      if (src != null && src !== '') return prefix + '_' + String(src);
+      seq[prefix] = (seq[prefix] || 0) + 1;
+      return prefix + seq[prefix];
+    }
+    function need(ref, label, fields, text) { needs.push({ ref: ref, label: label, fields: fields, text: text }); }
+    function realLine(o, obj, drawn) {
+      if (num(o.real)) {
+        var real = roundHalf(Number(o.real) * 100);
+        obj.real = { len: real };
+        if (Math.abs(real - drawn) > REAL_TOL) warnings.push({ kind: 'real_mismatch', ref: obj.id, text: obj.id + (o.label ? '（' + o.label + '）' : '') + ' 畫的長度 ' + drawn + '，輸入尺寸 ' + real + '，差 ' + roundHalf(real - drawn) + ' 公分', drawn: drawn, real: real });
+      } else {
+        obj.approx = true;
+        need(obj.id, obj.name || '', ['size'], obj.id + ' 尺寸未確認（白板上是「約」）');
       }
     }
-    var count = {}, doors = [], areas = [], xs = [], ys = [];
-    function nextId(prefix) { count[prefix] = (count[prefix] || 0) + 1; return prefix + count[prefix]; }
-    items.forEach(function (it) {
-      if (!it || !num(it.x1) || !num(it.y1) || !num(it.x2) || !num(it.y2)) {
-        warnings.push({ kind: 'bad_item', text: '有一筆座標不完整，已略過', item: it });
+    function realRect(o, obj, w, d) {
+      var any = false;
+      [['w', 'realW', w, '寬'], ['d', 'realH', d, '深']].forEach(function (f) {
+        if (!num(o[f[1]])) return;
+        any = true;
+        var real = roundHalf(Number(o[f[1]]) * 100);
+        obj.real = obj.real || {};
+        obj.real[f[0]] = real;
+        if (Math.abs(real - f[2]) > REAL_TOL) warnings.push({ kind: 'real_mismatch', ref: obj.id, text: obj.id + (o.label ? '（' + o.label + '）' : '') + ' 畫的' + f[3] + ' ' + f[2] + '，輸入尺寸 ' + real + '，差 ' + roundHalf(real - f[2]) + ' 公分', drawn: f[2], real: real });
+      });
+      if (!num(o.realW) || !num(o.realH)) {
+        obj.approx = true;
+        need(obj.id, obj.name || '', ['size'], obj.id + ' 尺寸未確認（白板上是「約」）');
+      }
+      return any;
+    }
+
+    var lines = [], doors = [], areas = [], xs = [], ys = [];
+    list.forEach(function (o) {
+      if (!o || !num(o.x1) || !num(o.y1) || !num(o.x2) || !num(o.y2)) {
+        warnings.push({ kind: 'bad_item', text: '有一筆座標不完整，已略過', srcId: o && o.id != null ? o.id : null });
         return;
       }
-      var cat = String(it.cat || ''), a = [X(it.x1), Y(it.y1)], b = [X(it.x2), Y(it.y2)];
-      var lenDrawn = roundHalf(hypot(b[0] - a[0], b[1] - a[1]));
-      if (cat !== 'dim' && cat !== 'note') { xs.push(a[0], b[0]); ys.push(a[1], b[1]); }
-      if (cat === 'wall') {
-        var w = { id: nextId('w'), name: name(it, '外牆'), a: a, b: b, thick: D.wallThick, h: D.wallHeight, openings: [] };
-        realCheck(it, w, 'len', lenDrawn, 'real', w.id);
-        scene.walls.push(w);
-        needs.push({ ref: w.id, label: w.name, fields: ['h', 'thick'], text: w.id + ' 牆高與牆厚用預設值' });
-      } else if (cat === 'low' || cat === 'grille' || cat === 'glass') {
-        var r = { id: nextId('r'), name: name(it, cat === 'glass' ? '玻璃欄杆' : cat === 'grille' ? '格柵圍籬' : '矮牆欄杆'), kind: cat, a: a, b: b, thick: D.railThick, h: D.railHeight };
-        if (cat === 'glass') r.glass = true;
-        realCheck(it, r, 'len', lenDrawn, 'real', r.id);
-        scene.railings.push(r);
-        needs.push({ ref: r.id, label: r.name, fields: ['h'], text: r.id + ' 高度用預設值' });
-      } else if (cat === 'door') {
-        doors.push({ it: it, a: a, b: b, len: lenDrawn });
-      } else if (cat === 'col' || cat === 'cov' || cat === 'open' || cat === 'plant') {
+      var cat = String(o.cat || ''), a = [X(o.x1), Y(o.y1)], b = [X(o.x2), Y(o.y2)], src = o.id == null ? null : String(o.id);
+      var isLine = ['wall', 'low', 'grille', 'glass', 'door', 'dim'].indexOf(cat) >= 0;
+      if (isLine && dist(a, b) < 0.5) {
+        warnings.push({ kind: 'zero_length', srcId: src, text: '有一條長度為 0 的線（' + cat + (o.label ? '，' + o.label : '') + '），已略過' });
+        return;
+      }
+      if (cat !== 'dim' && cat !== 'note' && cat !== '') { xs.push(a[0], b[0]); ys.push(a[1], b[1]); }
+      if (cat === 'wall') lines.push({ cat: cat, o: o, src: src, a: a, b: b, srcIds: src ? [src] : [], ops: [] });
+      else if (cat === 'low' || cat === 'grille' || cat === 'glass') lines.push({ cat: cat, o: o, src: src, a: a, b: b });
+      else if (cat === 'door') doors.push({ o: o, src: src, a: a, b: b, used: false });
+      else if (cat === 'col' || cat === 'cov' || cat === 'open' || cat === 'plant') {
         var x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
         var rw = roundHalf(x1 - x0), rd = roundHalf(y1 - y0), poly = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], obj;
         if (cat === 'col') {
-          obj = { id: nextId('b'), name: name(it, '柱子'), x: roundHalf((x0 + x1) / 2), y: roundHalf((y0 + y1) / 2), w: rw, d: rd, h: D.colHeight };
+          obj = { id: makeId('b', src), name: nm(o, '柱子'), x: roundHalf((x0 + x1) / 2), y: roundHalf((y0 + y1) / 2), w: rw, d: rd, h: D.colHeight };
           scene.blocks.push(obj);
-          needs.push({ ref: obj.id, label: obj.name, fields: ['h'], text: obj.id + ' 柱高用預設值' });
+          need(obj.id, obj.name, ['h'], obj.id + ' 柱高用預設值');
         } else if (cat === 'plant') {
-          obj = { id: nextId('z'), name: name(it, '植栽區'), poly: poly };
+          obj = { id: makeId('z', src), name: nm(o, '植栽區'), poly: poly };
           scene.zones.push(obj);
         } else {
-          obj = { id: nextId('s'), name: name(it, cat === 'cov' ? '有頂區' : '露天區'), poly: poly, z: 0 };
+          obj = { id: makeId('s', src), name: nm(o, cat === 'cov' ? '有頂區' : '露天區'), poly: poly, z: 0 };
           if (cat === 'cov') obj.covered = true;
           scene.surfaces.push(obj);
           areas.push([x0, y0, x1, y1]);
         }
-        realCheck(it, obj, 'w', rw, 'realW', obj.id);
-        realCheck(it, obj, 'd', rd, 'realH', obj.id);
+        if (src) obj.srcId = src;
+        realRect(o, obj, rw, rd);
       } else if (cat === 'dim' || cat === 'note') {
-        var an = { cat: cat, label: it.label == null ? '' : it.label, a: a, b: b };
-        if (it.t != null) an.t = it.t;
-        if (num(it.real)) an.real = roundHalf(Number(it.real) * 100);
+        var an = { cat: cat, label: o.label == null ? '' : String(o.label), a: a, b: b };
+        if (src) { an.srcId = src; an.id = makeId('n', src); }
+        if (o.t != null) an.t = o.t;
+        if (cat === 'dim') {
+          var drawnD = roundHalf(dist(a, b));
+          if (num(o.real)) an.real = roundHalf(Number(o.real) * 100); else an.approx = true;
+          var lv = parseLen(an.label), actual = an.real != null ? an.real : drawnD;
+          if (lv != null && Math.abs(lv - actual) > REAL_TOL) warnings.push({ kind: 'dim_label_mismatch', srcId: src, text: '尺寸線「' + an.label + '」跟' + (an.real != null ? '輸入尺寸 ' : '畫的長度 ') + actual + ' 公分差 ' + roundHalf(lv - actual) + ' 公分' });
+        }
         scene.meta.annotations.push(an);
       } else {
-        warnings.push({ kind: 'unknown_cat', text: '不認得的種類「' + cat + '」，已略過', item: it });
+        warnings.push({ kind: 'unknown_cat', srcId: src, text: '不認得的種類「' + cat + '」，已略過' });
       }
     });
+
+    var walls = lines.filter(function (l) { return l.cat === 'wall'; });
+    function offLine(p, a, b) {
+      var dx = b[0] - a[0], dy = b[1] - a[1], L = hypot(dx, dy) || 1;
+      return Math.abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / L;
+    }
+    function along(p, a, b) {
+      var dx = b[0] - a[0], dy = b[1] - a[1], L = hypot(dx, dy) || 1;
+      return ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L;
+    }
+    function lenOf(l) { return dist(l.a, l.b); }
+
+    // (a) 牆、門、牆首尾相接且共線：併成一道牆，門成為這道牆的開口
+    var merged = true;
+    while (merged) {
+      merged = false;
+      for (var i = 0; i < doors.length && !merged; i++) {
+        var d = doors[i];
+        if (d.used) continue;
+        var ends = [d.a, d.b], hit = [null, null];
+        walls.forEach(function (w) {
+          if (offLine(w.a, d.a, d.b) > TOL || offLine(w.b, d.a, d.b) > TOL || offLine(d.a, w.a, w.b) > TOL || offLine(d.b, w.a, w.b) > TOL) return;
+          ends.forEach(function (e, k) {
+            if (hit[k]) return;
+            if (dist(w.a, e) <= TOL) hit[k] = { w: w, far: w.b };
+            else if (dist(w.b, e) <= TOL) hit[k] = { w: w, far: w.a };
+          });
+        });
+        if (hit[0] && hit[1] && hit[0].w !== hit[1].w) {
+          var A = hit[0].w, B = hit[1].w;
+          var nw = { cat: 'wall', o: A.o, src: A.src, a: hit[0].far, b: hit[1].far, srcIds: A.srcIds.concat(d.src ? [d.src] : [], B.srcIds), ops: A.ops.concat(B.ops, [{ d: d, pa: d.a, pb: d.b }]) };
+          walls.splice(walls.indexOf(A), 1);
+          walls.splice(walls.indexOf(B), 1);
+          walls.push(nw);
+          d.used = true;
+          merged = true;
+          warnings.push({ kind: 'merged_wall', text: '牆 ' + (A.src || '?') + '、開口 ' + (d.src || '?') + '、牆 ' + (B.src || '?') + ' 首尾共線，併成一道牆（開口上方畫門楣）' });
+        }
+      }
+    }
+
+    // (b)(c) 其餘的門：兩端點到牆線都在 10 公分內就對上；跨兩道牆時各給一段
     doors.forEach(function (d) {
-      var best = null;
-      scene.walls.forEach(function (w) {
-        var u = wallDir(w);
-        var off = function (p) { return Math.abs((p[0] - w.a[0]) * u.uy - (p[1] - w.a[1]) * u.ux); };
-        if (off(d.a) > TOL || off(d.b) > TOL) return;
-        var s0 = (d.a[0] - w.a[0]) * u.ux + (d.a[1] - w.a[1]) * u.uy, s1 = (d.b[0] - w.a[0]) * u.ux + (d.b[1] - w.a[1]) * u.uy;
-        var lo = Math.min(s0, s1), hi = Math.max(s0, s1);
-        if (hi < -TOL || lo > u.L + TOL) return;
-        var ov = Math.min(hi, u.L) - Math.max(lo, 0);
-        if (!best || ov > best.ov) best = { w: w, lo: Math.max(0, lo), hi: Math.min(u.L, hi), ov: ov };
+      if (d.used) return;
+      var DL = dist(d.a, d.b), cands = [];
+      walls.forEach(function (w) {
+        var o1 = offLine(d.a, w.a, w.b), o2 = offLine(d.b, w.a, w.b);
+        if (o1 > DOOR_TOL || o2 > DOOR_TOL) return;
+        var L = lenOf(w), s0 = along(d.a, w.a, w.b), s1 = along(d.b, w.a, w.b);
+        var lo = Math.max(0, Math.min(s0, s1)), hi = Math.min(L, Math.max(s0, s1));
+        if (hi - lo <= 0.5) return;
+        var t0 = (lo - s0) / (s1 - s0), t1 = (hi - s0) / (s1 - s0);
+        cands.push({ w: w, off: Math.max(o1, o2), lo: lo, hi: hi, L: L, t: [Math.min(t0, t1), Math.max(t0, t1)], s0: s0, s1: s1 });
       });
-      if (best && best.ov > 0) {
-        var w = best.w, o = { id: w.id + '_o' + (w.openings.length + 1), name: name(d.it, '開口'), kind: 'door', from: roundHalf(best.lo), to: roundHalf(best.hi), sill: D.sill, head: D.head };
-        realCheck(d.it, o, 'len', d.len, 'real', o.id);
-        w.openings.push(o);
-        needs.push({ ref: o.id, label: o.name, fields: ['kind', 'sill', 'head'], text: o.id + ' 門或窗、窗台高、開口頂高用預設值' });
-      } else {
-        var mk = { id: nextId('m'), cat: 'door', name: name(d.it, '開口'), a: d.a, b: d.b };
-        realCheck(d.it, mk, 'len', d.len, 'real', mk.id);
+      cands.sort(function (p, q) { return p.off - q.off; });
+      var taken = [], parts = [];
+      cands.forEach(function (c) {
+        if (taken.some(function (t) { return c.t[0] < t[1] - 0.01 && c.t[1] > t[0] + 0.01; })) return;
+        taken.push(c.t);
+        parts.push(c);
+      });
+      if (!parts.length) {
+        var mk = { id: makeId('m', d.src), cat: 'door', name: nm(d.o, '開口'), a: d.a, b: d.b };
+        if (d.src) mk.srcId = d.src;
+        realLine(d.o, mk, roundHalf(DL));
         scene.marks.push(mk);
-        warnings.push({ kind: 'door_no_wall', ref: mk.id, text: '開口 ' + mk.id + (d.it.label ? '（' + d.it.label + '）' : '') + ' 找不到共線重疊的牆（容差 ' + TOL + ' 公分），先留成獨立記號' });
+        warnings.push({ kind: 'door_no_wall', ref: mk.id, text: '開口 ' + mk.id + (d.o.label ? '（' + d.o.label + '）' : '') + ' 找不到共線的牆（兩端離牆線 ' + DOOR_TOL + ' 公分內），先留成獨立記號' });
+        return;
       }
+      var cover = parts.reduce(function (s, c) { return s + (c.t[1] - c.t[0]); }, 0);
+      if (cover < 1 - TOL / DL) warnings.push({ kind: 'door_partial', srcId: d.src, text: '開口 ' + (d.src || '?') + ' 只有部分落在牆上（約 ' + Math.round(cover * 100) + '%），其餘沒轉' });
+      parts.forEach(function (c) {
+        if (c.off > TOL) warnings.push({ kind: 'door_offset', srcId: d.src, text: '開口 ' + (d.src || '?') + ' 離牆線偏 ' + roundHalf(c.off) + ' 公分，已投影到牆上' });
+        var noJamb = [];
+        if (parts.length > 1) {
+          if (c.lo <= TOL) noJamb.push('from');
+          if (c.hi >= c.L - TOL) noJamb.push('to');
+        }
+        c.w.ops.push({ d: d, pa: null, lo: c.lo, hi: c.hi, noJamb: noJamb, part: parts.length > 1 });
+      });
+      if (parts.length > 1) warnings.push({ kind: 'door_split', srcId: d.src, text: '開口 ' + (d.src || '?') + ' 跨 ' + parts.length + ' 道牆，拆成各自一段' });
     });
-    scene.walls.forEach(function (w) { w.openings.sort(function (p, q) { return p.from - q.from; }); });
+
+    // 牆線基準：face 時往遠離地板重心的一側退半個牆厚
+    var cen = null;
+    if (areas.length) {
+      var cx = 0, cy = 0, ca = 0;
+      areas.forEach(function (r) { var ar = (r[2] - r[0]) * (r[3] - r[1]) || 1; cx += (r[0] + r[2]) / 2 * ar; cy += (r[1] + r[3]) / 2 * ar; ca += ar; });
+      cen = [cx / ca, cy / ca];
+    }
+    if (wallLine === 'face' && !cen) warnings.push({ kind: 'wall_line_center', text: '沒有露天或有頂區，無法判斷牆外側，牆線先當中心線' });
+    function shift(l, t) {
+      if (wallLine !== 'face' || !cen) return [l.a, l.b];
+      var dx = l.b[0] - l.a[0], dy = l.b[1] - l.a[1], L = hypot(dx, dy), nx = -dy / L, ny = dx / L;
+      var m = [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2], s = ((cen[0] - m[0]) * nx + (cen[1] - m[1]) * ny) > 0 ? -1 : 1, k = s * t / 2;
+      return [[roundHalf(l.a[0] + nx * k), roundHalf(l.a[1] + ny * k)], [roundHalf(l.b[0] + nx * k), roundHalf(l.b[1] + ny * k)]];
+    }
+
+    walls.forEach(function (l) {
+      var ab = shift(l, D.wallThick);
+      var w = { id: makeId('w', l.src), name: nm(l.o, '外牆'), a: ab[0], b: ab[1], thick: D.wallThick, h: D.wallHeight, openings: [] };
+      if (l.srcIds.length === 1) w.srcId = l.srcIds[0];
+      else if (l.srcIds.length > 1) { w.srcId = l.srcIds[0]; w.srcIds = l.srcIds; }
+      if (l.srcIds.length > 1) {
+        w.approx = true;
+        need(w.id, w.name, ['size'], w.id + ' 由多段併成，長度請確認');
+      } else realLine(l.o, w, roundHalf(dist(l.a, l.b)));
+      need(w.id, w.name, ['h', 'thick'], w.id + ' 牆高與牆厚用預設值');
+      var L = dist(l.a, l.b);
+      l.ops.forEach(function (op, j) {
+        var lo, hi;
+        if (op.pa) { var s0 = along(op.pa, l.a, l.b), s1 = along(op.pb, l.a, l.b); lo = Math.max(0, Math.min(s0, s1)); hi = Math.min(L, Math.max(s0, s1)); }
+        else { lo = op.lo; hi = op.hi; }
+        var d = op.d, oid = w.id + '_o_' + (d.src != null ? d.src : String(j + 1));
+        if (w.openings.some(function (x) { return x.id === oid; })) oid += '_' + (j + 1);
+        var o = { id: oid, name: nm(d.o, '開口'), kind: 'door', from: roundHalf(lo), to: roundHalf(hi), sill: D.sill, head: D.head };
+        if (d.src) o.srcId = d.src;
+        if (op.noJamb && op.noJamb.length) o.noJamb = op.noJamb;
+        if (op.part) { o.approx = true; } else realLine(d.o, o, roundHalf(dist(d.a, d.b)));
+        w.openings.push(o);
+        need(o.id, o.name, ['kind', 'sill', 'head'], o.id + ' 門或窗、窗台高、開口頂高用預設值');
+      });
+      w.openings.sort(function (p, q) { return p.from - q.from; });
+      scene.walls.push(w);
+    });
+    lines.filter(function (l) { return l.cat !== 'wall'; }).forEach(function (l) {
+      var t = RT[l.cat], ab = shift(l, t);
+      var r = { id: makeId('r', l.src), name: nm(l.o, l.cat === 'glass' ? '玻璃欄杆' : l.cat === 'grille' ? '格柵圍籬' : '矮牆欄杆'), kind: l.cat, a: ab[0], b: ab[1], thick: t, h: D.railHeight };
+      if (l.src) r.srcId = l.src;
+      if (l.cat === 'glass') r.glass = true;
+      realLine(l.o, r, roundHalf(dist(l.a, l.b)));
+      scene.railings.push(r);
+      need(r.id, r.name, ['h', 'thick'], r.id + ' 高度與厚度用預設值');
+    });
+
     var fx = areas.length ? [] : xs, fy = areas.length ? [] : ys;
     areas.forEach(function (r) { fx.push(r[0], r[2]); fy.push(r[1], r[3]); });
     if (areas.length > 1) warnings.push({ kind: 'floor_bbox', text: '有 ' + areas.length + ' 個露天或有頂區，地板先用它們的外框，請確認' });
@@ -324,15 +466,26 @@
       var mnx = Math.min.apply(null, fx), mxx = Math.max.apply(null, fx), mny = Math.min.apply(null, fy), mxy = Math.max.apply(null, fy);
       scene.floor = [[mnx, mny], [mxx, mny], [mxx, mxy], [mnx, mxy]];
     }
-    if (!areas.length) needs.push({ ref: 'floor', label: '地板', fields: ['floor'], text: '沒有露天或有頂區，地板先用所有物件的外框' });
+    if (!areas.length) need('floor', '地板', ['floor'], '沒有露天或有頂區，地板先用所有物件的外框');
     if (board.bg && num(board.bg.x) && num(board.bg.y) && num(board.bg.w)) {
-      var ar = num(board.bg.ar) ? Number(board.bg.ar) : 1;
-      scene.underlay = { src: '', bgId: board.bg.id == null ? null : board.bg.id, x0: X(board.bg.x), x1: X(Number(board.bg.x) + Number(board.bg.w)), y1: Y(board.bg.y), y0: Y(Number(board.bg.y) + Number(board.bg.w) * ar), opacity: 0.5 };
-      needs.push({ ref: 'underlay', label: '底圖', fields: ['src'], text: '底圖網址要另外指定' });
+      var ar = num(board.bg.ar) && Number(board.bg.ar) > 0 ? Number(board.bg.ar) : 0.75;
+      scene.underlay = { src: '', bgId: board.bg.id == null ? null : board.bg.id, x0: X(board.bg.x), x1: X(Number(board.bg.x) + Number(board.bg.w)), y1: Y(board.bg.y), y0: Y(Number(board.bg.y) + Number(board.bg.w) * ar), opacity: 0.55 };
+      need('underlay', '底圖', ['src'], '底圖網址要另外指定');
     }
-    needs.push({ ref: 'views', label: '視角', fields: ['views'], text: '白板沒有視點，要補 views' });
-    needs.push({ ref: 'potTypes', label: '盆型與盆', fields: ['potTypes', 'pots'], text: '白板沒有盆型與盆，要補 potTypes 與 pots' });
+    need('views', '視角', ['views'], '白板沒有視點，要補 views');
+    need('potTypes', '盆型與盆', ['potTypes', 'pots'], '白板沒有盆型與盆，要補 potTypes 與 pots');
     return { scene: scene, warnings: warnings, needs: needs };
+  }
+
+  // 尺寸線文字轉公分：「5.0m」「500cm」「1200mm」「3.2」（沒寫單位時 50 以下當公尺、以上當公分）。讀不出數字回傳 null。
+  function parseLen(s) {
+    var m = String(s == null ? '' : s).replace(/,/g, '').match(/(-?\d+(?:\.\d+)?)\s*(mm|cm|m|公分|公尺|米)?/i);
+    if (!m) return null;
+    var v = Number(m[1]), u = (m[2] || '').toLowerCase();
+    if (u === 'mm') return roundHalf(v / 10);
+    if (u === 'cm' || u === '公分') return roundHalf(v);
+    if (u === 'm' || u === '公尺' || u === '米') return roundHalf(v * 100);
+    return roundHalf(v <= 50 ? v * 100 : v);
   }
 
   // 視點在平面上的水平視角（場景 fov 是垂直視角，畫面比例固定 aspect）。
@@ -348,6 +501,6 @@
     keepClearPoly: keepClearPoly, measurePot: measurePot, measureAll: measureAll,
     worldToScreen: worldToScreen, screenToWorld: screenToWorld, sceneBounds: sceneBounds,
     cleanPot: cleanPot, potsKey: potsKey, diffNote: diffNote, validHash: validHash,
-    fromWhiteboard: fromWhiteboard, horizontalFov: horizontalFov
+    fromWhiteboard: fromWhiteboard, parseLen: parseLen, horizontalFov: horizontalFov
   };
 });

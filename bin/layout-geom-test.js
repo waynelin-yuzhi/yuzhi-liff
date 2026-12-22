@@ -106,51 +106,96 @@ ok(G.validHash('a'.repeat(24)) && G.validHash('0123456789abcdef'.repeat(4)), 'va
 ok(!G.validHash('A'.repeat(24)) && !G.validHash('a'.repeat(23)) && !G.validHash('a'.repeat(65)) && !G.validHash('g'.repeat(30)), 'validHash 擋掉不合法');
 
 // 尺寸白板轉場景（假資料）
-const wb = G.fromWhiteboard({ name: '測試板', t: 1, bg: { id: 'img1', x: -1, y: -3, w: 10, ar: 0.8 } }, [
-  { cat: 'wall', label: '', x1: 2.15, y1: 0.25, x2: 2.15, y2: 3.6 },
-  { cat: 'wall', label: '主牆', x1: 2.15, y1: 3.6, x2: 7.15, y2: 3.6, real: 5.2 },
-  { cat: 'door', label: '', real: null, realW: null, realH: null, x1: 5.95, y1: 3.6, x2: 4.15, y2: 3.6 },
-  { cat: 'door', label: '孤門', x1: 9, y1: 1, x2: 9, y2: 2 },
-  { cat: 'grille', label: '', real: null, x1: 7.15, y1: -2.4, x2: 7.3, y2: -0.25 },
-  { cat: 'low', label: '', x1: 2.15, y1: 0.25, x2: 7.15, y2: 0.25, real: 5.03 },
-  { cat: 'glass', label: '', x1: 7.15, y1: 0.25, x2: 7.15, y2: 3.6 },
-  { cat: 'col', label: '', x1: 7.0, y1: 3.5, x2: 6.7, y2: 3.2 },
-  { cat: 'plant', label: '花台', x1: 3, y1: 1.2, x2: 2.4, y2: 0.4, realW: 0.6, realH: 0.9 },
-  { cat: 'open', label: '', x1: 7.15, y1: 3.6, x2: 2.15, y2: 0.25 },
-  { cat: 'cov', label: '', x1: 2.15, y1: 0.25, x2: 4, y2: 1.5 },
-  { cat: 'dim', label: '5.0m', x1: 2.15, y1: 4, x2: 7.15, y2: 4, real: 5 },
-  { cat: 'note', label: '水龍頭', t: 3, x1: 2.3, y1: 0.4, x2: 2.3, y2: 0.4 }
-]);
-const sc2 = wb.scene;
-ok(sc2.walls.length === 2 && sc2.walls[0].a[0] === 215 && sc2.walls[0].a[1] === -25 && sc2.walls[0].b[1] === -360, '牆翻 y、公尺轉公分');
-ok(sc2.walls[0].h === 300 && sc2.walls[0].thick === 20, '牆用預設高與厚');
-const op = sc2.walls[1].openings;
-ok(op.length === 1 && op[0].from === 200 && op[0].to === 380 && op[0].sill === 0 && op[0].head === 210, '門對到共線的牆、沿牆 from 200 到 380');
-ok(sc2.marks.length === 1 && wb.warnings.some(w => w.kind === 'door_no_wall' && w.text.indexOf('孤門') >= 0), '找不到牆的門留記號並列 warning');
-const rails = sc2.railings;
-ok(rails.length === 3 && rails[0].kind === 'grille' && rails[1].kind === 'low' && rails[2].glass === true && rails[2].kind === 'glass' && rails[0].h === 110, '三種欄杆與 kind、glass');
-ok(rails[0].a[1] === 240 && rails[0].b[1] === 25, '格柵翻 y');
+const ITEMS = [
+  { id: 'A1', cat: 'wall', label: '', x1: 2.15, y1: 0.25, x2: 2.15, y2: 3.6, real: 3.35 },
+  { id: 'A2', cat: 'wall', label: '主牆', x1: 2.15, y1: 3.6, x2: 7.15, y2: 3.6, real: 5.2 },
+  { id: 'D1', cat: 'door', label: '', real: null, realW: null, realH: null, x1: 5.95, y1: 3.6, x2: 4.15, y2: 3.6 },
+  { id: 'D2', cat: 'door', label: '孤門', x1: 9, y1: 1, x2: 9, y2: 2 },
+  { id: 'G1', cat: 'grille', label: '', real: null, x1: 7.15, y1: -2.4, x2: 7.3, y2: -0.25 },
+  { id: 'L1', cat: 'low', label: '', x1: 2.15, y1: 0.25, x2: 7.15, y2: 0.25, real: 5.03 },
+  { id: 'Q1', cat: 'glass', label: '', x1: 7.15, y1: 0.25, x2: 7.15, y2: 3.6, real: 3.35 },
+  { id: 'C1', cat: 'col', label: '', x1: 7.0, y1: 3.5, x2: 6.7, y2: 3.2, realW: 0.3, realH: 0.3 },
+  { id: 'P1', cat: 'plant', label: '花台', x1: 3, y1: 1.2, x2: 2.4, y2: 0.4, realW: 0.6, realH: 0.9 },
+  { id: 'O1', cat: 'open', label: '', x1: 7.15, y1: 3.6, x2: 2.15, y2: 0.25 },
+  { id: 'V1', cat: 'cov', label: '', x1: 2.15, y1: 0.25, x2: 4, y2: 1.5, realW: 1.85, realH: 1.25 },
+  { id: 'N1', cat: 'dim', label: '5.0m', x1: 2.15, y1: 4, x2: 7.15, y2: 4, real: 5 },
+  { id: 'N2', cat: 'dim', label: '4.8m', x1: 2.15, y1: 4.3, x2: 7.15, y2: 4.3 },
+  { id: 'T1', cat: 'note', label: '水龍頭', t: 3, x1: 2.3, y1: 0.4, x2: 2.3, y2: 0.4 },
+  { id: 'Z0', cat: 'wall', label: '', x1: 1, y1: 1, x2: 1, y2: 1 }
+];
+const wb = G.fromWhiteboard({ id: 'B-test', name: '測試板', t: 1, bg: { id: 'img1', x: -1, y: -3, w: 10 } }, ITEMS);
+const sc2 = wb.scene, W = id => sc2.walls.find(w => w.id === id), R = id => sc2.railings.find(r => r.id === id);
+ok(sc2.meta.boardId === 'B-test', '板子 id 存進 meta.boardId');
+ok(W('w_A1') && W('w_A1').a[0] === 215 && W('w_A1').a[1] === -25 && W('w_A1').b[1] === -360 && W('w_A1').srcId === 'A1', '牆翻 y、公分、id 由原 id 衍生並帶 srcId');
+ok(W('w_A1').h === 300 && W('w_A1').thick === 20, '牆用預設高與厚');
+const op = W('w_A2').openings;
+ok(op.length === 1 && op[0].id === 'w_A2_o_D1' && op[0].srcId === 'D1' && op[0].from === 200 && op[0].to === 380 && op[0].sill === 0 && op[0].head === 210, '門對到牆、沿牆 from 200 到 380');
+ok(sc2.marks.length === 1 && sc2.marks[0].id === 'm_D2' && wb.warnings.some(w => w.kind === 'door_no_wall' && w.text.indexOf('孤門') >= 0), '找不到牆的門留記號並列 warning');
+ok(R('r_G1').kind === 'grille' && R('r_L1').kind === 'low' && R('r_Q1').glass === true, '三種欄杆 kind 與 glass');
+ok(R('r_L1').thick === 15 && R('r_G1').thick === 8 && R('r_Q1').thick === 6 && R('r_G1').h === 110, '欄杆厚度依種類');
+ok(R('r_G1').a[1] === 240 && R('r_G1').b[1] === 25, '格柵翻 y');
 const col = sc2.blocks[0];
-ok(col.x === 685 && col.y === -335 && col.w === 30 && col.d === 30 && col.h === 300, '柱子對角順序不固定也算對');
+ok(col.id === 'b_C1' && col.x === 685 && col.y === -335 && col.w === 30 && col.d === 30 && col.h === 300 && !col.approx, '柱子對角順序不固定也算對');
 const z = sc2.zones[0];
-ok(z.name === '花台' && z.poly[0][0] === 240 && z.poly[0][1] === -120 && z.poly[2][0] === 300 && z.poly[2][1] === -40, '植栽區取最小最大值');
-ok(z.real && z.real.w === 60 && z.real.d === 90, '植栽區記下輸入寬深');
-ok(wb.warnings.some(w => w.kind === 'real_mismatch' && w.ref === z.id && /差 10 公分/.test(w.text)), '植栽區深差 10 公分列 warning');
-ok(!wb.warnings.some(w => w.kind === 'real_mismatch' && w.ref === z.id && w.text.indexOf('寬') >= 0), '寬相同不列 warning');
-ok(sc2.walls[1].real.len === 520 && wb.warnings.some(w => w.ref === 'w2' && /差 20 公分/.test(w.text)), '牆長差 20 公分列 warning');
-ok(rails[1].real.len === 503 && !wb.warnings.some(w => w.ref === rails[1].id), '差 3 公分不列 warning');
-ok(sc2.walls[1].b[0] === 715, '有輸入尺寸也不縮放幾何');
+ok(z.id === 'z_P1' && z.name === '花台' && z.poly[0][0] === 240 && z.poly[0][1] === -120 && z.poly[2][0] === 300 && z.poly[2][1] === -40, '植栽區取最小最大值');
+ok(z.real.w === 60 && z.real.d === 90 && wb.warnings.some(w => w.ref === 'z_P1' && /差 10 公分/.test(w.text)) && !wb.warnings.some(w => w.ref === 'z_P1' && w.text.indexOf('寬') >= 0), '植栽區深差 10 列 warning、寬相同不列');
+ok(W('w_A2').real.len === 520 && wb.warnings.some(w => w.ref === 'w_A2' && /差 20 公分/.test(w.text)) && W('w_A2').b[0] === 715, '牆長差 20 列 warning 且不縮放');
+ok(R('r_L1').real.len === 503 && !wb.warnings.some(w => w.ref === 'r_L1'), '差 3 公分不列 warning');
+// approx 與 needs
+ok(R('r_G1').approx === true && op[0].approx === true && sc2.surfaces.find(s => s.id === 's_O1').approx === true, '沒輸入尺寸的物件標 approx');
+ok(!W('w_A1').approx && !R('r_L1').approx && !sc2.surfaces.find(s => s.id === 's_V1').approx, '有輸入尺寸的不標 approx');
+const needOf = (ref, f) => wb.needs.some(n => n.ref === ref && n.fields.indexOf(f) >= 0);
+ok(needOf('r_G1', 'size') && needOf('w_A2_o_D1', 'size') && needOf('s_O1', 'size') && !needOf('w_A1', 'size'), 'needs 列出尺寸未確認');
+ok(['w_A1', 'w_A2', 'r_G1', 'r_L1', 'r_Q1', 'b_C1'].every(id => wb.needs.some(n => n.ref === id && (n.fields.indexOf('h') >= 0))) && needOf('r_L1', 'thick') && needOf('w_A2_o_D1', 'sill') && needOf('underlay', 'src') && needOf('views', 'views'), 'needs 列出預設值與要補的資料');
 ok(sc2.surfaces.length === 2 && sc2.surfaces[1].covered === true && !sc2.surfaces[0].covered, '露天與有頂區轉 surfaces');
 ok(JSON.stringify(sc2.floor) === JSON.stringify([[215, -360], [715, -360], [715, -25], [215, -25]]), '地板用露天與有頂區的外框');
-ok(wb.warnings.some(w => w.kind === 'floor_bbox'), '多個區域時提醒地板是外框');
 const ann = sc2.meta.annotations;
-ok(ann.length === 2 && ann[0].cat === 'dim' && ann[0].a[1] === -400 && ann[0].real === 500 && ann[1].label === '水龍頭' && ann[1].t === 3, '尺寸線與文字放 annotations');
-ok(sc2.underlay.src === '' && sc2.underlay.x0 === -100 && sc2.underlay.x1 === 900 && sc2.underlay.y1 === 300 && sc2.underlay.y0 === -500, '底圖範圍翻 y、高 = 寬 x 高寬比');
-const needIds = wb.needs.map(n => n.ref);
-ok(['w1', 'w2', 'r1', 'r2', 'r3', 'b1', 'w2_o1', 'underlay', 'views', 'potTypes'].every(id => needIds.indexOf(id) >= 0), 'needs 列出用預設值的物件與要補的資料');
-ok(wb.needs.find(n => n.ref === 'w2_o1').fields.join() === 'kind,sill,head', '開口 needs 列出窗台與頂高');
-const wb2 = G.fromWhiteboard({ name: 'x' }, [{ cat: 'wall', x1: 0, y1: 0, x2: 1, y2: 0 }, { cat: 'low', x1: 0, y1: 2, x2: 1, y2: 2 }], { wallHeight: 260, railHeight: 100 });
-ok(wb2.scene.walls[0].h === 260 && wb2.scene.railings[0].h === 100, '預設值可傳入');
+ok(ann.length === 3 && ann[0].srcId === 'N1' && ann[0].a[1] === -400 && ann[0].real === 500 && !ann[0].approx && ann[1].approx === true && ann[2].label === '水龍頭' && ann[2].t === 3, '尺寸線與文字放 annotations');
+ok(wb.warnings.some(w => w.kind === 'dim_label_mismatch' && w.srcId === 'N2') && !wb.warnings.some(w => w.kind === 'dim_label_mismatch' && w.srcId === 'N1'), '尺寸線文字跟長度不符列 warning');
+ok(sc2.underlay.src === '' && sc2.underlay.opacity === 0.55 && sc2.underlay.x0 === -100 && sc2.underlay.x1 === 900 && sc2.underlay.y1 === 300 && sc2.underlay.y0 === -450, '底圖缺高寬比用 0.75、範圍翻 y');
+ok(wb.warnings.some(w => w.kind === 'zero_length' && w.srcId === 'Z0') && !sc2.walls.some(w => w.srcId === 'Z0'), '零長度的線略過並列 warning');
+ok(G.parseLen('500cm') === 500 && G.parseLen('3.2') === 320 && G.parseLen('1200mm') === 120 && G.parseLen('水龍頭') === null, 'parseLen');
+// 以 id 為鍵的物件、多畫一道牆再轉，原有 id 不變
+const asObj = {}; ITEMS.forEach(it => { const c = Object.assign({}, it); delete c.id; asObj[it.id] = c; });
+const wbo = G.fromWhiteboard({ name: 'x' }, asObj);
+ok(wbo.scene.walls.some(w => w.id === 'w_A2' && w.srcId === 'A2'), '物件清單是以 id 為鍵的物件也帶 srcId');
+const wbMore = G.fromWhiteboard({ name: 'x' }, [{ id: 'NEW', cat: 'wall', x1: 0, y1: 0, x2: 1, y2: 0 }].concat(ITEMS));
+const ids = a => a.map(x => x.id).sort().join();
+ok(ids(wbMore.scene.walls.filter(w => w.srcId !== 'NEW')) === ids(sc2.walls) && ids(wbMore.scene.railings) === ids(sc2.railings) && wbMore.scene.walls.find(w => w.id === 'w_A2').openings[0].id === 'w_A2_o_D1', '多加一道牆再轉，原有 id 不變');
+// 門三種漏接
+const mg = G.fromWhiteboard({}, [
+  { id: 'a', cat: 'wall', x1: 0, y1: 0, x2: 2, y2: 0, real: 2 },
+  { id: 'd', cat: 'door', x1: 2.01, y1: 0, x2: 3, y2: 0 },
+  { id: 'b', cat: 'wall', x1: 3, y1: 0.02, x2: 5, y2: 0.02 }
+]);
+ok(mg.scene.walls.length === 1 && mg.scene.walls[0].id === 'w_a' && mg.scene.walls[0].srcIds.join() === 'a,d,b' && mg.scene.walls[0].openings.length === 1 && mg.scene.walls[0].openings[0].from === 201 && mg.scene.walls[0].openings[0].to === 300 && mg.warnings.some(w => w.kind === 'merged_wall'), '牆門牆共線相接併成一道牆');
+const nomg = G.fromWhiteboard({}, [
+  { id: 'a', cat: 'wall', x1: 0, y1: 0, x2: 2, y2: 0 },
+  { id: 'd', cat: 'door', x1: 2, y1: 0, x2: 3, y2: 0 },
+  { id: 'b', cat: 'wall', x1: 3, y1: 0.1, x2: 5, y2: 0.1 }
+]);
+ok(nomg.scene.walls.length === 2 && !nomg.warnings.some(w => w.kind === 'merged_wall'), '不共線（差 10 公分）不併');
+const sl = G.fromWhiteboard({}, [
+  { id: 'w', cat: 'wall', x1: 0, y1: 0, x2: 4, y2: 3 },
+  { id: 'd', cat: 'door', x1: 0.8, y1: 0.66, x2: 2.4, y2: 1.86 }
+]);
+const so = sl.scene.walls[0].openings;
+ok(so.length === 1 && so[0].from === 103.5 && so[0].to === 303.5 && sl.warnings.some(w => w.kind === 'door_offset'), '斜牆上偏 4 到 6 公分的門投影到牆上並列偏移（' + (so[0] && so[0].from) + '、' + (so[0] && so[0].to) + '）');
+const sp = G.fromWhiteboard({}, [
+  { id: 'a', cat: 'wall', x1: 0, y1: 0, x2: 2, y2: 0 },
+  { id: 'b', cat: 'wall', x1: 2, y1: 0, x2: 4, y2: 0.1 },
+  { id: 'd', cat: 'door', x1: 1.5, y1: 0, x2: 3, y2: 0.05 }
+]);
+const oa = sp.scene.walls.find(w => w.id === 'w_a').openings, ob = sp.scene.walls.find(w => w.id === 'w_b').openings;
+ok(oa.length === 1 && ob.length === 1 && oa[0].from === 150 && oa[0].to === 200 && oa[0].noJamb.join() === 'to' && ob[0].from === 0 && Math.abs(ob[0].to - 100) <= 1 && ob[0].noJamb.join() === 'from' && sp.warnings.some(w => w.kind === 'door_split'), '一樘門跨兩道牆各得一段、接縫 noJamb');
+// 牆線基準 center 與 face
+const base = [{ id: 'w', cat: 'wall', x1: 0, y1: 0, x2: 4, y2: 0 }, { id: 'o', cat: 'open', x1: 0, y1: 0, x2: 4, y2: 2 }];
+const c1 = G.fromWhiteboard({}, base).scene.walls[0], f1 = G.fromWhiteboard({}, base, { wallLine: 'face' }).scene.walls[0];
+ok(c1.a[1] === 0 && f1.a[1] === 10 && f1.b[1] === 10, 'face 時牆中心線往遠離地板的一側退半個牆厚（' + f1.a[1] + '）');
+const f2 = G.fromWhiteboard({}, [{ id: 'w', cat: 'wall', x1: 0, y1: 0, x2: 4, y2: 0 }], { wallLine: 'face' });
+ok(f2.scene.walls[0].a[1] === 0 && f2.warnings.some(w => w.kind === 'wall_line_center'), '沒有地板區域時維持中心線並列 warning');
+const wb2 = G.fromWhiteboard({ name: 'x' }, [{ cat: 'wall', x1: 0, y1: 0, x2: 1, y2: 0 }, { cat: 'low', x1: 0, y1: 2, x2: 1, y2: 2 }], { wallHeight: 260, railHeight: 100, railThick: { low: 12 } });
+ok(wb2.scene.walls[0].h === 260 && wb2.scene.railings[0].h === 100 && wb2.scene.railings[0].thick === 12 && wb2.scene.walls[0].id === 'w1', '預設值可傳入、沒有原 id 時依序編號');
 ok(JSON.stringify(wb2.scene.floor) === JSON.stringify([[0, -200], [100, -200], [100, 0], [0, 0]]) && wb2.needs.some(n => n.ref === 'floor'), '沒有區域時地板用所有物件外框');
 ok(G.fromWhiteboard({}, [{ cat: 'wall', x1: 0.123, y1: 0, x2: 1, y2: 0 }]).scene.walls[0].a[0] === 12.5, '座標四捨五入到 0.5 公分');
 

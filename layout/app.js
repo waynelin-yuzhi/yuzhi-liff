@@ -152,7 +152,7 @@ async function demoApi() {
 // ---------- 狀態 ----------
 const S = {
   api: null, scene: null, pots: [], openPots: [], savedKey: '', baseRev: 0, savedPots: [],
-  sel: null, viewA: null, viewB: null, dual: false, snap: true, underlay: true,
+  sel: null, viewA: null, viewB: null, dual: false, snap: true, underlay: true, showDims: window.innerWidth >= 900,
   meas: [], vb: null, saving: false, three: null
 };
 window.__layout = S;
@@ -170,15 +170,15 @@ function setStatus() {
 window.addEventListener('beforeunload', e => { if (S.scene && isDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- 版面 ----------
-let planSvg, gUnder, gStatic, gDyn, selBox, chkBox, cvWrap, canvas, labA, labB, vbtns, selB, dualChk;
+let planSvg, gUnder, gStatic, gAnno, gDyn, selBox, chkBox, cvWrap, canvas, labA, labB, vbtns, selB, dualChk;
 
 function buildLayout() {
   app.textContent = '';
   const wrap = el('main', { class: 'wrap' });
   const plan = el('section', { class: 'plan box' });
   planSvg = sv('svg', { role: 'img', 'aria-label': '俯視平面圖' });
-  gUnder = sv('g'); gStatic = sv('g'); gDyn = sv('g');
-  planSvg.append(gUnder, gStatic, gDyn);
+  gUnder = sv('g'); gStatic = sv('g'); gAnno = sv('g', { 'pointer-events': 'none' }); gDyn = sv('g');
+  planSvg.append(gUnder, gStatic, gAnno, gDyn);
   plan.appendChild(planSvg);
   const tools = el('div', { class: 'tools' });
   tools.appendChild(el('button', { type: 'button', onclick: () => zoomBy(1 / 1.4) }, '放大'));
@@ -196,6 +196,11 @@ function buildLayout() {
     ul.append(uc, document.createTextNode('底圖'));
     tools.appendChild(ul);
   }
+  const dimL = el('label'), dimC = el('input', { type: 'checkbox' });
+  dimC.checked = S.showDims;
+  dimC.addEventListener('change', () => { S.showDims = dimC.checked; drawAnno(); });
+  dimL.append(dimC, document.createTextNode('顯示尺寸'));
+  tools.appendChild(dimL);
   tools.appendChild(el('span', { class: 'hint' }, '單位公分｜兩指或滾輪縮放'));
   plan.appendChild(tools);
 
@@ -356,10 +361,63 @@ function drawViews(g) {
   });
 }
 
+// 標註層：只畫不接收指標，畫在盆與量測線底下，不影響拖盆、量測、存檔。
+function polyBox(poly) {
+  const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+}
+function annoText(g, x, y, txt, col, angDeg) {
+  const fs = px(10);
+  let a = angDeg || 0;
+  if (a > 90) a -= 180; else if (a < -90) a += 180;
+  g.appendChild(sv('text', { x, y: -y, 'font-size': fs, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: col || '#6B675E', transform: 'rotate(' + (-a) + ' ' + x + ' ' + (-y) + ')', 'paint-order': 'stroke', stroke: '#FBF9F4', 'stroke-width': px(2.5) }, txt));
+}
+function sideLabel(g, a, b, txt, off, col) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+  annoText(g, (a[0] + b[0]) / 2 + nx * off, (a[1] + b[1]) / 2 + ny * off, txt, col, Math.atan2(dy, dx) * 180 / Math.PI);
+}
+function lenText(v, approx) { return (approx ? '約 ' : '') + Math.round(v); }
+function drawAnno() {
+  const g = gAnno, sc = S.scene;
+  if (!g || !sc || !S.vb) return;
+  g.textContent = '';
+  const meta = sc.meta || {};
+  (meta.annotations || []).forEach(an => {
+    if (an.cat === 'note') { annoText(g, an.a[0], an.a[1], an.label || '', '#1B1A17'); return; }
+    if (an.cat !== 'dim' || !S.showDims) return;
+    const dx = an.b[0] - an.a[0], dy = an.b[1] - an.a[1], L = Math.hypot(dx, dy) || 1, nx = -dy / L * px(5), ny = dx / L * px(5);
+    const st = { stroke: '#6B675E', 'stroke-width': px(1) };
+    g.appendChild(sv('line', Object.assign({ x1: an.a[0], y1: -an.a[1], x2: an.b[0], y2: -an.b[1] }, st)));
+    [an.a, an.b].forEach(p => g.appendChild(sv('line', Object.assign({ x1: p[0] - nx, y1: -(p[1] - ny), x2: p[0] + nx, y2: -(p[1] + ny) }, st))));
+    sideLabel(g, an.a, an.b, an.label || lenText(an.real != null ? an.real : L, an.real == null), px(8), '#1B1A17');
+  });
+  (sc.marks || []).forEach(m => {
+    g.appendChild(sv('line', { x1: m.a[0], y1: -m.a[1], x2: m.b[0], y2: -m.b[1], stroke: '#B85A3D', 'stroke-width': px(2), 'stroke-dasharray': px(5) + ' ' + px(3) }));
+    sideLabel(g, m.a, m.b, (m.name || '開口') + '（沒對到牆）', px(9), '#B85A3D');
+  });
+  if (!S.showDims) return;
+  (sc.walls || []).forEach(w => {
+    const L = w.real && w.real.len != null ? w.real.len : Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
+    sideLabel(g, w.a, w.b, lenText(L, w.approx), (w.thick || 20) / 2 + px(8));
+  });
+  (sc.railings || []).forEach(r => {
+    const L = r.real && r.real.len != null ? r.real.len : Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]);
+    sideLabel(g, r.a, r.b, lenText(L, r.approx), -((r.thick || 5) / 2 + px(8)));
+  });
+  const area = (o, poly) => {
+    const b = polyBox(poly), w = o.real && o.real.w != null ? o.real.w : b.x1 - b.x0, d = o.real && o.real.d != null ? o.real.d : b.y1 - b.y0;
+    annoText(g, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (o.approx ? '約 ' : '') + Math.round(w) + ' x ' + Math.round(d));
+  };
+  (sc.zones || []).forEach(z => { if (z.poly && z.poly.length >= 3) area(z, z.poly); });
+  (sc.surfaces || []).forEach(f => { if ((f.srcId != null || f.approx || f.real) && f.poly && f.poly.length >= 3) area(f, f.poly); });
+  (sc.blocks || []).forEach(b => area(b, G.rectCorners(b.x, b.y, b.w, b.d, b.rot)));
+}
+
 function drawPlan() {
   if (!S.vb) return;
   if (S.meas.length !== S.pots.length) S.meas = G.measureAll(S.scene, S.pots);
   drawStatic();
+  drawAnno();
   drawDyn();
 }
 
