@@ -43,6 +43,12 @@ const DEMO_SCENE = {
 const qs = new URLSearchParams(location.search);
 const app = document.getElementById('app');
 const $ = id => document.getElementById(id);
+// 手機或窄螢幕（含橫拿的手機）才放大可按範圍、加距離列；桌機滑鼠版面不變。
+const TOUCH_MQ = window.matchMedia('(max-width:899px), (pointer:coarse)');
+function touchUI() { return TOUCH_MQ.matches; }
+function syncTouchClass() { document.body.classList.toggle('touch', touchUI()); }
+syncTouchClass();
+TOUCH_MQ.addEventListener('change', () => { syncTouchClass(); if (S.scene && S.vb) { drawPlan(); drawReadout(); } });
 
 function el(tag, attrs, text) {
   const e = document.createElement(tag);
@@ -62,7 +68,7 @@ function sv(tag, attrs, text) {
 }
 function fmt(v) { const r = G.roundHalf(v); return (Number.isInteger(r) ? String(r) : r.toFixed(1)); }
 function fmtGap(v) { return v == null ? '' : String(Math.round(v)); }
-function full(msg) { app.textContent = ''; app.appendChild(el('div', { class: 'full' }, msg)); }
+function full(msg) { $('acts').hidden = true; app.textContent = ''; app.appendChild(el('div', { class: 'full' }, msg)); }
 
 function toast(msg, bad) {
   const t = el('div', { class: 'toast' + (bad ? ' bad' : '') }, msg);
@@ -152,7 +158,7 @@ async function demoApi() {
 // ---------- 狀態 ----------
 const S = {
   api: null, scene: null, pots: [], openPots: [], savedKey: '', baseRev: 0, savedPots: [],
-  sel: null, viewA: null, viewB: null, dual: false, snap: true, underlay: true, showDims: window.innerWidth >= 900,
+  sel: null, viewA: null, viewB: null, dual: false, snap: true, underlay: true, showDims: !touchUI(),
   meas: [], vb: null, saving: false, three: null
 };
 window.__layout = S;
@@ -170,7 +176,7 @@ function setStatus() {
 window.addEventListener('beforeunload', e => { if (S.scene && isDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- 版面 ----------
-let planSvg, gUnder, gStatic, gAnno, gDyn, selBox, chkBox, cvWrap, canvas, labA, labB, vbtns, selB, dualChk;
+let readout, planSvg, gUnder, gStatic, gAnno, gDyn, selBox, chkBox, cvWrap, canvas, labA, labB, vbtns, selB, dualChk;
 
 function buildLayout() {
   app.textContent = '';
@@ -180,6 +186,8 @@ function buildLayout() {
   gUnder = sv('g'); gStatic = sv('g'); gAnno = sv('g', { 'pointer-events': 'none' }); gDyn = sv('g');
   planSvg.append(gUnder, gStatic, gAnno, gDyn);
   plan.appendChild(planSvg);
+  readout = el('div', { class: 'readout', 'aria-live': 'polite' });
+  plan.appendChild(readout);
   const tools = el('div', { class: 'tools' });
   tools.appendChild(el('button', { type: 'button', onclick: () => zoomBy(1 / 1.4) }, '放大'));
   tools.appendChild(el('button', { type: 'button', onclick: () => zoomBy(1.4) }, '縮小'));
@@ -250,6 +258,8 @@ function fitPlan() {
   const b = G.sceneBounds(S.scene), pad = Math.max(30, (b.maxX - b.minX) * 0.04);
   const w = planSvg.clientWidth || 600;
   if (!planH) planH = Math.round(Math.max(180, Math.min(window.innerWidth < 900 ? 420 : 560, w * (b.maxY - b.minY + pad * 2) / (b.maxX - b.minX + pad * 2))));
+  // 橫拿手機時畫面矮，俯視圖加距離列要在一個畫面內看得到。
+  if (touchUI()) planH = Math.min(planH, Math.max(180, window.innerHeight - 170));
   planSvg.style.height = planH + 'px';
   let vw = b.maxX - b.minX + pad * 2, vh = b.maxY - b.minY + pad * 2;
   const ar = w / planH;
@@ -432,9 +442,18 @@ function drawDyn() {
     const grp = sv('g', { 'data-id': p.id, style: 'cursor:grab' });
     if (p.plant && p.plant.w) grp.appendChild(sv('circle', { cx: p.x, cy: -p.y, r: p.plant.w / 2, fill: '#7C9468', 'fill-opacity': 0.12, stroke: '#7C9468', 'stroke-opacity': 0.6, 'stroke-width': px(1), 'stroke-dasharray': px(3) + ' ' + px(2) }));
     grp.appendChild(sv('circle', { cx: p.x, cy: -p.y, r, fill: warn ? '#B85A3D' : '#6B5444', stroke: sel ? '#1B1A17' : '#fff', 'stroke-width': px(sel ? 3 : 1.5) }));
-    grp.appendChild(sv('circle', { cx: p.x, cy: -p.y, r: Math.max(r, px(18)), fill: 'transparent', class: 'hit' }));
-    const fs = Math.min(r * 1.1, px(13));
-    grp.appendChild(sv('text', { x: p.x, y: -p.y + fs * 0.36, 'font-size': fs, 'text-anchor': 'middle', fill: '#fff', 'font-weight': 600, 'pointer-events': 'none' }, p.label));
+    grp.appendChild(sv('circle', { cx: p.x, cy: -p.y, r: hitR(p), fill: 'transparent', class: 'hit' }));
+    if (touchUI()) {
+      const rPx = r * svgPxPerUnit(), fsPx = Math.max(11, Math.min(rPx * 1.1, 13)), fs = px(fsPx);
+      if (G.labelPlacement(rPx, fsPx, String(p.label).length) === 'in') {
+        grp.appendChild(sv('text', { x: p.x, y: -p.y + fs * 0.36, 'font-size': fs, 'text-anchor': 'middle', fill: '#fff', 'font-weight': 600, 'pointer-events': 'none' }, p.label));
+      } else {
+        grp.appendChild(sv('text', { x: p.x + r + px(3), y: -p.y - r - px(1), 'font-size': fs, 'text-anchor': 'start', fill: '#1B1A17', 'font-weight': 600, 'paint-order': 'stroke', stroke: '#fff', 'stroke-width': px(3), 'pointer-events': 'none' }, p.label));
+      }
+    } else {
+      const fs = Math.min(r * 1.1, px(13));
+      grp.appendChild(sv('text', { x: p.x, y: -p.y + fs * 0.36, 'font-size': fs, 'text-anchor': 'middle', fill: '#fff', 'font-weight': 600, 'pointer-events': 'none' }, p.label));
+    }
     g.appendChild(grp);
   });
   const i = S.pots.findIndex(p => p.id === S.sel);
@@ -443,6 +462,8 @@ function drawDyn() {
     const line = (from, to, txt, bad) => {
       const col = bad ? '#B85A3D' : '#1B1A17';
       g.appendChild(sv('line', { x1: from[0], y1: -from[1], x2: to[0], y2: -to[1], stroke: col, 'stroke-width': px(1.5), 'stroke-dasharray': px(4) + ' ' + px(2) }));
+      // 手機上數字改寫在俯視圖下方的距離列，圖上只畫線，免得蓋到盆編號。
+      if (touchUI()) return;
       const mx = (from[0] + to[0]) / 2, my = (from[1] + to[1]) / 2;
       const t = sv('text', { x: mx + px(4), y: -my - px(3), 'font-size': px(12), fill: col, 'font-weight': 600, 'paint-order': 'stroke', stroke: '#fff', 'stroke-width': px(3) }, txt);
       g.appendChild(t);
@@ -452,6 +473,29 @@ function drawDyn() {
     if (m.railing) line(edge(m.railing.q), m.railing.q, fmtGap(m.railing.gap), m.railing.bad);
     if (m.pot) line(m.pot.from, m.pot.q, fmtGap(m.pot.gap), m.pot.bad);
   }
+}
+
+// 手機上可按範圍至少 44px 寬（半徑 22px），桌機維持 36px。
+function hitR(p) { return Math.max(typeOf(p.type).d / 2, px(touchUI() ? 22 : 18)); }
+
+function drawReadout() {
+  if (!readout) return;
+  readout.textContent = '';
+  const i = S.pots.findIndex(p => p.id === S.sel), m = S.meas[i];
+  if (i < 0 || !m) { readout.appendChild(el('span', { class: 'muted' }, '點盆可拖曳，這裡會顯示距離')); return; }
+  const items = [];
+  if (m.wall) items.push(['離牆', m.wall.gap, m.wall.bad]);
+  if (m.railing) items.push(['離欄杆', m.railing.gap, m.railing.bad]);
+  if (m.pot) items.push(['離 ' + m.pot.label + ' 號', m.pot.gap, m.pot.bad]);
+  if (m.block && m.block.bad) items.push(['離' + (m.block.name || '物件'), m.block.gap, true]);
+  m.zones.filter(z => z.bad).forEach(z => items.push([z.gap < 0 ? '壓進' + z.name : '離' + z.name, z.gap, true]));
+  if (m.floorBad) items.push(['超出地板', -m.inFloor, true]);
+  readout.appendChild(el('b', null, S.pots[i].label + ' 號'));
+  items.forEach(([name, gap, bad]) => {
+    const it = el('span', { class: 'ri' + (bad ? ' warn' : '') }, name + ' ');
+    it.appendChild(el('b', null, fmtGap(gap)));
+    readout.appendChild(it);
+  });
 }
 
 // 拖曳、平移、縮放
@@ -475,9 +519,16 @@ function bindPlanInput() {
       return;
     }
     if (blocked) return;
-    const hitG = e.target.closest && e.target.closest('g[data-id]');
-    if (hitG) {
-      const id = hitG.getAttribute('data-id'), p = S.pots.find(q => q.id === id);
+    let id = null;
+    if (touchUI() || e.pointerType === 'touch') {
+      const sp = toSvg(e.clientX, e.clientY);
+      id = G.pickPot(S.pots, [sp[0], -sp[1]], hitR);
+    } else {
+      const hitG = e.target.closest && e.target.closest('g[data-id]');
+      if (hitG) id = hitG.getAttribute('data-id');
+    }
+    if (id) {
+      const p = S.pots.find(q => q.id === id);
       S.sel = id;
       drag = { id, sx: e.clientX, sy: e.clientY, x0: p.x, y0: p.y, active: false };
       update(false);
@@ -681,6 +732,7 @@ async function init3D() {
 function update(changed) {
   S.meas = G.measureAll(S.scene, S.pots);
   drawDyn();
+  drawReadout();
   drawSel();
   drawChecks();
   setStatus();
@@ -802,6 +854,7 @@ async function main() {
     $('title').textContent = (S.scene.name || '盆位調整');
     document.title = (S.scene.name || '盆位調整') + ' ｜ 植間設計';
     buildLayout();
+    $('acts').hidden = false;
     fitPlan();
     drawUnderlay();
     drawPlan();

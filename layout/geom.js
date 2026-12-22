@@ -520,7 +520,25 @@
     return 2 * Math.atan(Math.tan(v / 2) * aspect) * 180 / Math.PI;
   }
 
+  // 點選盆：落點在可按半徑內的盆裡，選圓心最近的那一盆（可按範圍重疊時不看誰後畫）。
+  // radiusOf(pot) 回傳該盆可按半徑；都不在範圍內回傳 null。
+  function pickPot(pots, pt, radiusOf) {
+    var best = null, bestD = Infinity;
+    (pots || []).forEach(function (p) {
+      var d = hypot(pt[0] - p.x, pt[1] - p.y);
+      if (d <= radiusOf(p) && d < bestD) { best = p.id; bestD = d; }
+    });
+    return best;
+  }
+
+  // 盆編號要畫在盆裡還是盆外：盆的螢幕直徑放不下編號就畫在外面。
+  function labelPlacement(rPx, fontPx, chars) {
+    var need = fontPx * (0.62 * Math.max(1, chars || 1) + 0.5);
+    return rPx * 2 >= need ? 'in' : 'out';
+  }
+
   return {
+    pickPot: pickPot, labelPlacement: labelPlacement,
     roundHalf: roundHalf, snapTo: snapTo, segClosest: segClosest, pointInPoly: pointInPoly,
     circlePolyGap: circlePolyGap, circleInsideMargin: circleInsideMargin, wallDir: wallDir, wallPoly: wallPoly,
     rectCorners: rectCorners, potType: potType, potRadius: potRadius, wallAlongPoint: wallAlongPoint,

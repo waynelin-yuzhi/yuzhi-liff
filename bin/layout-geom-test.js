@@ -25,6 +25,15 @@ ok(s[0] === 100 && s[1] === 200, 'worldToScreen 翻 y');
 const w = G.screenToWorld(view, s[0], s[1]);
 ok(w[0] === 150 && w[1] === 400, 'screenToWorld 來回一致');
 
+// 點選盆：可按範圍重疊時選圓心最近的
+const pk = [{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 30, y: 0 }];
+const r22 = () => 22;
+ok(G.pickPot(pk, [10, 0], r22) === 'a', 'pickPot 重疊時選近的（前面那盆）');
+ok(G.pickPot(pk, [20, 0], r22) === 'b', 'pickPot 重疊時選近的（後面那盆）');
+ok(G.pickPot(pk, [15, 30], r22) === null, 'pickPot 範圍外回 null');
+ok(G.pickPot(pk, [-21, 0], p => p.id === 'a' ? 22 : 5) === 'a', 'pickPot 依各盆半徑');
+ok(G.labelPlacement(20, 11, 1) === 'in' && G.labelPlacement(5, 11, 1) === 'out' && G.labelPlacement(8, 11, 2) === 'out', 'labelPlacement');
+
 // 幾何
 near(G.segClosest([5, 5], [0, 0], [10, 0]).d, 5, 0.001, 'segClosest 垂足');
 near(G.segClosest([15, 0], [0, 0], [10, 0]).d, 5, 0.001, 'segClosest 端點');
