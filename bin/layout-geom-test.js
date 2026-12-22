@@ -85,6 +85,22 @@ ok(G.potsKey([{ id: 'a', label: 'a', type: 'A', x: 1, y: 2 }]) === G.potsKey([{ 
 ok(G.diffNote(pots([{ type: 'A', x: 1, y: 1 }, { type: 'A', x: 5, y: 5 }]), pots([{ type: 'A', x: 1, y: 1 }, { type: 'A', x: 6, y: 5 }])) === '移動 2 號', 'diffNote');
 ok(G.diffNote(pots([{ type: 'A', x: 1, y: 1 }]), pots([{ type: 'A', x: 1, y: 1 }])) === '位置沒變', 'diffNote 沒變');
 
+ok(G.diffNote(pots([{ type: 'A', x: 1, y: 1 }, { type: 'A', x: 5, y: 5 }]), pots([{ type: 'A', x: 1, y: 1 }])) === '移除 2 號', 'diffNote 移除');
+
+// 判斷旗標跟警示同一套標準（容差 0.01）
+P = pots([{ type: 'A', x: 100, y: 150 }, { type: 'B', x: 159.995, y: 150 }]);
+m = G.measurePot(scene, P, 0);
+ok(m.pot.bad === false && !m.warn.some(x => x.kind === 'pot'), '差 0.005 在容差內：不標不足也不警示');
+P = pots([{ type: 'A', x: 100, y: 150 }, { type: 'B', x: 159.9, y: 150 }]);
+m = G.measurePot(scene, P, 0);
+ok(m.pot.bad === true && m.warn.some(x => x.kind === 'pot'), '差 0.1 超過容差：同時標不足與警示');
+P = pots([{ type: 'A', x: 300, y: 119.995 }]);
+m = G.measurePot(scene, P, 0);
+ok(m.zones[0].bad === false && !m.warn.some(x => x.kind === 'zone'), '走道容差一致');
+P = pots([{ type: 'A', x: 29.995, y: 150 }]);
+m = G.measurePot(scene, P, 0);
+ok(m.floorBad === false && m.wall.bad === false && m.warn.length === 0, '地板與牆容差一致');
+
 // 網址 hash
 ok(G.validHash('a'.repeat(24)) && G.validHash('0123456789abcdef'.repeat(4)), 'validHash 合法');
 ok(!G.validHash('A'.repeat(24)) && !G.validHash('a'.repeat(23)) && !G.validHash('a'.repeat(65)) && !G.validHash('g'.repeat(30)), 'validHash 擋掉不合法');

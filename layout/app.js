@@ -380,7 +380,7 @@ function drawDyn() {
   });
   const i = S.pots.findIndex(p => p.id === S.sel);
   if (i >= 0 && S.meas[i]) {
-    const m = S.meas[i], p = S.pots[i], c = [p.x, p.y], rules = sc.rules || {};
+    const m = S.meas[i], p = S.pots[i], c = [p.x, p.y];
     const line = (from, to, txt, bad) => {
       const col = bad ? '#B85A3D' : '#1B1A17';
       g.appendChild(sv('line', { x1: from[0], y1: -from[1], x2: to[0], y2: -to[1], stroke: col, 'stroke-width': px(1.5), 'stroke-dasharray': px(4) + ' ' + px(2) }));
@@ -389,9 +389,9 @@ function drawDyn() {
       g.appendChild(t);
     };
     const edge = q => { const d = Math.hypot(q[0] - c[0], q[1] - c[1]) || 1; return [c[0] + (q[0] - c[0]) / d * m.r, c[1] + (q[1] - c[1]) / d * m.r]; };
-    if (m.wall) line(edge(m.wall.q), m.wall.q, fmtGap(m.wall.gap), m.wall.gap < (Number(rules.minWallGap) || 0));
-    if (m.railing) line(edge(m.railing.q), m.railing.q, fmtGap(m.railing.gap), m.railing.gap < (Number(rules.minRailGap) || 0));
-    if (m.pot) line(m.pot.from, m.pot.q, fmtGap(m.pot.gap), m.pot.gap < Math.max(0, Number(rules.minPotGap) || 0));
+    if (m.wall) line(edge(m.wall.q), m.wall.q, fmtGap(m.wall.gap), m.wall.bad);
+    if (m.railing) line(edge(m.railing.q), m.railing.q, fmtGap(m.railing.gap), m.railing.bad);
+    if (m.pot) line(m.pot.from, m.pot.q, fmtGap(m.pot.gap), m.pot.bad);
   }
 }
 
@@ -399,20 +399,28 @@ function drawDyn() {
 function bindPlanInput() {
   const ptrs = new Map();
   let drag = null, pan = null, pinch = null;
+  let blocked = false;
+  const DRAG_PX = 4;
   planSvg.addEventListener('pointerdown', e => {
     ptrs.set(e.pointerId, [e.clientX, e.clientY]);
     try { planSvg.setPointerCapture(e.pointerId); } catch (err) { /* 合成事件沒有真的指標 */ }
-    if (ptrs.size === 2) {
-      drag = null; pan = null;
+    if (ptrs.size >= 2) {
+      // 第二指落下：取消拖盆並放回起點，改成縮放；手指全放開前不再拖盆或平移。
+      if (drag && drag.active) {
+        const p = S.pots.find(q => q.id === drag.id);
+        if (p) { p.x = drag.x0; p.y = drag.y0; update(true); }
+      }
+      drag = null; pan = null; blocked = true;
       const [a, b] = [...ptrs.values()];
       pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), vb: Object.assign({}, S.vb), mid: toSvg((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) };
       return;
     }
+    if (blocked) return;
     const hitG = e.target.closest && e.target.closest('g[data-id]');
     if (hitG) {
-      const id = hitG.getAttribute('data-id'), p = S.pots.find(q => q.id === id), sp = toSvg(e.clientX, e.clientY);
+      const id = hitG.getAttribute('data-id'), p = S.pots.find(q => q.id === id);
       S.sel = id;
-      drag = { id, dx: p.x - sp[0], dy: p.y + sp[1], moved: false };
+      drag = { id, sx: e.clientX, sy: e.clientY, x0: p.x, y0: p.y, active: false };
       update(false);
       e.preventDefault();
     } else {
@@ -435,11 +443,15 @@ function bindPlanInput() {
       schedule(() => drawPlan());
       return;
     }
+    if (blocked) return;
     if (drag) {
-      const sp = toSvg(e.clientX, e.clientY), p = S.pots.find(q => q.id === drag.id);
-      const step = S.snap ? 5 : 0;
-      const nx = G.snapTo(sp[0] + drag.dx, step), ny = G.snapTo(-sp[1] + drag.dy, step);
-      if (nx !== p.x || ny !== p.y) { p.x = nx; p.y = ny; drag.moved = true; schedule(() => update(true)); }
+      if (!drag.active && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < DRAG_PX) return;
+      drag.active = true;
+      // 以拖曳起點的盆位為基準，只把移動量吸附，不把盆拉到固定格點。
+      const s0 = toSvg(drag.sx, drag.sy), s1 = toSvg(e.clientX, e.clientY), step = S.snap ? 5 : 0;
+      const p = S.pots.find(q => q.id === drag.id);
+      const nx = G.roundHalf(drag.x0 + G.snapTo(s1[0] - s0[0], step)), ny = G.roundHalf(drag.y0 + G.snapTo(s0[1] - s1[1], step));
+      if (p && (nx !== p.x || ny !== p.y)) { p.x = nx; p.y = ny; schedule(() => update(true)); }
     } else if (pan) {
       const k = S.vb.w / planSvg.clientWidth, ddx = e.clientX - pan.x, ddy = e.clientY - pan.y;
       if (Math.abs(ddx) + Math.abs(ddy) > 3) pan.moved = true;
@@ -450,8 +462,8 @@ function bindPlanInput() {
   const end = e => {
     ptrs.delete(e.pointerId);
     if (ptrs.size < 2) pinch = null;
-    if (pan && !pan.moved && e.type === 'pointerup' && ptrs.size === 0) { S.sel = null; update(false); }
-    if (ptrs.size === 0) { drag = null; pan = null; }
+    if (!blocked && pan && !pan.moved && e.type === 'pointerup' && ptrs.size === 0) { S.sel = null; update(false); }
+    if (ptrs.size === 0) { drag = null; pan = null; blocked = false; }
   };
   planSvg.addEventListener('pointerup', end);
   planSvg.addEventListener('pointercancel', end);
@@ -494,7 +506,7 @@ function drawSel() {
     selBox.appendChild(el('div', { class: 'muted' }, '點平面圖上的盆就能拖曳；選了之後可以用方向鍵或下面的按鈕一次移 1 公分（按住 Shift 一次 10 公分）。'));
     return;
   }
-  const p = S.pots[i], m = S.meas[i], pt = typeOf(p.type), rules = S.scene.rules || {};
+  const p = S.pots[i], m = S.meas[i], pt = typeOf(p.type);
   const head = el('div', { class: 'selhead' });
   head.appendChild(el('b', null, p.label + ' 號' + (p.plant && p.plant.name ? '｜' + p.plant.name : '')));
   head.appendChild(el('span', { class: 'muted' }, pt.name + '（口徑 ' + pt.d + '、高 ' + pt.h + '）' + (p.plant && p.plant.h ? '｜植栽離地約 ' + p.plant.h : '')));
@@ -528,12 +540,12 @@ function drawSel() {
     tr.append(el('td', null, name), el('td', { class: 'n' }, val), el('td', null, bad ? '不足' : ''));
     tb.appendChild(tr);
   };
-  if (m.wall) row('離牆' + (m.wall.name ? '（' + m.wall.name + '）' : ''), fmtGap(m.wall.gap), m.wall.gap < (Number(rules.minWallGap) || 0));
-  if (m.railing) row('離欄杆', fmtGap(m.railing.gap), m.railing.gap < (Number(rules.minRailGap) || 0));
-  if (m.pot) row('離最近的盆（' + m.pot.label + ' 號）', fmtGap(m.pot.gap), m.pot.gap < Math.max(0, Number(rules.minPotGap) || 0));
-  if (m.block) row('離' + (m.block.name || '物件'), fmtGap(m.block.gap), m.block.gap < 0);
-  m.zones.forEach(z => row(z.gap < 0 ? '壓進' + z.name : '離' + z.name, fmtGap(z.gap), z.gap < z.min));
-  if (m.inFloor != null && m.inFloor < 0) row('超出地板', fmtGap(-m.inFloor), true);
+  if (m.wall) row('離牆' + (m.wall.name ? '（' + m.wall.name + '）' : ''), fmtGap(m.wall.gap), m.wall.bad);
+  if (m.railing) row('離欄杆', fmtGap(m.railing.gap), m.railing.bad);
+  if (m.pot) row('離最近的盆（' + m.pot.label + ' 號）', fmtGap(m.pot.gap), m.pot.bad);
+  if (m.block) row('離' + (m.block.name || '物件'), fmtGap(m.block.gap), m.block.bad);
+  m.zones.forEach(z => row(z.gap < 0 ? '壓進' + z.name : '離' + z.name, fmtGap(z.gap), z.bad));
+  if (m.floorBad) row('超出地板', fmtGap(-m.inFloor), true);
   body.appendChild(tb);
   selBox.appendChild(body);
   selBox.appendChild(el('div', { class: 'muted', style: 'margin-top:6px;font-size:12px' }, '距離都是盆緣到牆面、欄杆內面或另一盆盆緣的淨距，單位公分。'));
@@ -652,6 +664,19 @@ async function doSave(force) {
     return;
   }
   setStatus();
+  if (r && r.error === 'conflict' && !force) {
+    // 可能是上一次逾時其實已經存進去：伺服器最新版跟手上要存的一樣，就當作已存。
+    let latest = null;
+    try { latest = await S.api.view(); } catch (e) { latest = null; }
+    if (latest && latest.ok === true && latest.scene && latest.rev != null && G.potsKey(latest.scene.pots || []) === G.potsKey(pots)) {
+      S.baseRev = Number(latest.rev);
+      S.savedPots = pots;
+      S.savedKey = G.potsKey(pots);
+      setStatus();
+      toast('已存第 ' + latest.rev + ' 版');
+      return;
+    }
+  }
   if (r && r.error === 'conflict') {
     const ok = await confirmBox('你打開之後，已經有人存了第 ' + (r.rev || '新') + ' 版。要用你現在的位置蓋過去嗎？', '用我的位置覆蓋', '先不要');
     if (ok) return doSave(true);
@@ -688,6 +713,10 @@ async function showVersions() {
 }
 
 async function loadRev(rev) {
+  if (isDirty()) {
+    const ok = await confirmBox('畫面上有還沒存檔的移動，載入第 ' + rev + ' 版會蓋掉這些移動。要載入嗎？', '載入第 ' + rev + ' 版', '先不要');
+    if (!ok) return;
+  }
   let r = null;
   try { r = await S.api.view(rev); } catch (e) { r = null; }
   if (!r || r.ok !== true || !r.scene) { toast('第 ' + rev + ' 版讀不到，請再試一次', true); return; }
@@ -709,14 +738,21 @@ async function main() {
   try { r = await S.api.view(); } catch (e) { r = null; }
   if (!r) { full('載入失敗，請重新整理再試一次'); return; }
   if (r.ok !== true || !r.scene) { full(r.error === 'not_found' || r.error === 'token_invalid' ? '找不到這個配置，請確認連結是否正確' : '載入失敗，請重新整理再試一次'); return; }
-  applyLoaded(r);
-  $('title').textContent = (S.scene.name || '盆位調整');
-  document.title = (S.scene.name || '盆位調整') + ' ｜ 植間設計';
-  buildLayout();
-  fitPlan();
-  drawUnderlay();
-  drawPlan();
-  update(false);
+  try {
+    applyLoaded(r);
+    $('title').textContent = (S.scene.name || '盆位調整');
+    document.title = (S.scene.name || '盆位調整') + ' ｜ 植間設計';
+    buildLayout();
+    fitPlan();
+    drawUnderlay();
+    drawPlan();
+    update(false);
+  } catch (e) {
+    S.scene = null;
+    ['btnSave', 'btnVers', 'btnReset'].forEach(id => { $(id).disabled = true; });
+    full('場景資料不完整，請回報');
+    return;
+  }
   $('btnSave').addEventListener('click', () => doSave(false));
   $('btnVers').addEventListener('click', showVersions);
   $('btnReset').addEventListener('click', async () => {

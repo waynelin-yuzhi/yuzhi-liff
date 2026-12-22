@@ -130,15 +130,22 @@
       out.zones.push({ name: k.name || '保留通道', gap: c.gap, q: c.q, min: Number(k.min) || 0 });
     });
 
-    var minWall = Number(rules.minWallGap) || 0, minRail = Number(rules.minRailGap) || 0, minPot = Number(rules.minPotGap) || 0;
-    if (out.inFloor != null && out.inFloor < -0.01) out.warn.push({ kind: 'floor', text: '超出地板' });
-    if (out.wall && out.wall.gap < minWall - 0.01) out.warn.push({ kind: 'wall', text: out.wall.gap < 0 ? '壓到牆' : '離牆不足 ' + minWall });
-    if (out.railing && out.railing.gap < minRail - 0.01) out.warn.push({ kind: 'railing', text: out.railing.gap < 0 ? '壓到欄杆' : '離欄杆不足 ' + minRail });
+    var minWall = Number(rules.minWallGap) || 0, minRail = Number(rules.minRailGap) || 0, minPot = Number(rules.minPotGap) || 0, TOL = 0.01;
+    // 表格、量測線與全部檢查都讀這裡的 bad，判斷標準只有一套。
+    if (out.wall) out.wall.bad = out.wall.gap < minWall - TOL;
+    if (out.railing) out.railing.bad = out.railing.gap < minRail - TOL;
+    if (out.pot) out.pot.bad = out.pot.gap < 0 || out.pot.gap < minPot - TOL;
+    if (out.block) out.block.bad = out.block.gap < 0;
+    out.floorBad = out.inFloor != null && out.inFloor < -TOL;
+    out.zones.forEach(function (z) { z.bad = z.gap < z.min - TOL; });
+    if (out.floorBad) out.warn.push({ kind: 'floor', text: '超出地板' });
+    if (out.wall && out.wall.bad) out.warn.push({ kind: 'wall', text: out.wall.gap < 0 ? '壓到牆' : '離牆不足 ' + minWall });
+    if (out.railing && out.railing.bad) out.warn.push({ kind: 'railing', text: out.railing.gap < 0 ? '壓到欄杆' : '離欄杆不足 ' + minRail });
     if (out.pot && out.pot.gap < 0) out.warn.push({ kind: 'pot', text: '跟 ' + out.pot.label + ' 號重疊' });
-    else if (out.pot && out.pot.gap < minPot - 0.01) out.warn.push({ kind: 'pot', text: '跟 ' + out.pot.label + ' 號太近' });
-    if (out.block && out.block.gap < 0) out.warn.push({ kind: 'block', text: '壓到' + (out.block.name || '物件') });
+    else if (out.pot && out.pot.bad) out.warn.push({ kind: 'pot', text: '跟 ' + out.pot.label + ' 號太近' });
+    if (out.block && out.block.bad) out.warn.push({ kind: 'block', text: '壓到' + (out.block.name || '物件') });
     out.zones.forEach(function (z) {
-      if (z.gap < z.min - 0.01) out.warn.push({ kind: 'zone', text: '佔到' + z.name });
+      if (z.bad) out.warn.push({ kind: 'zone', text: '佔到' + z.name });
     });
     return out;
   }
@@ -183,7 +190,9 @@
   function diffNote(before, after) {
     var map = {};
     (before || []).forEach(function (p) { map[p.id] = p; });
-    var moved = [], added = [];
+    var moved = [], added = [], removed = [], kept = {};
+    (after || []).forEach(function (p) { kept[p.id] = true; });
+    (before || []).forEach(function (p) { if (!kept[p.id]) removed.push(p.label); });
     (after || []).forEach(function (p) {
       var o = map[p.id];
       if (!o) added.push(p.label);
@@ -192,6 +201,7 @@
     var parts = [];
     if (moved.length) parts.push('移動 ' + moved.join('、') + ' 號');
     if (added.length) parts.push('新增 ' + added.join('、') + ' 號');
+    if (removed.length) parts.push('移除 ' + removed.join('、') + ' 號');
     return parts.join('；') || '位置沒變';
   }
 
