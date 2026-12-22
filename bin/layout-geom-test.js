@@ -105,18 +105,54 @@ ok(m.floorBad === false && m.wall.bad === false && m.warn.length === 0, '地板�
 ok(G.validHash('a'.repeat(24)) && G.validHash('0123456789abcdef'.repeat(4)), 'validHash 合法');
 ok(!G.validHash('A'.repeat(24)) && !G.validHash('a'.repeat(23)) && !G.validHash('a'.repeat(65)) && !G.validHash('g'.repeat(30)), 'validHash 擋掉不合法');
 
-// 公尺清單轉場景
-const conv = G.fromMeters([
-  { kind: 'wall', a: [0, 0], b: [6, 0], thick: 0.2, h: 2.8, openings: [{ kind: 'door', from: 1.5, to: 3.3, head: 2.2 }] },
-  { kind: 'railing', a: [0, 2.2], b: [6, 2.2], h: 1.1, glass: true },
-  { kind: 'column', x: 5.85, y: 0.15, w: 0.3 },
-  { kind: 'zone', name: '植栽區', poly: [[0.1, 1.5], [2.3, 1.5], [2.3, 2.1]] }
+// 尺寸白板轉場景（假資料）
+const wb = G.fromWhiteboard({ name: '測試板', t: 1, bg: { id: 'img1', x: -1, y: -3, w: 10, ar: 0.8 } }, [
+  { cat: 'wall', label: '', x1: 2.15, y1: 0.25, x2: 2.15, y2: 3.6 },
+  { cat: 'wall', label: '主牆', x1: 2.15, y1: 3.6, x2: 7.15, y2: 3.6, real: 5.2 },
+  { cat: 'door', label: '', real: null, realW: null, realH: null, x1: 5.95, y1: 3.6, x2: 4.15, y2: 3.6 },
+  { cat: 'door', label: '孤門', x1: 9, y1: 1, x2: 9, y2: 2 },
+  { cat: 'grille', label: '', real: null, x1: 7.15, y1: -2.4, x2: 7.3, y2: -0.25 },
+  { cat: 'low', label: '', x1: 2.15, y1: 0.25, x2: 7.15, y2: 0.25, real: 5.03 },
+  { cat: 'glass', label: '', x1: 7.15, y1: 0.25, x2: 7.15, y2: 3.6 },
+  { cat: 'col', label: '', x1: 7.0, y1: 3.5, x2: 6.7, y2: 3.2 },
+  { cat: 'plant', label: '花台', x1: 3, y1: 1.2, x2: 2.4, y2: 0.4, realW: 0.6, realH: 0.9 },
+  { cat: 'open', label: '', x1: 7.15, y1: 3.6, x2: 2.15, y2: 0.25 },
+  { cat: 'cov', label: '', x1: 2.15, y1: 0.25, x2: 4, y2: 1.5 },
+  { cat: 'dim', label: '5.0m', x1: 2.15, y1: 4, x2: 7.15, y2: 4, real: 5 },
+  { cat: 'note', label: '水龍頭', t: 3, x1: 2.3, y1: 0.4, x2: 2.3, y2: 0.4 }
 ]);
-ok(conv.walls[0].b[0] === 600 && conv.walls[0].thick === 20 && conv.walls[0].h === 280, '牆轉公分');
-ok(conv.walls[0].openings[0].from === 150 && conv.walls[0].openings[0].sill === 0 && conv.walls[0].openings[0].head === 220, '門開口轉公分');
-ok(conv.railings[0].glass === true && conv.railings[0].h === 110 && conv.railings[0].a[1] === 220, '玻璃欄杆');
-ok(conv.blocks[0].x === 585 && conv.blocks[0].w === 30 && conv.blocks[0].d === 30 && conv.blocks[0].h === 280, '柱子預設深度與高度');
-ok(conv.zones[0].poly[2][1] === 210 && conv.zones[0].name === '植栽區', '植栽區');
+const sc2 = wb.scene;
+ok(sc2.walls.length === 2 && sc2.walls[0].a[0] === 215 && sc2.walls[0].a[1] === -25 && sc2.walls[0].b[1] === -360, '牆翻 y、公尺轉公分');
+ok(sc2.walls[0].h === 300 && sc2.walls[0].thick === 20, '牆用預設高與厚');
+const op = sc2.walls[1].openings;
+ok(op.length === 1 && op[0].from === 200 && op[0].to === 380 && op[0].sill === 0 && op[0].head === 210, '門對到共線的牆、沿牆 from 200 到 380');
+ok(sc2.marks.length === 1 && wb.warnings.some(w => w.kind === 'door_no_wall' && w.text.indexOf('孤門') >= 0), '找不到牆的門留記號並列 warning');
+const rails = sc2.railings;
+ok(rails.length === 3 && rails[0].kind === 'grille' && rails[1].kind === 'low' && rails[2].glass === true && rails[2].kind === 'glass' && rails[0].h === 110, '三種欄杆與 kind、glass');
+ok(rails[0].a[1] === 240 && rails[0].b[1] === 25, '格柵翻 y');
+const col = sc2.blocks[0];
+ok(col.x === 685 && col.y === -335 && col.w === 30 && col.d === 30 && col.h === 300, '柱子對角順序不固定也算對');
+const z = sc2.zones[0];
+ok(z.name === '花台' && z.poly[0][0] === 240 && z.poly[0][1] === -120 && z.poly[2][0] === 300 && z.poly[2][1] === -40, '植栽區取最小最大值');
+ok(z.real && z.real.w === 60 && z.real.d === 90, '植栽區記下輸入寬深');
+ok(wb.warnings.some(w => w.kind === 'real_mismatch' && w.ref === z.id && /差 10 公分/.test(w.text)), '植栽區深差 10 公分列 warning');
+ok(!wb.warnings.some(w => w.kind === 'real_mismatch' && w.ref === z.id && w.text.indexOf('寬') >= 0), '寬相同不列 warning');
+ok(sc2.walls[1].real.len === 520 && wb.warnings.some(w => w.ref === 'w2' && /差 20 公分/.test(w.text)), '牆長差 20 公分列 warning');
+ok(rails[1].real.len === 503 && !wb.warnings.some(w => w.ref === rails[1].id), '差 3 公分不列 warning');
+ok(sc2.walls[1].b[0] === 715, '有輸入尺寸也不縮放幾何');
+ok(sc2.surfaces.length === 2 && sc2.surfaces[1].covered === true && !sc2.surfaces[0].covered, '露天與有頂區轉 surfaces');
+ok(JSON.stringify(sc2.floor) === JSON.stringify([[215, -360], [715, -360], [715, -25], [215, -25]]), '地板用露天與有頂區的外框');
+ok(wb.warnings.some(w => w.kind === 'floor_bbox'), '多個區域時提醒地板是外框');
+const ann = sc2.meta.annotations;
+ok(ann.length === 2 && ann[0].cat === 'dim' && ann[0].a[1] === -400 && ann[0].real === 500 && ann[1].label === '水龍頭' && ann[1].t === 3, '尺寸線與文字放 annotations');
+ok(sc2.underlay.src === '' && sc2.underlay.x0 === -100 && sc2.underlay.x1 === 900 && sc2.underlay.y1 === 300 && sc2.underlay.y0 === -500, '底圖範圍翻 y、高 = 寬 x 高寬比');
+const needIds = wb.needs.map(n => n.ref);
+ok(['w1', 'w2', 'r1', 'r2', 'r3', 'b1', 'w2_o1', 'underlay', 'views', 'potTypes'].every(id => needIds.indexOf(id) >= 0), 'needs 列出用預設值的物件與要補的資料');
+ok(wb.needs.find(n => n.ref === 'w2_o1').fields.join() === 'kind,sill,head', '開口 needs 列出窗台與頂高');
+const wb2 = G.fromWhiteboard({ name: 'x' }, [{ cat: 'wall', x1: 0, y1: 0, x2: 1, y2: 0 }, { cat: 'low', x1: 0, y1: 2, x2: 1, y2: 2 }], { wallHeight: 260, railHeight: 100 });
+ok(wb2.scene.walls[0].h === 260 && wb2.scene.railings[0].h === 100, '預設值可傳入');
+ok(JSON.stringify(wb2.scene.floor) === JSON.stringify([[0, -200], [100, -200], [100, 0], [0, 0]]) && wb2.needs.some(n => n.ref === 'floor'), '沒有區域時地板用所有物件外框');
+ok(G.fromWhiteboard({}, [{ cat: 'wall', x1: 0.123, y1: 0, x2: 1, y2: 0 }]).scene.walls[0].a[0] === 12.5, '座標四捨五入到 0.5 公分');
 
 // 場景範圍
 const b = G.sceneBounds(Object.assign({}, scene, { views: [{ eye: [100, -300, 120], plan: true }, { eye: [0, -900, 0], plan: false }] }));
