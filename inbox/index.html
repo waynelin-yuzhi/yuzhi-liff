@@ -2838,8 +2838,9 @@ body.ln-open{overflow:hidden}
     if (!x.pb) toast('（' + cname(cid) + '）已確認：' + say);
     return 'done';
   }
-  function svApGone(ap, cid) {   // apDone 裡以稿為單位的部分：記成已處理、中止那張稿的快捷修改、清單拿掉；不動 yz_draft、不明標記、KEEP_AT、DONE_NOTE
+  function svApGone(ap, cid) {   // apDone 裡以稿為單位的部分：記成已處理、中止那張稿的快捷修改、清單拿掉；別張稿的 yz_draft、不明標記、KEEP_AT、DONE_NOTE 都不動
     DONE_AP[ap] = Date.now();
+    try { var sd = JSON.parse(localStorage.getItem('yz_draft:' + cid) || 'null'); if (sd && sd.ap === ap) localStorage.removeItem('yz_draft:' + cid); } catch (eSd) {}   // 只清這張稿自己的暫存：留著的話之後新稿會問要不要貼回已送出的字；別張稿的暫存不動
     if (QR.run && QR.run.ap === ap) qrAbort();
     OV.pending = (OV.pending || []).filter(function (y) { return !apGone(y.id); }); mergeOverview(); renderList();
     if (THREAD && THREAD.contactId === cid && THREAD.pending && THREAD.pending.id === ap) THREAD.pending = null;

@@ -198,6 +198,14 @@ async function runCase(setup) {
     c.QR.run = { ap: 'AP-3' };
     c.REPLY = (pl) => Promise.resolve(pl.inbox.apId === 'AP-1' ? thread({ apStatus: { id: 'AP-1', found: true, status: '已發佈', lineSent: true, scheduled: false } }) : thread({ apStatus: { id: pl.inbox.apId, found: true, status: '已核可', lineSent: false, scheduled: false } }));
   };
+  for (const own of [true, false]) {   // 審查建議：重載前送出的稿查到已送出時，這張稿自己的草稿暫存要清（否則新稿會問要不要貼回已送出的字）；別張稿的不動；壞掉的暫存不讓流程中斷
+    const c = makeCtx(); crossSetup(false)(c); const sv = own ? JSON.stringify({ ap: 'AP-1', text: '改過的字', at: T0 }) : '{壞掉';
+    c.localStorage.setItem('yz_draft:Ua', sv); c.NOW = T0 + 2000; c.svTick(false); await tick(); await tick();
+    const s1 = c.LOG.find((y) => y.id === 's1');
+    ok(s1.state === 'done' && c.apDoneCalls.length === 0 && c.DONE_AP['AP-1'], (own ? '暫存是這張稿' : '暫存內容壞掉') + '：照常改成已送出');
+    ok(own ? c.localStorage.getItem('yz_draft:Ua') === null : c.localStorage.getItem('yz_draft:Ua') === sv, own ? '暫存是這張稿：一併清掉' : '暫存內容壞掉：不動、不中斷');
+    ok(c.KEEP_AT.Ua === '2026-12-23 08:30' && !c.DONE_NOTE.Ua, (own ? '暫存是這張稿' : '暫存內容壞掉') + '：KEEP_AT、DONE_NOTE 沒被動');
+  }
   for (const withMarker of [true, false]) {
     const c = makeCtx(); crossSetup(withMarker)(c); c.NOW = T0 + 2000; c.svTick(false); await tick(); await tick();
     const s1 = c.LOG.find((y) => y.id === 's1'), s2 = c.LOG.find((y) => y.id === 's2'), mk = c.unsureGet('Ua').draft;
@@ -257,7 +265,7 @@ async function runCase(setup) {
   ok(/svPasted\(cid, 'manual', m\); unsureClear\(cid, 'manual'\);/.test(html) && /svPasted\(cid, 'draft', d\); unsureClear\(cid, 'draft'\);/.test(html), '接線：兩個「沒送到，貼回框裡」記到結果列');
   ok(/sendLogDraft\(lg, r\); if \(r\.ok\) svApSent\(cid0, p\.id, lg,/.test(html) && /if \(r2\.ok\) \{ svApSent\(cid0, p\.id, '',/.test(html), '接線：草稿送出成功、用自己的字送出成功都收掉同張稿的舊列');
   ok((html.match(/'）送出沒有收到確定結果，回到這位時請先確認再決定'/g) || []).length === 1 && /mineUnsure = function[\s\S]{0,300}送出沒有收到確定結果，回到這位時請先確認再決定/.test(html) && (html.match(/送出時 LINE 沒有回應，回到這位時請先確認再決定/g) || []).length === 2 && (html.match(/正在自動確認，先不要重送/g) || []).length >= 4, 'toast：非預期錯誤改成正在自動確認，LINE 沒回應那兩則照舊');
-  ok(!/apDone\(|unsureClear\(|KEEP_AT|yz_draft|DONE_NOTE|STASH|localStorage/.test(grab('svApGone').replace(/\/\/.*$/gm, '')), 'svApGone 沒有任何以整位客戶為單位的副作用');
+  ok(!/apDone\(|unsureClear\(|KEEP_AT|DONE_NOTE|STASH/.test(grab('svApGone').replace(/\/\/.*$/gm, '')) && (grab('svApGone').match(/localStorage\.removeItem/g) || []).length === 1 && /if \(sd && sd\.ap === ap\) localStorage\.removeItem\('yz_draft:' \+ cid\)/.test(grab('svApGone')), 'svApGone 沒有以整位客戶為單位的副作用；草稿暫存只在是這張稿時才清');
 
   // 接線與文字（字串比對）
   ok(/lg = SENDLOG\.add\(cid0, edited \? taTxt : p\.text, \{ ap: p\.id \}\)/.test(html) && /lgM = SENDLOG\.add\(cid0, txt, \{ m: 1 \}\)/.test(html) && /lg2 = SENDLOG\.add\(cid0, '你改的文字'\);/.test(html), 'SENDLOG.add：草稿帶 ap、手動回覆帶 m；改字送出不帶（不做背景確認）');
