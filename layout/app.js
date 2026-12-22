@@ -100,13 +100,13 @@ async function fetchJSON(url, opts, ms) {
 
 // ---------- 資料來源：正式後端或本機示範 ----------
 function remoteApi(h) {
-  // 讀取也走 POST（不帶自訂標頭、免預檢），hash 不留在伺服器的網址紀錄。狀態碼不看，一律讀 body 的 ok 與 error。
-  const post = (body, ms) => fetchJSON(GW, { method: 'POST', body: JSON.stringify(Object.assign({ h }, body)) }, ms);
+  // 動作名放網址、其餘放 body，一律 POST、不帶自訂標頭（免預檢），hash 不出現在網址。狀態碼不看，一律讀 body 的 ok 與 error。
+  const post = (action, body, ms) => fetchJSON(GW + '?action=' + action, { method: 'POST', body: JSON.stringify(Object.assign({ h }, body)) }, ms);
   return {
     demo: false,
-    view: rev => post(rev ? { action: 'layoutView', rev: Number(rev) } : { action: 'layoutView' }, 15000),
-    revs: () => post({ action: 'layoutView', revs: 1 }, 15000),
-    save: body => post(Object.assign({ action: 'layoutSave' }, body), 20000)
+    view: rev => post('layoutView', rev ? { rev: Number(rev) } : {}, 15000),
+    revs: () => post('layoutView', { revs: true }, 15000),
+    save: body => post('layoutSave', body, 20000)
   };
 }
 
@@ -648,7 +648,7 @@ async function doSave(force) {
     S.savedPots = pots;
     S.savedKey = G.potsKey(pots);
     setStatus();
-    toast('已存第 ' + r.rev + ' 版');
+    toast(r.unchanged ? '沒有變更，仍是第 ' + r.rev + ' 版' : '已存第 ' + r.rev + ' 版');
     return;
   }
   setStatus();
@@ -658,6 +658,7 @@ async function doSave(force) {
     toast('沒有存，你的變更還在畫面上');
     return;
   }
+  if (r && r.error === 'rate_limited') { toast('操作太頻繁，請稍等一下再存', true); return; }
   if (r && r.error === 'bad_pots' && r.detail) { toast('存檔失敗：' + String(r.detail), true); return; }
   toast('存檔失敗，請再試一次', true);
 }

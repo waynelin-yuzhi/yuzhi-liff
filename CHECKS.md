@@ -60,6 +60,6 @@
 
 ### layout（盆位調整頁、2026-12-22 立）
 - 內部工具頁：俯視圖拖盆（滑鼠與觸控、兩指與滾輪縮放、拖曳吸附 5 公分可關）加 three.js 即時預覽（固定版本 0.170.0、16:10 視窗、fov 為垂直視角）。場景與存檔格式由後端合約定義，頁面不改。
-- 讀取與存檔都 `POST GW`、不設標頭；不看狀態碼，一律讀 body 的 ok 與 error。沒有拿到 `ok:true` 加版號絕不顯示「已存」；衝突先問再帶 `force:true`；載入舊版後存檔 baseRev 送目前最新版號。
+- 讀取與存檔都 POST、動作名放網址（`GW?action=layoutView`／`layoutSave`）、hash 只放 body、不設標頭；頁頭 `referrer` 設 no-referrer；不看狀態碼，一律讀 body 的 ok 與 error（429 顯示操作太頻繁、unchanged 顯示仍是第 N 版）。只在按存檔時送出。沒有拿到 `ok:true` 加版號絕不顯示「已存」；衝突先問再帶 `force:true`；載入舊版後存檔 baseRev 送目前最新版號。
 - 後端字串一律 textContent；`?src=` 只在 `demo=1` 且同源或本機時生效。
 - 驗收：`node bin/layout-geom-test.js`（量測、走道、座標換算、公尺轉公分等純函式）；瀏覽器流程測試與截圖在私有資料夾（含實案場景，不進 repo）。
