@@ -48,7 +48,9 @@ const TOUCH_MQ = window.matchMedia('(max-width:899px), (pointer:coarse)');
 function touchUI() { return TOUCH_MQ.matches; }
 function syncTouchClass() { document.body.classList.toggle('touch', touchUI()); }
 syncTouchClass();
-TOUCH_MQ.addEventListener('change', () => { syncTouchClass(); if (S.scene && S.vb) { drawPlan(); drawReadout(); } });
+const onTouchMq = () => { syncTouchClass(); if (S.scene && S.vb) { drawPlan(); drawReadout(); } };
+// Safari 13 以下的 MediaQueryList 沒有 addEventListener。
+if (TOUCH_MQ.addEventListener) TOUCH_MQ.addEventListener('change', onTouchMq); else if (TOUCH_MQ.addListener) TOUCH_MQ.addListener(onTouchMq);
 
 function el(tag, attrs, text) {
   const e = document.createElement(tag);
@@ -259,10 +261,10 @@ function fitPlan() {
   const w = planSvg.clientWidth || 600;
   if (!planH) planH = Math.round(Math.max(180, Math.min(window.innerWidth < 900 ? 420 : 560, w * (b.maxY - b.minY + pad * 2) / (b.maxX - b.minX + pad * 2))));
   // 橫拿手機時畫面矮，俯視圖加距離列要在一個畫面內看得到。
-  if (touchUI()) planH = Math.min(planH, Math.max(180, window.innerHeight - 170));
-  planSvg.style.height = planH + 'px';
+  const h = touchUI() ? Math.min(planH, Math.max(180, window.innerHeight - 170)) : planH;
+  planSvg.style.height = h + 'px';
   let vw = b.maxX - b.minX + pad * 2, vh = b.maxY - b.minY + pad * 2;
-  const ar = w / planH;
+  const ar = w / h;
   if (vw / vh > ar) vh = vw / ar; else vw = vh * ar;
   S.vb = { x: (b.minX + b.maxX) / 2 - vw / 2, y: -(b.minY + b.maxY) / 2 - vh / 2, w: vw, h: vh };
   applyVB();
