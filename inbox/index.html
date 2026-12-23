@@ -11,7 +11,8 @@
 <style>
   /* 關掉手機瀏覽器的下拉重新整理：改稿時在框裡往上捲到頂再往下拉，會被當成整頁重新整理（2026-10-21 Wayne 回報） */
   html,body{overscroll-behavior-y:contain}
-  textarea,.tc-scroll{overscroll-behavior:contain}
+  /* contain 只放在有高度上限、會自己捲的框：客服稿這類跟著內容長高的框沒有內部捲動，設了 contain 手指放在框上整個對話就滑不動（2026-12-23 回報）；下拉重新整理由上面 html,body 擋 */
+  .tc-scroll,#manualText,.oc-inrow textarea{overscroll-behavior:contain}
   /* #contacts 只有桌機版是真的捲動容器（72vh）；手機版 max-height:none 不會自己捲，若也設 contain 會把手指捲動擋在清單裡、整頁滑不動（2026-11-03 Wayne 回報） */
   @media(min-width:821px){#contacts{overscroll-behavior:contain}}
   /* 配色（2026-12-14 改版）：全部顏色走變數，三組可切換：a 淺色中性、b 暖色（預設，沿用原本觀感）、c 深色。網址 ?theme=a|b|c 預覽並存在本機 */
