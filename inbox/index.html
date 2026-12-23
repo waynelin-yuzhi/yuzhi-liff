@@ -5,7 +5,8 @@
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>智能客服</title>
-<script>/* 配色：網址 ?theme=a|b|c 預覽並存在本機；沒有就用本機記的（自己選過的照舊），預設 a 白色（Wayne 2026-12-14 定） */try { var YZT = (new URLSearchParams(location.search).get('theme') || '').toLowerCase(); if (/^[abc]$/.test(YZT)) localStorage.setItem('yz_theme', YZT); else YZT = localStorage.getItem('yz_theme') || ''; document.documentElement.setAttribute('data-theme', /^[abc]$/.test(YZT) ? YZT : 'a'); } catch (eYzt) { document.documentElement.setAttribute('data-theme', 'a'); }</script>
+<script>/* 配色：網址 ?theme=a|b|c 預覽並存在本機；沒有就用本機記的（自己選過的照舊），預設 a 白色（Wayne 2026-12-14 定） */try { var YZT = (new URLSearchParams(location.search).get('theme') || '').toLowerCase(); if (/^[abc]$/.test(YZT)) localStorage.setItem('yz_theme', YZT); else YZT = localStorage.getItem('yz_theme') || ''; document.documentElement.setAttribute('data-theme', /^[abc]$/.test(YZT) ? YZT : 'a'); } catch (eYzt) { document.documentElement.setAttribute('data-theme', 'a'); }
+/* 文字大小：s|m|l 存在本機，m＝原本大小；讀不到本機當 m */try { var YZF = localStorage.getItem('yz_fs') || ''; document.documentElement.setAttribute('data-fs', /^[sml]$/.test(YZF) ? YZF : 'm'); } catch (eYzf) { document.documentElement.setAttribute('data-fs', 'm'); }</script>
 <script>/* App 殼（智能客服）偵測：Capacitor 在文件開頭就注入 window.Capacitor，這裡先掛 html.yz-native，隱藏有植內部導覽不會先閃一下；一般瀏覽器不受影響 */try { var YZC = window.Capacitor; if (YZC && typeof YZC.isNativePlatform === 'function' && YZC.isNativePlatform()) document.documentElement.classList.add('yz-native'); } catch (eYzn) {}</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.js" integrity="sha384-iLddHTLokph6Omwoyid4XKxHaWa6w41BnoEj0q5oOrzmYPpHIKt1wyjReA7s//pP" crossorigin="anonymous"></script>
 <style>
@@ -576,6 +577,12 @@ body.gk-open{overflow:hidden}
 .draft textarea#draft{display:block;width:100%;min-height:48px;padding:8px 2px;border:1px solid transparent;border-radius:10px;background:transparent;font-family:inherit;font-size:16px;line-height:1.55;color:var(--ink);resize:none;overflow:hidden}
 .draft textarea#draft:focus{outline:none;border-color:var(--accent-line);background:var(--surface);padding:8px 10px}
 .draft textarea#draft[readonly]{opacity:.55}
+html[data-fs="s"] #chat .msg:not(.event),html[data-fs="s"] .draft textarea#draft{font-size:14px}
+html[data-fs="l"] #chat .msg:not(.event),html[data-fs="l"] .draft textarea#draft{font-size:18.5px}
+html[data-fs="s"] .dm-live{font-size:13px}
+html[data-fs="l"] .dm-live{font-size:17.5px}
+/* iPhone 點進字級小於 16px 的輸入框會自動放大整頁：小字時打字中的稿框回到 16px（fs-tap 在手指放開、還沒聚焦前先套上） */
+html[data-fs="s"] .draft textarea#draft:focus,html[data-fs="s"] .draft textarea#draft.fs-tap{font-size:16px}
 .dm-split{font-size:12.5px;color:var(--muted);margin:2px 0 6px}
 .dm-split a{color:var(--accent-ink);font-weight:600;text-decoration:none}
 .dm-live{white-space:pre-wrap;margin:6px 0;padding:8px 10px;border-radius:10px;background:var(--surface);border:1px dashed var(--accent-line);font-size:15px;line-height:1.55;color:var(--body)}
@@ -934,7 +941,7 @@ body.ln-open{overflow:hidden}
 <div class="yz-sheet" id="yz-sheet"><h3>全部工具<button type="button" id="yz-sheet-close">關閉</button></h3><button type="button" class="btn ghost ns-entry" id="nsOpen2"><svg><use href="#icon-bell"/></svg>通知設定</button><button type="button" class="btn ghost ns-entry" id="gkOpen2"><svg><use href="#icon-client"/></svg>Google 連動</button><div class="yz-sheet-grid" id="yz-sheet-grid"></div><div class="yz-sheet-foot"><span class="small muted">Workspace 工具會另開瀏覽器（需要 Google 登入）</span><button type="button" class="btn link" id="leave2">登出這台裝置</button></div></div>
 <div id="stBox" role="dialog" aria-label="設定"><div class="ns-bar"><button type="button" id="stClose">關閉</button><h2>設定</h2><span class="ns-sp"></span></div><div class="ns-in">
   <div class="st-cap">帳號</div>
-  <div class="st-list"><div class="st-info">登入信箱<b id="stEmail">讀取中</b></div><div class="st-info">App 版本<b id="stVer">讀取中</b></div><div class="st-info">外觀<span class="st-theme" id="stTheme"><button type="button" data-th="a">白色</button><button type="button" data-th="c">深色</button><button type="button" data-th="b">暖色</button></span></div></div>
+  <div class="st-list"><div class="st-info">登入信箱<b id="stEmail">讀取中</b></div><div class="st-info">App 版本<b id="stVer">讀取中</b></div><div class="st-info">外觀<span class="st-theme" id="stTheme"><button type="button" data-th="a">白色</button><button type="button" data-th="c">深色</button><button type="button" data-th="b">暖色</button></span></div><div class="st-info">文字大小<span class="st-theme" id="stFs"><button type="button" data-fs="s">小</button><button type="button" data-fs="m">中</button><button type="button" data-fs="l">大</button></span></div></div>
   <div class="st-cap">通知</div>
   <div class="st-list"><button type="button" class="st-go" id="stNs"><svg><use href="#icon-bell"/></svg><span>通知設定</span><i>›</i></button></div>
   <div class="st-cap">連接</div>
@@ -2288,6 +2295,17 @@ body.ln-open{overflow:hidden}
       msgMenu(m);
     });
     document.addEventListener('input', function (ev) { var e = ev.target; if (e && (e.id === 'draft' || e.id === 'manualText' || e.id === 'ocText')) autoGrow(e); }, true);
+    var fsT0 = null;
+    document.addEventListener('touchstart', function (ev) { var e = ev.target, t = ev.touches && ev.touches[0]; fsT0 = (e && e.id === 'draft' && t) ? { x: t.clientX, y: t.clientY } : null; }, { capture: true, passive: true });
+    document.addEventListener('touchend', function (ev) {
+      var e = ev.target, t = ev.changedTouches && ev.changedTouches[0], t0 = fsT0; fsT0 = null;
+      if (!t0 || !t || !e || e.id !== 'draft' || e.readOnly || document.activeElement === e || document.documentElement.getAttribute('data-fs') !== 's') return;
+      if (Math.abs(t.clientX - t0.x) > 10 || Math.abs(t.clientY - t0.y) > 10) return;   // 滑動不算點：不換字級，免得捲到一半框跳動
+      e.classList.add('fs-tap'); autoGrow(e);
+      setTimeout(function () { if (document.activeElement !== e && e.classList.contains('fs-tap')) { e.classList.remove('fs-tap'); autoGrow(e); } }, 700);
+    }, { capture: true, passive: true });
+    document.addEventListener('focusin', function (ev) { var e = ev.target; if (e && e.id === 'draft') autoGrow(e); }, true);
+    document.addEventListener('focusout', function (ev) { var e = ev.target; if (e && e.id === 'draft') { e.classList.remove('fs-tap'); autoGrow(e); } }, true);
     var vv = window.visualViewport, root = document.documentElement;
     var vvSync = function () {   // 鍵盤彈出：容器高度跟著可見區，輸入列貼在鍵盤上方；在最底的話維持在最底
       if (!vv) return; var shrunk = vv.height < window.innerHeight - 1;
@@ -3726,10 +3744,12 @@ var yzSt = (function () {
     if (A && A.getInfo) A.getInfo().then(function (i) { ver.textContent = (i && i.version) ? i.version + (i.build ? '（' + i.build + '）' : '') : '讀不到'; }, function () { ver.textContent = '讀不到'; });
     else ver.textContent = '網頁版';
     if (window.yzOc) yzOc.usageInto('stOcUsage');
-    themeMark(); statsInto();
+    themeMark(); fsMark(); statsInto();
   }
   function themeMark() { var cur0 = document.documentElement.getAttribute('data-theme') || 'a'; Array.prototype.forEach.call(document.querySelectorAll('#stTheme [data-th]'), function (b) { b.classList.toggle('on', b.getAttribute('data-th') === cur0); }); }
   var th = document.getElementById('stTheme'); if (th) th.onclick = function (ev) { var b = ev.target.closest && ev.target.closest('[data-th]'); if (!b) return; var v = b.getAttribute('data-th'); document.documentElement.setAttribute('data-theme', v); try { localStorage.setItem('yz_theme', v); } catch (eT) {} themeMark(); };
+  function fsMark() { var cur0 = document.documentElement.getAttribute('data-fs') || 'm'; Array.prototype.forEach.call(document.querySelectorAll('#stFs [data-fs]'), function (b) { b.classList.toggle('on', b.getAttribute('data-fs') === cur0); }); }
+  var fsBox = document.getElementById('stFs'); if (fsBox) fsBox.onclick = function (ev) { var b = ev.target.closest && ev.target.closest('[data-fs]'); if (!b) return; var v = b.getAttribute('data-fs'); document.documentElement.setAttribute('data-fs', v); try { localStorage.setItem('yz_fs', v); } catch (eF) {} fsMark(); autoGrow(document.getElementById('draft')); };
   function pct(x) { var n = Number(x); if (!isFinite(n)) return null; return Math.round(n <= 1 ? n * 100 : n); }
   function statsInto() {   // 成效（後端 csStats）：拿不到或沒有資料就寫「還沒有資料」，不顯示 0 假裝有資料
     var el = document.getElementById('stStats'); if (!el) return; el.innerHTML = '<span class="spin"></span>讀取中';
