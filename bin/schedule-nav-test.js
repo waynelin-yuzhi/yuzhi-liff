@@ -75,10 +75,11 @@ async function open(browser, page, query, S, o) {
       S.calls.push({ where: 'gas', fn, ym });
       if (fn === 'whoami') return J({ ok: true, empId: 'EMP002', emp: { empId: 'EMP002', name: '示範員工' } });
       if (fn === 'schedMonth' || fn === 'schedOverview') {
+        const snap = fn === 'schedMonth' ? S.month(ym, q.get('asEmp')) : S.overview(ym);   // 照真的後台：讀的是送出當下的資料，晚回來也是舊的
         if (S.gasDelay[ym]) await wait(S.gasDelay[ym]);
         if (S.gasFail[ym] === 'abort') return route.abort('failed');
         if (S.gasFail[ym]) return J({ ok: false, error: 'exception' });
-        return J(fn === 'schedMonth' ? S.month(ym, q.get('asEmp')) : S.overview(ym));
+        return J(snap);
       }
       return J({ ok: false, error: 'unknown' });
     }
@@ -207,6 +208,43 @@ const AS = '?ym=2026-12&emp=EMP002';
       ok(/示範12月站/.test(await pg.$eval('.day[data-d="2026-12-12"]', (e) => e.innerText)), '6b-2 還沒存好時，重讀的舊資料沒蓋掉改動');
       await pg.waitForTimeout(1500);
       ok(/示範12月站/.test(await pg.$eval('.day[data-d="2026-12-12"]', (e) => e.innerText)) && !/示範12月站/.test(await pg.$eval('.day[data-d="2026-12-10"]', (e) => e.innerText)), '6b-3 存好後以後台為準，班在 12 號');
+      await ctx.close();
+    }
+    // 6c. 切回看過的月份、背景讀取還沒回來就拖班：存好之後那趟較早的讀取才回來，不可把畫面蓋回存之前
+    {
+      const S = server(); S.moveDelay = 300;
+      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      await pg.click('#next'); await pg.waitForTimeout(700);
+      S.gasDelay['2026-12'] = 2500;
+      await pg.click('#prev'); await pg.waitForTimeout(400);
+      ok(await pg.$eval('#sc-st .spin', () => true).catch(() => false), '6c-1 背景讀取中');
+      await pg.click('.day[data-d="2026-12-10"] .chip[data-k]'); await pg.waitForTimeout(150);
+      await pg.selectOption('#sh-date', '2026-12-14'); await pg.click('#sh-save'); await pg.waitForTimeout(900);
+      eq(S.calls.filter((c) => c.fn === 'schedMove').length, 1, '6c-2 這筆已存好');
+      const at = (d) => pg.$eval('.day[data-d="' + d + '"]', (e) => /示範12月站/.test(e.innerText));
+      ok(await at('2026-12-14') && !(await at('2026-12-10')), '6c-3 存好後畫面是 14 號');
+      S.gasDelay['2026-12'] = 0;
+      await pg.waitForTimeout(2200);
+      ok(await at('2026-12-14') && !(await at('2026-12-10')), '6c-4 較早送出的讀取回來後，班還在 14 號沒跳回 10 號');
+      ok(loads(S, 'schedMonth').filter((y) => y === '2026-12').length >= 3, '6c-5 丟掉舊回應後有再讀一次');
+      eq(await pg.$$eval('#sc-st .spin', (x) => x.length), 0, '6c-6 讀完記號消失');
+      await ctx.close();
+    }
+    // 6d. 讀取中回到前景（背景更新被擋）：那趟回來後要補一次更新，不是直接略過
+    {
+      const S = server();
+      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      await pg.click('#next'); await pg.waitForTimeout(700);
+      S.gasDelay['2026-12'] = 900;
+      await pg.click('#prev'); await pg.waitForTimeout(400);
+      const n0 = loads(S, 'schedMonth').length;
+      await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await pg.waitForTimeout(200);
+      eq(loads(S, 'schedMonth').length, n0, '6d-1 讀取中不另外再送');
+      S.gasDelay['2026-12'] = 0; S.rename['2026-12'] = '（後）';
+      await pg.waitForTimeout(1200);
+      eq(loads(S, 'schedMonth').length, n0 + 1, '6d-2 那趟回來後補一次更新');
+      ok(/示範12月站（後）/.test(await bodyText(pg)), '6d-3 補的那次畫上去');
       await ctx.close();
     }
     // 7. 假日表缺年份提示：沒資料顯示、舊系統回來不會把它弄掉、有資料不顯示；老闆代看同一支手機也看得到
