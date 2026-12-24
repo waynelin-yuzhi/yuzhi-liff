@@ -204,6 +204,9 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
   var app = document.getElementById('app');
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (ch) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]; }); };
   var linkify = function (escaped) { var i = 0; return escaped.replace(/https?:\/\/[^\s<>"']+/g, function (u) { i++; return '<a class="txt-btn" target="_blank" rel="noopener" href="' + u + '">開啟連結 ' + i + '</a>'; }); };
+  // 卡片文字裡的網址：只有過了工具連結白名單（appLinkOk）的才變按鈕，其他照純文字顯示、不可點。附件連結行另走 linkify（來源只收系統儲存桶）
+  var unesc = function (s) { return String(s).replace(/&(amp|lt|gt|quot|#39);/g, function (m, k) { return { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[k]; }); };
+  var linkifyOk = function (escaped) { var i = 0; return escaped.replace(/https?:\/\/[^\s<>"']+/g, function (u) { var ok = appLinkOk(unesc(u)); if (!ok) return u; i++; return '<a class="txt-btn" target="_blank" rel="noopener" href="' + esc(ok) + '">開啟連結 ' + i + '</a>'; }); };
   var chip = function (st) { var cls = { '待核可': 'chip-wait', '已排程': 'chip-run', '發佈中': 'chip-run', '已發佈': 'chip-done', '已核可': 'chip-done', '已略過': 'chip-done', '已過期': 'chip-no', '退回': 'chip-no', '失敗': 'chip-no' }[st] || 'chip-wait'; return '<span class="chip ' + cls + '">' + esc(st) + '</span>'; };
   function sentLog(api, esc) {
     var KEY = 'yz_sent_approvals', MAX = 10, DONE_TTL = 600000, STALE = 180000, opt = { el: null, hide: '', onChange: null }, timer = null;
@@ -399,7 +402,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
   function detailKindOf(pl) { var ks = Object.keys(DETAIL_KINDS); for (var i = 0; i < ks.length; i++) { if (DETAIL_KINDS[ks[i]].match(pl)) return ks[i]; } return ''; }
   function detailSlot(pl) {
     return '<div id="ph-detail" class="ph loading">明細載入中…</div>'
-      + (pl.text ? '<details class="rawtxt" id="rawtxt"><summary>原始文字（投稿當下的內容、未含更正，備查）</summary><div class="textbox">' + linkify(esc(pl.text)) + '</div></details>' : '');
+      + (pl.text ? '<details class="rawtxt" id="rawtxt"><summary>原始文字（投稿當下的內容、未含更正，備查）</summary><div class="textbox">' + linkifyOk(esc(pl.text)) + '</div></details>' : '');
   }
   function syncApprove() {
     var ba = document.getElementById('btnApprove'); if (!ba) return;
@@ -647,7 +650,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     if (status !== '待核可') {
       if (isPub) { if (pl.caption) html += '<div class="textbox">' + esc(pl.caption) + '</div>'; if (pl.firstComment) html += '<div class="note">首則留言：' + esc(pl.firstComment) + '</div>'; }
       else if (DK) html += detailSlot(pl);
-      else if (pl.text) html += '<div class="textbox">' + linkify(esc(pl.text)) + '</div>';
+      else if (pl.text) html += '<div class="textbox">' + linkifyOk(esc(pl.text)) + '</div>';
     }
     if (status === '待核可') {
       var noRecip = !isPub && !DK && type === 'generic' && !pl.lineReplyTo;
@@ -672,7 +675,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
       } else {
         if (pl.fileLines && pl.fileLines.length) html += '<div class="editbox"><div class="schedlabel">附件連結（點開看內容）</div>' + pl.fileLines.map(function (l) { return '<div class="note">' + linkify(esc(l)) + '</div>'; }).join('') + '</div>';
         if (DK) html += '<input type="hidden" name="detailVer" id="detailVer" value="">';   // 單據類卡：改卡片文字不會改到入庫資料，不給文字框；核可帶明細版本、主系統比對一致才入庫
-        else if (sysCard) html += (pl.text ? '<div class="textbox">' + linkify(esc(pl.text)) + '</div>' : '') + hidden('text', pl.text || '');   // 系統通知卡（沒有收件人）：整段攤開、連結變按鈕；改字不會改到任何東西，所以不給編輯框
+        else if (sysCard) html += (pl.text ? '<div class="textbox">' + linkifyOk(esc(pl.text)) + '</div>' : '') + hidden('text', pl.text || '');   // 系統通知卡（沒有收件人）：整段攤開、連結變按鈕；改字不會改到任何東西，所以不給編輯框
         else html += '<div class="editbox"><div class="schedlabel">內容（可直接修改、核可以此版本為準）</div><textarea name="text" style="min-height:140px;">' + esc(pl.text || '') + '</textarea></div>';
         if (pl.lineReplyTo) { var reqAtC = pl.publishAt || ''; html += '<div class="schedbox"><div class="schedlabel">指定發送時間（留空＝核可後立即發送）' + (reqAtC ? '<span class="schedhint">投稿方建議 ' + esc(reqAtC) + '（已預填、可改可清）</span>' : '') + '</div><input type="datetime-local" name="publishAt" value="' + esc(reqAtC ? reqAtC.replace(' ', 'T') : '') + '"></div>'; }
       }

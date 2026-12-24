@@ -17,7 +17,8 @@ let pass = 0, fail = 0;
 function ok(c, m) { if (c) pass++; else { fail++; console.log('FAIL ' + m); } }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const PAY_TEXT = '示範月份 薪資待核發 1 人，另 4 人已核發\n明細：https://example.com/detail\n按核可＝這批金額你已看過；核發與匯款請在薪資頁自己按';
+const GI0 = 'https://script.google.com/macros/s/AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo/exec';
+const PAY_TEXT = '示範月份 薪資待核發 1 人，另 4 人已核發\n明細：' + GI0 + '?page=payroll\n外站：https://example.com/detail\n按核可＝這批金額你已看過；核發與匯款請在薪資頁自己按';
 const item = (o) => Object.assign({ id: 'AP-9301', title: '示範月份 薪資待核發', status: '待核可', type: 'generic', from: '薪資', ts: '2026-12-10 10:04', viewOnly: true,
   payload: { text: PAY_TEXT, toolUrl: GI + '?page=payroll', toolLabel: '開薪資頁', toolSubLabel: '核發與匯款在薪資頁按' }, result: {} }, o || {});
 const frags = { ok: true, id: 'AP-9301', status: '待核可', fp: 'fp1234', serverVersion: 'v-test', fragments: { stage: '', media: '', conv: '', attach: '', calendar: '' } };
@@ -64,7 +65,8 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
     ok(!(await page.$('textarea[name=text]')), '1-1 系統通知卡不給編輯框');
     const tb = await page.$eval('.textbox', (e) => e.innerText);
     ok(tb.indexOf('核發與匯款請在薪資頁自己按') >= 0, '1-2 整段內文攤開，最後一行看得到');
-    ok(await page.$eval('.textbox a.txt-btn', (a) => a.textContent + '|' + a.getAttribute('href')) === '開啟連結 1|https://example.com/detail', '1-3 內文網址變成可點的按鈕');
+    ok(JSON.stringify(await page.$$eval('.textbox a.txt-btn', (x) => x.map((a) => a.textContent + '|' + a.getAttribute('href')))) === JSON.stringify(['開啟連結 1|' + GI0 + '?page=payroll']), '1-3 內文裡過了白名單的網址才變成可點的按鈕');
+    ok(tb.indexOf('外站：https://example.com/detail') >= 0 && !(await page.$('.textbox a[href*="example.com"]')), '1-3b 沒過白名單的網址照純文字顯示、不可點');
     ok(await page.$eval('input[type=hidden][name=text]', (i) => i.value) === PAY_TEXT, '1-4 表單帶原文不變（核可不會被當成改過字）');
     const means = await page.$eval('.means', (e) => e.innerText);
     ok(means.indexOf('按核可代表你看過了') >= 0 && means.indexOf('不會動到錢或資料') >= 0 && means.indexOf('「開薪資頁」') >= 0, '1-5 核可鈕上方寫明按核可代表什麼：' + means);
@@ -183,6 +185,15 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
     ({ ctx, page, st } = await open(browser, { session: true, item: item({ from: '總管', payload: { text: 'x', toolUrl: CALU + '?h=abc', toolLabel: '開 Google 日曆' } }) }));
     ok(!(await page.$('a.btn-tune[target=_blank]')) && !(await page.$('button[name=decision][value=tool]')) && !!(await page.$('#toolBlocked')), '8c-3 日曆網址多帶參數就擋下');
     await ctx.close();
+
+    // 5c 已決定的卡、單據卡的原始文字：同樣只有過了白名單的網址變按鈕
+    for (const [o, m] of [[{ status: '已核可', decidedAt: '2026-12-24 09:00' }, '5c-1 已決定的卡'], [{ payload: { text: PAY_TEXT, onApprove: { action: 'materialReceiptApply', receiptId: 'R-1' } } }, '5c-2 單據卡原始文字']]) {
+      ({ ctx, page, st } = await open(browser, { session: true, item: item(o) }));
+      const bs = await page.$$eval('.textbox a.txt-btn', (x) => x.map((a) => a.getAttribute('href')));
+      const tx = await page.$$eval('.textbox', (x) => x.map((e) => e.textContent).join('\n'));
+      ok(JSON.stringify(bs) === JSON.stringify([GI0 + '?page=payroll']) && tx.indexOf('https://example.com/detail') >= 0, m + '：只有公司的頁變按鈕、外站照純文字：' + JSON.stringify(bs));
+      await ctx.close();
+    }
 
     // 6 下一張待核可：跳過打不開的卡與測試件
     const go = (id) => 'https://script.google.com/macros/s/X/exec?page=go&id=' + id;
