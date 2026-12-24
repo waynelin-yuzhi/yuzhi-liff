@@ -1,0 +1,151 @@
+// 後台核可中心清單本機測試（假登入＋假後端；Playwright 用系統已裝的 Chrome）。不連後端、不送出任何核可。
+// 用法：node bin/admin-approvals-test.js [截圖資料夾]
+//   環境變數 PW_CORE＝playwright-core 位置（預設 /tmp/inbox-redraw-test/node_modules/playwright-core）
+const path = require('path'), fs = require('fs');
+const { chromium } = require(process.env.PW_CORE || '/tmp/inbox-redraw-test/node_modules/playwright-core');
+const ROOT = path.join(__dirname, '..');
+const SHOTS = process.argv[2] || '';
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const BASE = 'https://waynelin-yuzhi.github.io/yuzhi-liff/';
+const ENGINE = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api';
+let pass = 0, fail = 0;
+function ok(c, m) { if (c) pass++; else { fail++; console.log('FAIL ' + m); } }
+
+const tpe = (ms) => new Date(ms + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
+const NOW = Date.now(), H = 3600000;
+const GO = 'https://script.google.com/macros/s/X/exec?page=approve-go&id=';
+const LINE_U = 'U' + 'ab12'.repeat(8);
+const it = (id, o) => Object.assign({ id, ts: tpe(NOW - 3 * H), from: '投稿方', type: 'generic', title: '示範卡 ' + id, status: '待核可', goUrl: GO + id }, o || {});
+function fake(o) {
+  o = o || {};
+  const pending = [
+    it('AP-9201', { type: 'copy', title: '示範花店 回覆稿', hasCustomer: true, contactId: LINE_U, health: { kind: 'wait', ageH: 3, expireAt: tpe(NOW + 45 * H) } }),
+    it('AP-9202', { title: '示範月份 薪資待核發', toolUrl: 'https://script.google.com/macros/s/X/exec?page=payroll', toolLabel: '開薪資頁', health: { kind: 'wait', ageH: 30, expireAt: tpe(NOW + 18 * H), nudged: true } }),
+    it('AP-9203', { from: '員工排班', title: '示範員工 班表', reviewUrl: 'https://liff.line.me/2010719321-ArHcF3Kx/schedule.html?ym=2026-12', health: { kind: 'wait', ageH: 200, noExpire: true } }),
+    it('AP-9204', { type: 'copy', title: '主動聯繫稿', hasCustomer: true, contactId: LINE_U, ts: tpe(NOW - 380 * H), health: { kind: 'ghost', ageH: 380, why: 'x' } }),
+    it('AP-9205', { title: '銀行對帳', ts: tpe(NOW - 60 * H), health: { kind: 'stale', ageH: 60, expireAt: tpe(NOW - 12 * H) } }),
+    it('AP-9206', { title: '[測試] 投稿路徑', health: { kind: 'test', ageH: 20 } }),
+    it('AP-9207', { type: 'copy', title: '<img src=x onerror="window.__xss=1"> 代碼收件人', hasCustomer: true, contactId: 'CL-0012', health: { kind: 'wait', ageH: 1 } }),
+    it('AP-9208', { title: '沒有處境欄位的舊回應', ts: tpe(NOW - 72 * H) }),
+  ];
+  return { ok: true, pending: o.pending || pending, recent: [it('AP-9001', { status: '已核可', decidedAt: tpe(NOW - H) })], dismissOn: o.dismissOn !== false };
+}
+const SB_STUB = `window.supabase = { createClient: function () { return { auth: {
+  getSession: function () { return Promise.resolve({ data: { session: { access_token: 'tok', user: { email: 'boss@example.com' } } } }); },
+  signOut: function () { window.__signedOut = (window.__signedOut || 0) + 1; return Promise.resolve({}); },
+  signInWithOtp: function () { return Promise.resolve({}); }, verifyOtp: function () { return Promise.resolve({}); } } }; } };`;
+
+async function open(browser, o) {
+  o = o || {};
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const st = { calls: [] };
+  await ctx.route('**/*', async (route) => {
+    const u = route.request().url(), p0 = u.split('?')[0];
+    if (p0.indexOf(BASE) === 0) {
+      let f = path.join(ROOT, p0.slice(BASE.length)); if (/\/$/.test(p0)) f = path.join(f, 'index.html');
+      if (!fs.existsSync(f)) return route.fulfill({ status: 404, body: '' });
+      let body = fs.readFileSync(f, 'utf8');
+      if (/\.html$/.test(f)) body = body.replace(/ integrity="[^"]*"/g, '');   // 假的 supabase-js 對不上 SRI
+      return route.fulfill({ status: 200, contentType: /\.html$/.test(f) ? 'text/html; charset=utf-8' : 'application/javascript', body });
+    }
+    if (/cdn\.jsdelivr\.net\/npm\/@supabase/.test(u)) return route.fulfill({ status: 200, contentType: 'application/javascript', body: SB_STUB });
+    if (p0 === ENGINE) {
+      let b = {}; try { b = JSON.parse(route.request().postData() || '{}'); } catch (e) {}
+      st.calls.push({ action: new URL(u).searchParams.get('action'), b });
+      const r = o.engine ? o.engine(b, st) : fake(o);
+      return route.fulfill({ status: r.http || 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(r.body || r) });
+    }
+    return route.fulfill({ status: 204, body: '' });
+  });
+  const pg = await ctx.newPage();
+  pg.on('pageerror', (e) => { st.err = (st.err || '') + e.message; });
+  await pg.goto(BASE + 'admin/approvals/' + (o.query || ''));
+  await pg.waitForTimeout(o.wait || 700);
+  return { ctx, pg, st };
+}
+const shot = async (pg, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await pg.screenshot({ path: path.join(SHOTS, name + '.png'), fullPage: true }); } };
+const txt = (pg, sel) => pg.evaluate((s) => { const e = document.querySelector(s); return e ? e.innerText : ''; }, sel);
+const rowText = (pg, id) => pg.evaluate((i) => { const e = document.querySelector('[data-row="' + i + '"]'); return e ? e.innerText : ''; }, id);
+const rowSec = (pg, id) => pg.evaluate((i) => { const e = document.querySelector('[data-row="' + i + '"]'); return e ? e.parentNode.id : ''; }, id);
+const hrefs = (pg, id) => pg.evaluate((i) => Array.prototype.map.call(document.querySelectorAll('[data-row="' + i + '"] .acts a'), (a) => [a.textContent, a.getAttribute('href')]), id);
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  try {
+    // 1 分區與件數
+    let { ctx, pg, st } = await open(browser);
+    await shot(pg, '1-list');
+    ok(!st.err, '1-0 沒有腳本錯誤：' + st.err);
+    const meta = await txt(pg, '#meta');
+    ok(meta.indexOf('要你處理 4 件') >= 0, '1-1 要你處理只算正常的卡（4 張）：' + meta);
+    ok(meta.indexOf('可能已失效 2 件') >= 0, '1-2 可能失效 2 件（含沒處境欄位但已掛 3 天的）：' + meta);
+    ok(meta.indexOf('打不開 1 件') >= 0 && meta.indexOf('測試 1 件') >= 0, '1-3 打不開、測試各 1：' + meta);
+    ok(await rowSec(pg, 'AP-9204') === 'ghost', '1-4 沒建完的卡在「打不開」區');
+    ok(await rowSec(pg, 'AP-9205') === 'stale' && await rowSec(pg, 'AP-9208') === 'stale', '1-5 過期沒收與舊回應掛 3 天的卡在「可能失效」區');
+    ok(await rowSec(pg, 'AP-9206') === 'test', '1-6 測試件在測試區');
+    ok(await pg.evaluate(() => !document.querySelector('#testWrap details').open), '1-7 測試區預設收合');
+    // 2 每張都有「要你做」與掛多久
+    const r2 = await rowText(pg, 'AP-9202');
+    ok(r2.indexOf('要你做：按「開薪資頁」去處理；這張卡按核可只代表你看過了') >= 0, '2-1 薪資卡講清楚要按哪顆與核可代表什麼：' + r2);
+    ok(r2.indexOf('已掛 1 天 6 小時') >= 0 && r2.indexOf('自動收掉') >= 0 && r2.indexOf('提醒過一次') >= 0, '2-2 掛多久、何時自動收、提醒過：' + r2);
+    ok((await rowText(pg, 'AP-9203')).indexOf('不會自動過期，要你決定') >= 0, '2-3 排班卡寫不會自動過期');
+    ok((await rowText(pg, 'AP-9205')).indexOf('早就該自動收掉了') >= 0, '2-4 過期沒收的卡寫明');
+    // 3 按鈕直達
+    const t2 = await hrefs(pg, 'AP-9202');
+    ok(t2.some((x) => x[0] === '開薪資頁' && /\/a\/macros\/example\.com\/s\/X\/exec\?page=payroll&authuser=boss%40example\.com/.test(x[1])), '3-1 工具鈕直接連工具頁並指定公司帳號：' + JSON.stringify(t2));
+    const t3 = await hrefs(pg, 'AP-9203');
+    ok(t3.some((x) => x[0] === '開排班審核頁' && x[1].indexOf('https://liff.line.me/') === 0), '3-2 排班卡直接給排班審核頁：' + JSON.stringify(t3));
+    ok((await hrefs(pg, 'AP-9201')).some((x) => x[0] === '收件匣'), '3-3 LINE 代號的客服稿有收件匣');
+    ok(!(await hrefs(pg, 'AP-9207')).some((x) => x[0] === '收件匣'), '3-4 收件人是客戶代碼就不給收件匣（收件匣認不出人）');
+    ok(!(await hrefs(pg, 'AP-9204')).length, '3-5 沒建完的卡不給開核可頁與收件匣');
+    ok(await pg.evaluate(() => /\/a\/macros\/example\.com\//.test(document.getElementById('gasLink').href)), '3-6 後台操作也指定公司帳號');
+    ok(await pg.evaluate(() => !window.__xss), '3-7 標題有標籤不會執行');
+    // 4 剛開過
+    await pg.evaluate(() => { const a = document.querySelector('[data-row="AP-9201"] a[data-open]'); a.removeAttribute('target'); a.setAttribute('href', '#'); a.click(); });
+    await pg.waitForTimeout(200);
+    ok((await rowText(pg, 'AP-9201')).indexOf('剛開過，等結果') >= 0, '4-1 按開核可頁後標「剛開過，等結果」');
+    // 5 收掉沒建完的卡：要按兩次
+    await pg.click('[data-row="AP-9204"] button[data-arm]');
+    ok(!st.calls.some((c) => c.b.op === 'dismiss'), '5-1 第一次按不送出');
+    ok((await rowText(pg, 'AP-9204')).indexOf('確定收掉 AP-9204') >= 0, '5-2 第一次按後出現確定鈕');
+    await pg.click('[data-row="AP-9204"] button[data-disarm]');
+    ok(!(await rowText(pg, 'AP-9204')).includes('確定收掉'), '5-3 先不要可以取消');
+    await pg.click('[data-row="AP-9204"] button[data-arm]');
+    const before = st.calls.length;
+    await pg.click('[data-row="AP-9204"] button[data-dismiss]');
+    await pg.waitForTimeout(400);
+    const dc = st.calls.filter((c) => c.b.op === 'dismiss');
+    ok(dc.length === 1 && dc[0].b.id === 'AP-9204' && dc[0].b.confirm === 'AP-9204' && dc[0].action === 'adminApprovals', '5-4 第二次按才送，帶件號確認、沿用同一個動作：' + JSON.stringify(dc));
+    ok(st.calls.length > before + 1, '5-5 收掉後重抓清單');
+    await ctx.close();
+
+    // 6 收掉失敗要講原因、不登出
+    ({ ctx, pg, st } = await open(browser, { engine: (b) => b.op === 'dismiss' ? { http: 400, body: { ok: false, error: 'still_in_sheet', detail: '舊系統核可表其實有這張，請開核可頁處理' } } : fake() }));
+    await pg.click('[data-row="AP-9204"] button[data-arm]');
+    await pg.click('[data-row="AP-9204"] button[data-dismiss]');
+    await pg.waitForTimeout(400);
+    ok((await rowText(pg, 'AP-9204')).indexOf('沒有收掉：舊系統核可表其實有這張') >= 0, '6-1 收不掉時把原因寫在那一列');
+    ok(!(await pg.evaluate(() => window.__signedOut)), '6-2 收不掉不會被登出');
+    await ctx.close();
+
+    // 7 開關沒開：不給收掉鈕，寫白話
+    ({ ctx, pg, st } = await open(browser, { dismissOn: false }));
+    ok(!(await pg.$('[data-row="AP-9204"] button')), '7-1 開關沒開不畫收掉鈕');
+    ok((await rowText(pg, 'AP-9204')).indexOf('已經不用你處理，系統管理者會收掉') >= 0, '7-2 寫明不用他處理');
+    await ctx.close();
+
+    // 8 網址帶搜尋字（從收件匣點件號過來）
+    ({ ctx, pg, st } = await open(browser, { query: '?q=AP-9202' }));
+    ok(await pg.evaluate(() => document.getElementById('q').value) === 'ap-9202', '8-1 搜尋框帶入件號');
+    ok(await pg.evaluate(() => document.querySelectorAll('#pending [data-row]').length) === 1 && await rowSec(pg, 'AP-9202') === 'pending', '8-2 只列那一張');
+    await ctx.close();
+
+    // 9 全部只剩沒建完的卡：上面寫「目前沒有要你處理的件」
+    ({ ctx, pg, st } = await open(browser, { pending: [it('AP-9204', { health: { kind: 'ghost', ageH: 300 } })] }));
+    ok((await txt(pg, '#pending')).indexOf('目前沒有要你處理的件') >= 0, '9-1 只剩打不開的卡時，要你處理區是空的');
+    await shot(pg, '9-only-ghost');
+    await ctx.close();
+  } finally { await browser.close(); }
+  console.log((fail ? 'FAIL' : 'OK') + '  pass=' + pass + ' fail=' + fail);
+  process.exit(fail ? 1 : 0);
+})();

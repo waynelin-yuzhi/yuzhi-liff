@@ -52,6 +52,17 @@ input[type=email],input[type=text],input[type=search]{width:100%;padding:10px 12
 .sbar-row.done>div{color:var(--sage-deep)}.sbar-row.fail>div:not(.sbar-a){color:var(--terra);font-weight:600}.sbar-row.unknown>div:not(.sbar-a){color:var(--amber)}
 .sbar-a{display:flex;align-items:center;gap:10px;margin-top:4px}.sbar-a a{color:var(--sage)}
 .sbar-x{font-family:inherit;font-size:12px;background:#fff;border:1px solid var(--sage);border-radius:6px;color:var(--sage);padding:2px 10px;cursor:pointer}
+.row .todo{font-size:12px;color:var(--ink);margin-top:3px}
+.row .todo b{font-weight:500;color:var(--sage-deep)}
+.row .age{font-size:12px;color:var(--ink-60);margin-top:2px}
+.row .age.warn{color:var(--amber)}
+.row .age.bad{color:var(--terra)}
+.row .rmsg{font-size:12px;color:var(--terra);margin-top:4px}
+.acts{flex-wrap:wrap;justify-content:flex-end;max-width:46%}
+.acts button.danger{color:var(--terra);border-color:var(--terra)}
+details.sec-d{margin-top:14px}
+details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:var(--sage);cursor:pointer;margin-bottom:6px}
+.sec .sub{font-weight:400;letter-spacing:0;color:var(--ink-60);margin-left:6px}
 </style>
 </head>
 <body>
@@ -70,12 +81,15 @@ input[type=email],input[type=text],input[type=search]{width:100%;padding:10px 12
     <input type="search" id="q" placeholder="搜尋標題、件號、來源">
     <div class="filters" id="filters"></div>
     <div class="note" id="meta" style="margin-bottom:6px"></div>
-    <div class="sec">待處理</div>
+    <div class="sec">要你處理</div>
     <div class="card" id="pending"><div class="ld">載入中</div></div>
+    <div id="staleWrap" style="display:none"><div class="sec">掛太久、可能已經失效<span class="sub">過了自動收掉的時間還在，開來看一下，不用了就退回或按已自行處理</span></div><div class="card" id="stale"></div></div>
+    <div id="ghostWrap" style="display:none"><div class="sec">沒建完、打不開的卡<span class="sub">投稿當下沒建好，點不開也不會自己消失，不算在要你處理的件數裡</span></div><div class="card" id="ghost"></div></div>
+    <div id="testWrap" style="display:none"><details class="sec-d"><summary id="testSum">測試件</summary><div class="card" id="test"></div></details></div>
     <div class="sec">最近結果</div>
     <div class="card" id="recent"><div class="ld">載入中</div></div>
   </div>
-  <div class="foot">資料由引擎鏡像即時讀出；核可、退回、改期在各件的核可頁或收件匣。「開核可頁」會先經後台登入再轉到核可頁。<br>植間設計股份有限公司</div>
+  <div class="foot">核可、退回、改期在各件的核可頁或收件匣。「開核可頁」會先經後台登入再轉到核可頁。每張卡下面寫了要你做什麼、掛了多久、什麼時候會自動收掉。<br>植間設計股份有限公司</div>
 </main>
 <div class="toast" id="toast"></div>
 <script>
@@ -84,8 +98,9 @@ input[type=email],input[type=text],input[type=search]{width:100%;padding:10px 12
   var TYPES = { reels: 'Reels', post: '貼文', copy: '文案', generic: '一般' };
   var FILTERS = [['all', '全部'], ['待核可', '待核可'], ['已排程', '已排程'], ['已核可', '已核可'], ['退回', '退回']];
   var sb = window.supabase.createClient(CFG.supabaseUrl, CFG.anonKey);
-  var D = { filter: 'all', q: '', pending: null, recent: null };
+  var D = { filter: 'all', q: String(new URLSearchParams(location.search).get('q') || '').trim().toLowerCase().slice(0, 60), pending: null, recent: null, dismissOn: false, arm: '', rowMsg: {} };
   var $ = function (id) { return document.getElementById(id); };
+  if (D.q) $('q').value = D.q;
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
   function toast(m) { var t = $('toast'); t.textContent = m; t.classList.add('show'); setTimeout(function () { t.classList.remove('show'); }, 1800); }
   function sentLog(api, esc) {
@@ -217,13 +232,69 @@ input[type=email],input[type=text],input[type=search]{width:100%;padding:10px 12
     u.searchParams.set('authuser', em);
     return u.href;
   }
-  function api(payload) {
+  function api(payload, quiet) {
     return sb.auth.getSession().then(function (r) {
       var s = r.data && r.data.session; if (!s) { showGate(); throw new Error('請先登入'); }
       ME = String((s.user && s.user.email) || '');
       return fetch(CFG.engine + '?action=adminApprovals', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + s.access_token }, body: JSON.stringify(payload || {}) });
-    }).then(function (res) { if (res.status === 401 || res.status === 403) { sb.auth.signOut({ scope: 'local' }); showGate(); throw new Error('連線已失效，請重新進入'); } return res.json(); });
+    }).then(function (res) { if (res.status === 401 || (res.status === 403 && !quiet)) { sb.auth.signOut({ scope: 'local' }); showGate(); throw new Error('連線已失效，請重新進入'); } return res.json(); });
   }
+  // 每張卡的處境：新平台有回 health 就用；還沒更新的新平台，先用投稿時間自己算（不判「沒建完」）
+  var H_MS = 3600000;
+  function tsMs(s) { var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(s || '').replace(/^'/, '')); return m ? Date.parse(m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + ':00+08:00') : NaN; }
+  function isTest(it) { return !!it.dryRun || /^\s*[\[【]\s*測試\s*[\]】]/.test(String(it.title || '')); }
+  function healthOf(it) {
+    if (it.status !== '待核可') return null;
+    if (it.health && it.health.kind) return it.health;
+    var sub = tsMs(it.ts); if (isNaN(sub)) return null;
+    var h = { kind: 'wait', ageH: Math.max(0, Math.floor((Date.now() - sub) / H_MS)) };
+    if (it.reviewUrl) h.noExpire = true;
+    else if (!it.publishAt && Date.now() > sub + 48 * H_MS + 90 * 60000) h.kind = 'stale';
+    if (isTest(it)) h.kind = 'test';
+    return h;
+  }
+  function kindOf(it) { var h = healthOf(it); return h ? h.kind : 'wait'; }
+  function ageText(h) {
+    if (!h) return '';
+    var d = Math.floor(h.ageH / 24), hr = h.ageH % 24;
+    var t = '已掛 ' + (d ? d + ' 天' + (hr ? ' ' + hr + ' 小時' : '') : (h.ageH ? h.ageH + ' 小時' : '不到 1 小時'));
+    if (h.kind === 'ghost') return t + '，不會自己消失';
+    if (h.noExpire) return t + '，這種卡不會自動過期，要你決定';
+    if (h.kind === 'stale') return t + '，早就該自動收掉了';
+    if (h.expireAt) t += '，沒處理的話大約 ' + String(h.expireAt).slice(5, 16).replace('-', '/') + ' 自動收掉';
+    if (h.nudged) t += '（提醒過一次）';
+    return t;
+  }
+  // 排班審核頁網址只收 https、LIFF 網域的排班頁或本站的排班頁（同老闆 LINE 內清單）
+  function scheduleUrlOk(raw) {
+    if (!raw) return '';
+    var u = null; try { u = new URL(String(raw)); } catch (e) { return ''; }
+    if (u.protocol !== 'https:') return '';
+    if (u.host === 'liff.line.me' && /^\/[A-Za-z0-9-]+\/schedule\.html$/.test(u.pathname)) return u.href;
+    if (u.origin === location.origin && u.pathname === new URL('../../staff/schedule.html', location.href).pathname) return u.href;
+    return '';
+  }
+  function toolUrlOk(raw) {
+    var u = null; try { u = new URL(String(raw || '')); } catch (e) { return ''; }
+    if (u.protocol !== 'https:' || ['script.google.com', 'waynelin-yuzhi.github.io', 'liff.line.me'].indexOf(u.hostname) < 0) return '';
+    return goFix(u.href, ME);
+  }
+  var LINE_ID = /^[UCR][0-9a-f]{32}$/;
+  // 「要你做什麼」：一句白話，跟下面的按鈕對得上
+  function todoText(it, h) {
+    if (h && h.kind === 'ghost') return D.dismissOn ? '這張打不開。確認不需要了就按「收掉這張」。' : '這張打不開，已經不用你處理，系統管理者會收掉。';
+    if (it.status === '已排程') return '已排好時間，時間到會自動送出；要改期或取消請開核可頁。';
+    if (it.status === '發佈中') return '正在自動發佈，不用動作，完成會通知你。';
+    var pre = h && h.kind === 'stale' ? '可能已經不用處理了。' : '';
+    if (it.reviewUrl) return pre + '到排班審核頁看班表，核可或退回。';
+    if (it.toolUrl) return pre + '按「' + (it.toolLabel || '開處理頁') + '」去處理；這張卡按核可只代表你看過了。';
+    if (it.contactId || it.hasCustomer) return pre + '看客服擬的回覆，對了就核可送出；你自己回過了就在核可頁按「已自行回覆」。';
+    if (it.execAction) return pre + '開核可頁確認內容，核可後系統會照卡上的內容執行。';
+    return pre + '開核可頁看內容，核可或退回。';
+  }
+  function openedMap() { try { var o = JSON.parse(sessionStorage.getItem('yz_ap_opened') || '{}'); return o && typeof o === 'object' ? o : {}; } catch (eO) { return {}; } }
+  function markOpened(id) { var o = openedMap(), now = Date.now(); Object.keys(o).forEach(function (k) { if (now - o[k] > 600000) delete o[k]; }); o[id] = now; try { sessionStorage.setItem('yz_ap_opened', JSON.stringify(o)); } catch (eW) {} }
+  function justOpened(id) { var t = openedMap()[id]; return !!t && Date.now() - t < 600000; }
   function chipCls(st) { return ({ '待核可': 'warn', '已排程': 'run', '發佈中': 'run', '已核可': 'ok', '已發佈': 'ok', '已略過': 'mute', '退回': 'bad', '已過期': 'bad', '失敗': 'bad' })[st] || 'mute'; }
   function resultLine(it) {
     var parts = [];
@@ -253,17 +324,29 @@ input[type=email],input[type=text],input[type=search]{width:100%;padding:10px 12
     var meta = [esc(it.id), esc(TYPES[it.type] || it.type), esc(it.from), esc(String(it.ts || '').slice(5, 16))];
     if (it.publishAt && (it.status === '已排程' || isPending)) meta.push('排程 ' + esc(it.publishAt));
     if (!isPending && it.decidedAt) meta.push('決定 ' + esc(String(it.decidedAt).slice(5, 16)));
+    var h = isPending ? healthOf(it) : null, ghost = !!(h && h.kind === 'ghost');
     var acts = '';
-    if (isPending) {
-      acts += '<a href="' + esc(goFix(it.goUrl, ME)) + '" target="_blank">開核可頁</a>';
-      if (it.contactId) acts += '<a href="#" data-cid="' + esc(it.contactId) + '">收件匣</a>';
+    if (isPending && ghost) {
+      if (D.dismissOn) acts += D.arm === it.id ? '<button type="button" class="danger" data-dismiss="' + esc(it.id) + '">確定收掉 ' + esc(it.id) + '</button><button type="button" data-disarm="1">先不要</button>' : '<button type="button" data-arm="' + esc(it.id) + '">收掉這張</button>';
+    } else if (isPending) {
+      var su = scheduleUrlOk(it.reviewUrl), tu = it.toolUrl ? toolUrlOk(it.toolUrl) : '';
+      if (su) acts += '<a href="' + esc(su) + '" target="_blank" rel="noopener">開排班審核頁</a>';
+      if (tu) acts += '<a href="' + esc(tu) + '" target="_blank" rel="noopener">' + esc(it.toolLabel || '開處理頁') + '</a>';
+      acts += '<a href="' + esc(goFix(it.goUrl, ME)) + '" target="_blank" data-open="' + esc(it.id) + '">開核可頁</a>';
+      if (it.contactId && LINE_ID.test(String(it.contactId))) acts += '<a href="#" data-cid="' + esc(it.contactId) + '">收件匣</a>';
     } else acts += '<a href="' + esc(goFix(it.goUrl, ME)) + '" target="_blank">看結果</a>';
     var r = resultLine(it);
-    var chip = sent === 'run' ? '<span class="chip run">已送出，執行中</span>' : sent === 'unsure' ? '<span class="chip warn">不確定，請開卡確認</span>' : sent === 'fail' ? '<span class="chip bad">沒送成，請重開這張卡</span>' : '<span class="chip ' + chipCls(it.status) + '">' + esc(it.status) + '</span>';
-    return '<div class="row' + (sent === 'run' ? ' sent' : '') + '"><div class="n"><div class="t">' + chip + ' ' + esc(it.title || '(無標題)') + '</div>'
+    var opened = isPending && !sent && !ghost && it.status === '待核可' && justOpened(it.id);
+    var chip = sent === 'run' ? '<span class="chip run">已送出，執行中</span>' : sent === 'unsure' ? '<span class="chip warn">不確定，請開卡確認</span>' : sent === 'fail' ? '<span class="chip bad">沒送成，請重開這張卡</span>'
+      : ghost ? '<span class="chip bad">打不開</span>' : opened ? '<span class="chip run">剛開過，等結果</span>' : '<span class="chip ' + chipCls(it.status) + '">' + esc(it.status) + '</span>';
+    var at = ageText(h), atCls = !h ? '' : (h.kind === 'ghost' || h.kind === 'stale') ? ' bad' : (h.ageH >= 24 ? ' warn' : '');
+    return '<div class="row' + (sent === 'run' ? ' sent' : '') + '" data-row="' + esc(it.id) + '"><div class="n"><div class="t">' + chip + ' ' + esc(it.title || '(無標題)') + '</div>'
       + '<div class="m">' + meta.map(function (m) { return '<span>' + m + '</span>'; }).join('') + '</div>'
       + (it.context ? '<div class="r">' + esc(it.context) + '</div>' : '')
+      + (isPending ? '<div class="todo"><b>要你做：</b>' + esc(todoText(it, h)) + '</div>' : '')
+      + (at ? '<div class="age' + atCls + '">' + esc(at) + '</div>' : '')
       + (r ? '<div class="r"><b>' + esc(r) + '</b></div>' : '')
+      + (D.rowMsg[it.id] ? '<div class="rmsg">' + esc(D.rowMsg[it.id]) + '</div>' : '')
       + '</div><div class="acts">' + acts + '</div></div>';
   }
   function render() {
@@ -275,13 +358,42 @@ input[type=email],input[type=text],input[type=search]{width:100%;padding:10px 12
     var p = (D.pending || []).filter(pass), r = (D.recent || []).filter(pass);
     var pSent = p.filter(function (it) { return sentMark(it, byId) === 'run'; });
     p = p.filter(function (it) { return sentMark(it, byId) !== 'run'; }).concat(pSent);
-    $('meta').textContent = '待處理 ' + (D.pending || []).length + ' 件・最近 ' + (D.recent || []).length + ' 件';
-    $('pending').innerHTML = p.length ? p.map(function (it) { return row(it, true, sentMark(it, byId)); }).join('') : '<div class="ld">' + ((D.pending || []).length ? '沒有符合條件的件' : '目前沒有待處理件') + '</div>';
+    var all0 = D.pending || [], nOf = function (k) { return all0.filter(function (it) { return kindOf(it) === k; }).length; };
+    var main = p.filter(function (it) { return kindOf(it) === 'wait'; }), stale = p.filter(function (it) { return kindOf(it) === 'stale'; }), ghost = p.filter(function (it) { return kindOf(it) === 'ghost'; }), test = p.filter(function (it) { return kindOf(it) === 'test'; });
+    var parts = ['要你處理 ' + nOf('wait') + ' 件'];
+    if (nOf('stale')) parts.push('可能已失效 ' + nOf('stale') + ' 件');
+    if (nOf('ghost')) parts.push('打不開 ' + nOf('ghost') + ' 件');
+    if (nOf('test')) parts.push('測試 ' + nOf('test') + ' 件');
+    parts.push('最近結果 ' + (D.recent || []).length + ' 件');
+    $('meta').textContent = parts.join('・');
+    var rows = function (a) { return a.map(function (it) { return row(it, true, sentMark(it, byId)); }).join(''); };
+    $('pending').innerHTML = main.length ? rows(main) : '<div class="ld">' + (nOf('wait') ? '沒有符合條件的件' : '目前沒有要你處理的件') + '</div>';
+    $('staleWrap').style.display = stale.length ? 'block' : 'none'; $('stale').innerHTML = rows(stale);
+    $('ghostWrap').style.display = ghost.length ? 'block' : 'none'; $('ghost').innerHTML = rows(ghost);
+    $('testWrap').style.display = test.length ? 'block' : 'none'; $('test').innerHTML = rows(test); $('testSum').textContent = '測試件 ' + test.length + ' 件（點開看）';
     $('recent').innerHTML = r.length ? r.map(function (it) { return row(it, false); }).join('') : '<div class="ld">沒有符合條件的件</div>';
-    Array.prototype.forEach.call($('pending').querySelectorAll('a[data-cid]'), function (a) { a.onclick = function (ev) { ev.preventDefault(); window.open(CFG.inbox + '?cid=' + encodeURIComponent(a.getAttribute('data-cid')) + '&t=' + Date.now(), '_blank'); }; });   // t 在點擊時算（收件匣只認 20 分內的 t）
   }
+  // 清單上的按鈕（四個區塊共用）：收件匣連結的 t 在點的當下算（收件匣只認 20 分內的 t）
+  function onListClick(ev) {
+    var a = ev.target && ev.target.closest ? ev.target.closest('a[data-cid],a[data-open],button[data-arm],button[data-disarm],button[data-dismiss]') : null;
+    if (!a) return;
+    if (a.hasAttribute('data-cid')) { ev.preventDefault(); window.open(CFG.inbox + '?cid=' + encodeURIComponent(a.getAttribute('data-cid')) + '&t=' + Date.now(), '_blank'); return; }
+    if (a.hasAttribute('data-open')) { markOpened(a.getAttribute('data-open')); setTimeout(render, 50); return; }
+    if (a.hasAttribute('data-arm')) { D.arm = a.getAttribute('data-arm'); delete D.rowMsg[D.arm]; render(); return; }
+    if (a.hasAttribute('data-disarm')) { D.arm = ''; render(); return; }
+    if (a.hasAttribute('data-dismiss')) {
+      var id = a.getAttribute('data-dismiss'); if (id !== D.arm) return;
+      a.disabled = true; a.textContent = '收掉中…';
+      api({ op: 'dismiss', id: id, confirm: id }, true).then(function (j) {
+        D.arm = '';
+        if (j && j.ok) { delete D.rowMsg[id]; toast(id + ' 已收掉'); load(); return; }
+        D.rowMsg[id] = '沒有收掉：' + ((j && (j.detail || j.error)) || '後台沒回報原因'); render();
+      }).catch(function (e) { D.arm = ''; D.rowMsg[id] = '沒有收掉：' + (e.message || '連線失敗'); render(); });
+    }
+  }
+  ['pending', 'stale', 'ghost', 'test'].forEach(function (k) { $(k).addEventListener('click', onListClick); });
   function load() {
-    api({}).then(function (d) { if (!d || !d.ok) { $('pending').innerHTML = '<div class="ld">載入失敗：' + esc((d && d.error) || '') + '</div>'; $('recent').innerHTML = ''; return; } D.pending = d.pending || []; D.recent = d.recent || []; render(); })
+    api({}).then(function (d) { if (!d || !d.ok) { $('pending').innerHTML = '<div class="ld">載入失敗：' + esc((d && d.error) || '') + '</div>'; $('recent').innerHTML = ''; return; } D.pending = d.pending || []; D.recent = d.recent || []; D.dismissOn = d.dismissOn === true; $('gasLink').href = goFix(CFG.gas + '?page=publish', ME); render(); })
       .catch(function (e) { $('pending').innerHTML = '<div class="ld">' + esc(e.message || '連線失敗') + '</div>'; $('recent').innerHTML = ''; });
   }
   $('q').addEventListener('input', function () { D.q = this.value.trim().toLowerCase(); if (D.pending) render(); });
@@ -294,7 +406,7 @@ input[type=email],input[type=text],input[type=search]{width:100%;padding:10px 12
     sb.auth.verifyOtp({ email: em, token: code, type: 'email' }).then(function (r) { btn.disabled = false; if (r.error) { $('gateMsg').textContent = '驗證碼不對或已過期，請再試一次'; return; } showApp(); load(); });
   };
   $('leave').onclick = function () { sb.auth.signOut({ scope: 'local' }).then(function () { location.reload(); }); };
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && D.pending) load(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && D.pending) { load(); setTimeout(function () { if (!document.hidden) load(); }, 6000); } });   // 從核可頁回來：馬上抓一次，幾秒後再抓一次（鏡像更新要一點時間）
   SENTLOG.start($('sentBar'), { onChange: function () { if (D.pending) load(); } });
   sb.auth.getSession().then(function (r) { if (r.data && r.data.session) { showApp(); load(); } else showGate(); });
 })();
