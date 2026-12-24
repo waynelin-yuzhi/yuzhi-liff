@@ -740,8 +740,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
   }
   // 系統通知卡按核可的意思，用卡上實際有的設定判斷（沒設定執行動作的卡，核可就只是收掉）
   function approveMeans(pl, toolHref) {
-    var hasAct = !!(pl.execAction || pl.onApprove || pl.surveyGate || (pl.cards || []).length || (pl.quoteNos || []).length || (pl.proposalIds || []).length || (pl.imageFileIds || []).length);
-    if (hasAct) return '';
+    if (pl.execAction || pl.onApprove) return '';   // 附卡、提案這類要送給客戶的都要有收件人，系統通知卡（沒有收件人）只剩這兩種會在核可後動作
     return '這張卡沒有設定核可後要自動做的事，按核可代表你看過了，卡片就會收掉，不會動到錢或資料。' + (toolHref ? '要實際處理請按下面的「' + String(pl.toolLabel || '開處理頁') + '」。' : '');
   }
   function sessionEmail() { try { var s0 = JSON.parse(localStorage.getItem(SB_KEY) || 'null'); return String((s0 && s0.user && s0.user.email) || ''); } catch (eM) { return ''; } }

@@ -102,7 +102,7 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
     await ctx.close();
 
     // 6 下一張待核可：跳過打不開的卡與測試件
-    const go = (id) => 'https://script.google.com/macros/s/X/exec?page=approve-go&id=' + id;
+    const go = (id) => 'https://script.google.com/macros/s/X/exec?page=go&id=' + id;
     ({ ctx, page, st } = await open(browser, { session: true, wait: 1500, item: item({ status: '已核可', decidedAt: '2026-12-24 09:00' }), list: { ok: true, pending: [
       { id: 'AP-9310', status: '待核可', title: '沒建完', goUrl: go('AP-9310'), health: { kind: 'ghost' } },
       { id: 'AP-9309', status: '待核可', title: '測試', goUrl: go('AP-9309'), health: { kind: 'test' } },

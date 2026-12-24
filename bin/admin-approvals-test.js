@@ -13,7 +13,7 @@ function ok(c, m) { if (c) pass++; else { fail++; console.log('FAIL ' + m); } }
 
 const tpe = (ms) => new Date(ms + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
 const NOW = Date.now(), H = 3600000;
-const GO = 'https://script.google.com/macros/s/X/exec?page=approve-go&id=';
+const GO = 'https://script.google.com/macros/s/X/exec?page=go&id=';
 const LINE_U = 'U' + 'ab12'.repeat(8);
 const it = (id, o) => Object.assign({ id, ts: tpe(NOW - 3 * H), from: '投稿方', type: 'generic', title: '示範卡 ' + id, status: '待核可', goUrl: GO + id }, o || {});
 function fake(o) {
