@@ -174,6 +174,7 @@ form.busy button{opacity:.5;pointer-events:none;}
 .rc-flash.bad{background:#FBEDE8;border-color:#E3C6C1;color:#8A3B24;}
 .rc-flash button{font-family:inherit;font-size:12.5px;margin-left:6px;border:1px solid #C9A49A;background:#fff;color:#8A3B24;border-radius:6px;padding:2px 10px;}
 .rc-note{font-size:12.5px;color:#8A8F86;line-height:1.6;margin:0 0 10px;}
+.means{background:#F2EDE3;border:1px solid #E2D9C6;border-radius:10px;padding:10px 12px;font-size:13.5px;line-height:1.65;color:#3B3A36;margin:12px 0 10px;}.means b{color:#4F6147;font-weight:600;}
 details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-top:6px;}
 </style>
 </head>
@@ -322,6 +323,9 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     return { list: list, add: add, update: update, remove: remove, shown: shown, judge: judge, sig: sig, start: start, hide: function (id) { opt.hide = id || ''; draw(); } };
   }
   var SENTLOG = sentLog(GW, esc);
+  // 收件匣只認 20 分鐘內的 t：在按下去的當下才算，頁面開著放久了再按也能直接開那位
+  function inboxUrl(cid) { return INBOX + '?cid=' + encodeURIComponent(String(cid || '')) + '&t=' + Date.now() + '&openExternalBrowser=1'; }
+  document.addEventListener('click', function (ev) { var a = ev.target && ev.target.closest ? ev.target.closest('a.js-inbox') : null; if (a) a.href = inboxUrl(a.getAttribute('data-cid')); }, true);
   var gasPage = GAS + '?page=approve&h=' + encodeURIComponent(h);
   document.getElementById('gasLink').href = gasPage;
   var msg = function (t, d) { app.innerHTML = '<div class="title">' + esc(t) + '</div><div class="note">' + esc(d) + '</div><a class="btn-home ghost" href="' + esc(gasPage) + '" target="_top">用備用頁面開</a>'; };
@@ -611,14 +615,14 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     var DK = isPub ? '' : detailKindOf(pl);
     DETAIL = DK ? { kind: DK, status: status } : null;
     var title = it.title || '', id = it.id, from = it.from;
-    if (pl.reviewUrl && status === '待核可') {   // 專屬審核頁（排班等）：只跳我們自己的網域，其他當普通連結顯示
-      var ru = null; try { ru = new URL(pl.reviewUrl, location.href); } catch (eU) { ru = null; }
-      if (ru && ru.protocol === 'https:' && ['waynelin-yuzhi.github.io', 'script.google.com'].indexOf(ru.hostname) >= 0) { location.replace(ru.href); return; }
-      if (ru && ru.protocol === 'https:' && ru.hostname === 'liff.line.me') {
-        app.innerHTML = chip(status) + '<div class="title">' + esc(title) + '</div><div class="note">這件要在專屬的審核頁處理（可以看月曆、直接調整、核可或退回），按下面的按鈕會用 LINE 開啟。</div><a class="btn-home" href="' + esc(ru.href) + '" target="_top">' + esc(pl.reviewLabel || '開啟審核頁') + '</a><a class="btn-home ghost" href="' + esc(gasPage) + '" target="_top">打不開時改用備用頁面</a>';
+    if (pl.reviewUrl && status === '待核可') {   // 專屬審核頁（排班）：過了白名單（員工 LIFF 或本站的排班頁）才開，沒過不跳轉
+      var ru = scheduleUrlOk(pl.reviewUrl);
+      if (ru && new URL(ru).hostname === APP_LINK.pagesHost) { location.replace(ru); return; }
+      if (ru) {
+        app.innerHTML = chip(status) + '<div class="title">' + esc(title) + '</div><div class="note">這件要在專屬的審核頁處理（可以看月曆、直接調整、核可或退回），按下面的按鈕會用 LINE 開啟。</div><a class="btn-home" href="' + esc(ru) + '" target="_top">' + esc(pl.reviewLabel || '開啟審核頁') + '</a><a class="btn-home ghost" href="' + esc(gasPage) + '" target="_top">打不開時改用備用頁面</a>';
         return;
       }
-      app.innerHTML = chip(status) + '<div class="title">' + esc(title) + '</div><div class="note">這件要在專屬審核頁處理。</div><a class="btn-home" href="' + esc(gasPage) + '" target="_top">用備用頁面開</a>';
+      app.innerHTML = chip(status) + '<div class="title">' + esc(title) + '</div><div class="note" id="reviewBlocked">這張卡附的審核頁連結不是公司的排班頁，已經擋下，沒有幫你跳過去。要處理這張請用備用頁面開。</div><a class="btn-home" href="' + esc(gasPage) + '" target="_top">用備用頁面開</a>';
       return;
     }
     if (skipMode && status === '待核可' && !isPub) {
@@ -637,7 +641,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     (Array.isArray(pl.alertLines) ? pl.alertLines : []).forEach(function (al) { al = String(al == null ? '' : al).trim(); if (al) html += '<div class="alert-line">' + esc(al) + '</div>'; });
     if (pl.brief) html += '<div class="brief">' + esc(pl.brief) + '</div>';
     if (pl.previewImages && pl.previewImages.length) { pvInit(pl.previewImages); html += '<div id="ph-preview" class="pvgrid"' + (DK ? ' style="display:none;"' : '') + '>' + pvTilesHtml() + '</div>'; }
-    if (pl.lineReplyTo && status === '待核可') html += '<div class="note" style="margin:6px 0 10px;"><a style="color:#5F6E58;font-size:14px;" href="' + esc(INBOX + '?cid=' + pl.lineReplyTo + '&t=' + Date.now() + '&openExternalBrowser=1') + '" target="_top">到對話收件匣處理這位（看整段對話、改稿、給意見、排程）</a></div>';
+    if (pl.lineReplyTo && status === '待核可') html += '<div class="note" style="margin:6px 0 10px;"><a class="js-inbox" data-cid="' + esc(pl.lineReplyTo) + '" style="color:#5F6E58;font-size:14px;" href="' + esc(inboxUrl(pl.lineReplyTo)) + '" target="_top">到對話收件匣處理這位（看整段對話、改稿、給意見、排程）</a></div>';
     html += '<div id="ph-conv" class="ph' + (status === '待核可' && pl.lineReplyTo ? ' loading' : '') + '">' + (status === '待核可' && pl.lineReplyTo ? '最近對話載入中…' : '') + '</div>';
     html += '<div id="ph-media" class="ph"></div>';
     if (status !== '待核可') {
@@ -646,7 +650,17 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
       else if (pl.text) html += '<div class="textbox">' + linkify(esc(pl.text)) + '</div>';
     }
     if (status === '待核可') {
-      var confirmMsg = isPub ? '確定核可並發佈？（照頁面上的文案與排程時間）' : (pl.lineReplyTo ? '確定核可？定案文字會自動回覆給客戶。' : '確定核可？');
+      var noRecip = !isPub && !DK && type === 'generic' && !pl.lineReplyTo;
+      var sysCard = noRecip && !!(pl.toolUrl || pl.execAction);   // 系統通知卡（薪資、對帳這類有工具頁或核可即執行的）才攤開不給編輯；其他沒收件人的稿照舊給文字框
+      var toolHref = sysCard ? toolDirect(pl.toolUrl) : '';
+      var toolViaGas = !toolHref && !!pl.toolUrl && !!appLinkPlace(pl.toolUrl);   // 公司的頁但帶通行碼（開票、進項發票這類）：經舊系統轉場頁開，舊系統轉址前會再驗一次
+      var toolBlocked = !!pl.toolUrl && !toolHref && !toolViaGas;   // 不是公司的頁：不畫工具鈕
+      var toolLbl = toolLabelOk(pl.toolLabel) || '開處理頁';   // 排刀台通用版沒上線、白名單不收，沒帶或不認得的字一律「開處理頁」
+      var meansView = sysCard && it.viewOnly === true && !!toolHref && viewOnlyPayload(pl);   // 新平台明確標了是系統自己投的純顯示卡，本頁也核對過欄位與連結
+      var meansTxt = approveMeans(pl, meansView, noRecip);
+      MEANS = { viewOnly: meansView && !!meansTxt, confirm: '' };
+      var confirmMsg = isPub ? '確定核可並發佈？（照頁面上的文案與排程時間）' : (pl.lineReplyTo ? '確定核可？定案文字會自動回覆給客戶。' : (meansTxt ? '確定核可？' + meansTxt : '確定核可？'));
+      MEANS.confirm = confirmMsg;
       if (DK) html += detailSlot(pl);   // 放在核可表單外面：更正欄位按 Enter 不會變成按核可
       html += formHead();
       if (isPub) {
@@ -658,18 +672,22 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
       } else {
         if (pl.fileLines && pl.fileLines.length) html += '<div class="editbox"><div class="schedlabel">附件連結（點開看內容）</div>' + pl.fileLines.map(function (l) { return '<div class="note">' + linkify(esc(l)) + '</div>'; }).join('') + '</div>';
         if (DK) html += '<input type="hidden" name="detailVer" id="detailVer" value="">';   // 單據類卡：改卡片文字不會改到入庫資料，不給文字框；核可帶明細版本、主系統比對一致才入庫
+        else if (sysCard) html += (pl.text ? '<div class="textbox">' + linkify(esc(pl.text)) + '</div>' : '') + hidden('text', pl.text || '');   // 系統通知卡（沒有收件人）：整段攤開、連結變按鈕；改字不會改到任何東西，所以不給編輯框
         else html += '<div class="editbox"><div class="schedlabel">內容（可直接修改、核可以此版本為準）</div><textarea name="text" style="min-height:140px;">' + esc(pl.text || '') + '</textarea></div>';
         if (pl.lineReplyTo) { var reqAtC = pl.publishAt || ''; html += '<div class="schedbox"><div class="schedlabel">指定發送時間（留空＝核可後立即發送）' + (reqAtC ? '<span class="schedhint">投稿方建議 ' + esc(reqAtC) + '（已預填、可改可清）</span>' : '') + '</div><input type="datetime-local" name="publishAt" value="' + esc(reqAtC ? reqAtC.replace(' ', 'T') : '') + '"></div>'; }
       }
       html += choicesHtml(pl);
       html += '<div id="ph-attach" class="ph loading">附掛項目載入中…</div>';
+      if (meansTxt) html += '<div class="means" id="meansBox"><b>按核可代表什麼：</b>' + esc(meansTxt) + '</div>';
       html += '<button class="btn-main" type="submit" name="decision" value="approve" id="btnApprove" disabled data-confirm="' + esc(confirmMsg) + '">' + (isPub ? '核可並發佈' : '核可') + '<span id="approveHint" style="display:block;font-size:11px;font-weight:400;letter-spacing:0;opacity:.85;">附掛項目載入後才能核可</span></button>';
       if (!isPub) html += '<div id="ph-cal" class="ph"></div>';
       if (!isPub && !pl.reviewUrl) html += pl.lineReplyTo
         ? '<button class="btn-tune" type="submit" name="decision" value="skip" data-confirm="確認你已自己回覆過這位客戶？此件將不發送、收件匣標為已處理。">已自行回覆、略過此件<span>系統擬稿前你已在 LINE 回過的情況用；客戶有新訊息會再進巡邏</span></button>'
         : '<button class="btn-tune" type="submit" name="decision" value="skip" data-confirm="確認你已自己處理過這件？此件將不發送、直接歸檔。">已自行處理、歸檔此件<span>你已在 OA 自己發過／處理過的情況用；投稿方會收到通知</span></button>';
       if (type === 'reels') html += '<button class="btn-tune" type="submit" name="decision" value="tune">儲存修改並開工作台<span>四步調整：分鏡／字幕／風格／發佈</span></button>';
-      if (pl.toolUrl) html += '<button class="btn-tune" type="submit" name="decision" value="tool">' + esc(pl.toolLabel || '開排刀台') + '<span>' + esc(pl.toolSubLabel || '調剪輯順序與每刀長度（調完送出、原件自動退回重出）') + '</span></button>';
+      if (toolHref) html += '<a class="btn-tune" href="' + esc(toolHref) + '" target="_blank" rel="noopener">' + esc(toolLbl) + '<span>' + esc(pl.toolSubLabel || '另開新分頁，這張卡留著') + '</span></a>';   // 系統通知卡沒有要存的修改：直接開工具頁，不繞舊系統轉場頁（手機多帳號時轉場頁常是白畫面）
+      else if (toolViaGas) html += '<button class="btn-tune" type="submit" name="decision" value="tool">' + esc(toolLbl) + '<span>' + esc(pl.toolSubLabel || '另開工具頁，這張卡留著') + '</span></button>';
+      else if (toolBlocked) html += '<div class="note" id="toolBlocked">這張卡附的連結不是公司的頁面，已經擋下。</div>';
       html += '<details><summary>需要調整？退回給 ' + esc(from) + '</summary><select name="reasonKind"><option value="">退回類型</option><option>語氣</option><option>事實錯</option><option>不該回</option><option>金額</option></select><textarea name="reason" placeholder="退回原因（會回到協作板通知投稿方）"></textarea><button class="btn-ghost" type="submit" name="decision" value="reject" data-confirm="確定退回？">退回</button></details></form>';
     } else if (status === '已排程') {
       html += '<div class="note">已排程：<b>' + esc(it.publishAt || '') + '</b> 自動發佈（時間到系統自己跑、完成後 LINE 通知你）。</div>';
@@ -722,6 +740,124 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     u.searchParams.set('authuser', em);
     return u.href;
   }
+  /* 工具連結白名單：核可頁與核可中心清單共用同一段（測試會比對兩邊一字不差）；新平台的工具連結檢查用同樣規則。
+     鎖到已知的主系統部署、員工 LIFF 的點名頁、本站點名的頁，不是只鎖網域（pdf-view、share 這類會載入外部檔案的預覽頁不收）；不收帳密與指定埠。
+     網址參數與 # 後面的值本身是網址、以 // 開頭、或含巢狀參數的一律不收；只有 LIFF 的 liff.state 往裡層照同樣規則查，超過深度上限就不收。
+     appLinkPlace 只看是不是公司的頁（帶通行碼的頁要經舊系統轉場頁開）；appLinkOk 另外擋通行碼類參數，過了才可以直連、補帳號（goFix 會帶信箱）。
+     Drive 只收單一檔案的檢視頁（客戶用印回傳、賀卡成品這類系統存進 Drive 的檔），參數只收固定幾個；不經轉場頁、不接通行碼。
+     dev、devtoken 會讓員工頁換成別人的身分，不管哪條路都不收；參數值開頭是空白或含控制字元也不收（瀏覽器會把開頭空白去掉再當網址用）。
+     Google 日曆只收行事曆格式巡檢卡附的那一個固定網址（日曆首頁），原字串一字不差、不收參數與 # 後面；直接開、不經轉場頁、不接通行碼。其他 Google 網址一律不收。
+     剪片送審卡的封面工作台（剪片流程規定可掛的通用工具頁）點名收：只收影片網址 v 一個參數，不收 # 後面；影片網址只收 https、公司自己的影片儲存（剪片流程上傳成品的公開桶）。
+     排刀台的通用版還沒上線（現有的是單支片寫死的頁），不收；按鈕字也不留「開排刀台」。 */
+  var APP_LINK = {
+    gas: ['AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo', 'AKfycbxBqNeM8AKbKVn4VIUcrAe73WRMJzH5x31e2VjhE9uSRdtmcU3i7029tR35K6vKA90B'],
+    liff: ['2010719321-ArHcF3Kx'],
+    liffPages: ['', 'schedule.html', 'admin-schedule.html', 'owner-approvals.html'],
+    pagesHost: 'waynelin-yuzhi.github.io',
+    pages: ['/yuzhi-liff/inbox/', '/yuzhi-liff/admin/approvals/', '/yuzhi-liff/admin/billing/', '/yuzhi-liff/admin/care/', '/yuzhi-liff/admin/clients/', '/yuzhi-liff/admin/docs/', '/yuzhi-liff/admin/payroll/', '/yuzhi-liff/admin/proposals/', '/yuzhi-liff/admin/quotes/', '/yuzhi-liff/staff/schedule.html'],
+    schedulePage: '/yuzhi-liff/staff/schedule.html',
+    depth: 2,
+    labels: ['開 PNG 成品', '開處理頁', '開薪資頁', '開收款排程頁', '開收款排程總覽', '開合約管理頁', '開報價單', '開押金台帳', '開客戶管理', '開客服卡片中心', '開設備文件庫', '看案件詳情', '調整人數或人選', '開開票清單', '開開票頁', '開繳費頁', '開繳費條碼頁', '開採購頁確認進場日', '開採購頁', '開員工管理', '開收件匣', '開進項發票頁', '開選擇頁', '去排班總覽併入', '看回傳檔', '開收款排程', '開協作板', '開養護報告頁', '開異常中心', '開客戶中心', '開合約紀錄', '開外包月結', '開核可中心', '開報價紀錄', '開 Google 日曆', '開封面工作台'],
+    secret: ['h', 'hash', 't', 'as', 'ap', 'key', 'apikey', 'token', 'tok', 'access_token', 'id_token', 'sig', 'signature', 's', 'code', 'pw', 'pass', 'password', 'secret', 'w', 'auth'],
+    never: ['dev', 'devtoken'],
+    driveParams: ['openExternalBrowser=1', 'usp=drivesdk', 'usp=sharing'],
+    calendar: 'https://calendar.google.com/calendar/r',
+    cover: '/yuzhi-liff/previews/cover-studio.html',
+    videoHost: 'ytlakkxrbookftluulbo.supabase.co',
+    videoPath: '/storage/v1/object/public/reels-publish/'
+  };
+  function appLinkValOk(s) { return !/^\s|[\x00-\x1f\x7f]/.test(s) && !/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[\\/]{2}/.test(s) && !/[?#&%\\]/.test(s); }
+  function appLinkPageOk(p) { return APP_LINK.pages.indexOf(p) >= 0 || (/\/index\.html$/.test(p) && APP_LINK.pages.indexOf(p.slice(0, -'index.html'.length)) >= 0); }
+  function appLinkParamsOk(qs, depth, liff, secretOk) {
+    var q = null; try { q = new URLSearchParams(qs); } catch (eQ) { return false; }
+    var good = true;
+    q.forEach(function (v, k) {
+      var kk = String(k).trim().toLowerCase(), vv = String(v == null ? '' : v);
+      if (APP_LINK.never.indexOf(kk) >= 0 || (!secretOk && APP_LINK.secret.indexOf(kk) >= 0)) good = false;
+      else if (liff && kk === 'liff.state') { if (depth >= APP_LINK.depth || !appLinkLiffStateOk(vv, depth + 1, secretOk)) good = false; }
+      else if (!appLinkValOk(kk) || !appLinkValOk(vv)) good = false;
+    });
+    return good;
+  }
+  function appLinkLiffStateOk(s, depth, secretOk) {
+    var m = /^\/?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/.exec(s);
+    if (!m || APP_LINK.liffPages.indexOf(m[1]) < 0) return false;
+    return appLinkParamsOk(m[2] || '', depth, true, secretOk) && appLinkParamsOk(m[3] || '', depth, true, secretOk);
+  }
+  function appLinkVideoOk(s) {
+    if (!s || /[\s\\#]/.test(s)) return false;
+    var v = null; try { v = new URL(s); } catch (eV) { return false; }
+    if (v.protocol !== 'https:' || v.username || v.password || v.port || v.hostname !== APP_LINK.videoHost || v.pathname.indexOf(APP_LINK.videoPath) !== 0) return false;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v.pathname.slice(APP_LINK.videoPath.length))) return false;
+    return v.search.slice(1).split('&').every(function (x) { return !x || /^[tv]=[A-Za-z0-9._-]{1,40}$/.test(x); });
+  }
+  function appLinkCoverOk(u) {
+    var parts = u.search.slice(1).split('&'), vv = null;
+    if (u.hash || /#/.test(u.href) || parts.length !== 1 || parts[0].indexOf('v=') !== 0) return false;
+    try { vv = decodeURIComponent(parts[0].slice(2).replace(/\+/g, ' ')); } catch (eC) { return false; }
+    return appLinkVideoOk(vv);
+  }
+  function appLinkUrl(raw, secretOk) {
+    var str = String(raw == null ? '' : raw).trim();
+    if (!str || /[\s\\]/.test(str)) return null;
+    var u = null; try { u = new URL(str); } catch (eU) { return null; }
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
+    var m, liff = false;
+    if (u.hostname === 'script.google.com') { m = /^\/(?:a\/macros\/[a-z0-9.-]+|macros)\/s\/([A-Za-z0-9_-]+)\/exec$/.exec(u.pathname); if (!m || APP_LINK.gas.indexOf(m[1]) < 0) return null; }
+    else if (u.hostname === 'liff.line.me') { m = /^\/([0-9]+-[A-Za-z0-9]+)(?:\/([^/]*))?$/.exec(u.pathname); if (!m || APP_LINK.liff.indexOf(m[1]) < 0 || APP_LINK.liffPages.indexOf(m[2] || '') < 0) return null; liff = true; }
+    else if (u.hostname === APP_LINK.pagesHost) { if (u.pathname === APP_LINK.cover) return appLinkCoverOk(u) ? u : null; if (!appLinkPageOk(u.pathname)) return null; }
+    else if (u.hostname === 'calendar.google.com') { return str === APP_LINK.calendar ? u : null; }
+    else if (u.hostname === 'drive.google.com') { return /^\/file\/d\/[A-Za-z0-9_-]+\/view$/.test(u.pathname) && !u.hash && u.search.slice(1).split('&').every(function (x) { return !x || APP_LINK.driveParams.indexOf(x) >= 0; }) ? u : null; }
+    else return null;
+    if (!appLinkParamsOk(u.search.slice(1), 0, liff, secretOk) || !appLinkParamsOk(u.hash.slice(1), 0, false, secretOk)) return null;
+    return u;
+  }
+  // 排班審核頁：只收員工 LIFF 或本站的排班頁本身，別的 LIFF 的同名頁不收
+  function scheduleUrlOk(raw) {
+    var u = appLinkUrl(raw, false);
+    if (!u) return '';
+    if (u.hostname === 'liff.line.me') return /^\/[0-9]+-[A-Za-z0-9]+\/schedule\.html$/.test(u.pathname) ? u.href : '';
+    return u.hostname === APP_LINK.pagesHost && u.pathname === APP_LINK.schedulePage ? u.href : '';
+  }
+  // 按鈕字只用已知清單裡的字，投稿方寫的其他字一律不用
+  function toolLabelOk(lb) { lb = String(lb == null ? '' : lb).trim(); return APP_LINK.labels.indexOf(lb) >= 0 ? lb : ''; }
+  function appLinkPlace(raw) { var u = appLinkUrl(raw, true); return u ? u.href : ''; }
+  function appLinkOk(raw) {
+    var u = appLinkUrl(raw, false);
+    if (!u) return '';
+    return u.href;
+  }
+  // 工具頁直連：要先過上面的白名單才補上公司網域與帳號；沒過的不給直達連結
+  function toolDirect(raw) {
+    var ok = appLinkOk(raw);
+    return ok ? goFix(ok, sessionEmail()) : '';
+  }
+  // 「只代表看過」要明確符合才給（漏判寧可不給）：payload 裡每個有值的欄位都在純顯示清單裡、工具連結過了白名單
+  var VIEW_ONLY_KEYS = ['text', 'stage', 'platforms', 'toolUrl', 'toolLabel', 'toolSubLabel', 'context', 'brief', 'alertLines', 'previewImages', 'heroUrl', 'relatedContactId', 'relatedClientId', 'dryRun', 'thumbOffsetMs', 'confidence'];
+  function hasVal(v) { return v != null && v !== '' && v !== false && v !== 0 && !(Array.isArray(v) && !v.length) && !(typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length); }
+  function viewOnlyPayload(pl) {
+    if (!pl || typeof pl !== 'object') return false;
+    return Object.keys(pl).every(function (k) { return !hasVal(pl[k]) || VIEW_ONLY_KEYS.indexOf(k) >= 0; });
+  }
+  // 按核可的意思，照卡上實際的設定寫：
+  //   有核可即執行或核可後動作：這裡不寫（卡上自己會講要做什麼）
+  //   新平台標了是系統自己投的純顯示卡（上面那條也核對過）：才寫「只代表看過」
+  //   其他沒收件人的卡（人或 AI 助理投的，含帶工具頁的）：主系統核可後會通知投稿方照這個版本去做後續，照實寫
+  function approveMeans(pl, viewOnly, noRecip) {
+    if (!noRecip || pl.execAction || pl.onApprove) return '';
+    if (viewOnly) return '這張卡沒有設定核可後要自動做的事，按核可代表你看過了，卡片就會收掉，不會動到錢或資料。要實際處理請按下面的「' + (toolLabelOk(pl.toolLabel) || '開處理頁') + '」。';
+    return '核可後會通知投稿方照這個版本去做後續（例如發佈、寄出或歸檔）。';
+  }
+  // 附掛區載入後有表單欄位（勾選、輸入）＝這張卡核可時會帶你的選擇過去，不可再說只代表看過
+  var MEANS = { viewOnly: false, confirm: '' };
+  function meansAfterAttach() {
+    if (!MEANS.viewOnly) return;
+    var at = document.getElementById('ph-attach');
+    if (!at || !at.querySelector('input,select,textarea')) return;
+    MEANS.viewOnly = false;
+    var mb = document.getElementById('meansBox'); if (mb && mb.parentNode) mb.parentNode.removeChild(mb);
+    var ba = document.getElementById('btnApprove'); if (ba && ba.getAttribute('data-confirm') === MEANS.confirm) ba.setAttribute('data-confirm', '確定核可？');
+  }
   function sessionEmail() { try { var s0 = JSON.parse(localStorage.getItem(SB_KEY) || 'null'); return String((s0 && s0.user && s0.user.email) || ''); } catch (eM) { return ''; } }
   function skipIds() { var o = {}; o[CUR.id] = 1; SENTLOG.list().forEach(function (r) { o[r.id] = 1; }); return o; }
   function findNext() {
@@ -732,7 +868,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
       .then(function (r) { return r.json(); })
       .then(function (d) {
         if (!d || !d.ok || !Array.isArray(d.pending)) return null;
-        var skip = skipIds(), left = d.pending.filter(function (x) { return x && x.status === '待核可' && !skip[x.id]; });
+        var skip = skipIds(), left = d.pending.filter(function (x) { var k = x && x.health && x.health.kind; return x && x.status === '待核可' && !skip[x.id] && k !== 'ghost' && k !== 'test'; });   // 打不開的卡與測試件不排進「下一張」
         if (!left.length) return { none: true };
         var u = null; try { u = new URL(String(left[0].goUrl || '')); } catch (eU) { u = null; }
         if (!u || u.protocol !== 'https:' || u.hostname !== 'script.google.com') return null;
@@ -1035,6 +1171,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
         if (!j || !j.ok) throw new Error((j && j.error) || 'bad');
         var fr = j.fragments || {};
         put('ph-stage', fr.stage); put('ph-conv', fr.conv); put('ph-media', fr.media); put('ph-attach', fr.attach); put('ph-cal', fr.calendar);
+        meansAfterAttach();
         wireChase();
         pvMerge(fr.previewImages || []);
         chipList();
