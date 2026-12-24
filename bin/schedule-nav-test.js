@@ -277,7 +277,7 @@ const AS = '?ym=2026-12&emp=EMP002';
     }
     // 4g. 沒存到、改回後台版本的那次重讀也失敗：講白畫面可能不是最新，不說已改回
     {
-      const S = server(); S.moveDelay = 300; S.moveFail = { error: 'not_found', detail: '找不到這個班' };
+      const S = server(); S.st['2026-12'] = '待核可'; S.moveDelay = 300; S.moveFail = { error: 'not_found', detail: '找不到這個班' };
       const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
       S.gasFail['2026-12'] = 'err';
       await pg.click('.day[data-d="2026-12-10"] .chip[data-k]'); await pg.waitForTimeout(150);
@@ -286,8 +286,13 @@ const AS = '?ym=2026-12&emp=EMP002';
       const m = await pg.$eval('#msg', (e) => e.textContent).catch(() => '');
       ok(/12 月剛才那筆沒存到（找不到這個班）/.test(m) && !/畫面改為後台/.test(m), '4g-2 訊息不說已改回後台版本（got ' + JSON.stringify(m) + '）');
       ok(!!(await pg.$('#sc-retry')), '4g-3 有重試鈕');
+      eq(await pg.$eval('#declock', (e) => e.innerText).catch(() => ''), '班表這次沒讀到，按重試讀到最新的才能核可或退回。', '4g-5 老闆代看：沒存到又重讀失敗，核可鎖住並寫明按重試');
+      ok(await pg.$eval('#b-approve', (e) => e.disabled), '4g-6 老闆代看：核可鈕鎖住');
+      await pg.evaluate(() => { const b = document.getElementById('b-approve'); b.disabled = false; b.click(); }); await pg.waitForTimeout(200);
+      eq(S.calls.filter((c) => c.fn === 'schedApprove').length, 0, '4g-7 老闆代看：樣式被繞過也送不出核可');
       delete S.gasFail['2026-12']; await pg.evaluate(() => { const k = document.getElementById('sc-retry'); if (k) k.click(); }); await pg.waitForTimeout(700);
       ok(await pg.$eval('.day[data-d="2026-12-10"]', (e) => /示範12月站/.test(e.innerText)) && !(await pg.$('#sc-err')), '4g-4 重試後是後台的樣子');
+      ok(await pg.$$eval('#declock', (x) => x.length) === 0 && await pg.$eval('#b-approve', (e) => !e.disabled), '4g-8 老闆代看：重試讀到後解鎖');
       await ctx.close();
     }
     // 4h. 其他背景重讀失敗（回到前景那次）：也要留一行，不擋操作
@@ -302,10 +307,11 @@ const AS = '?ym=2026-12&emp=EMP002';
       eq(await pg.$$eval('#sc-err', (x) => x.length), 0, '4h-3 下一次讀到就收掉');
       await ctx.close();
     }
-    // 4h2. 背景重讀失敗後，動作回傳了新畫面（移班存好）：「畫面可能不是最新」那一行也要收掉
+    // 4h2. 背景重讀失敗後，動作回傳了新畫面（移班存好）：「畫面可能不是最新」那一行也要收掉（員工自己的班表；老闆代看這時會鎖改班，見 4g）
     {
       const S = server();
-      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      const { ctx, pg } = await open(browser, 'schedule.html', '?ym=2026-12', S);
+      await pg.evaluate(() => { const b = document.querySelector('[data-view="month"]'); if (b) b.click(); }); await pg.waitForTimeout(100);
       S.gasFail['2026-12'] = 'err';
       await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await pg.waitForTimeout(700);
       ok(/畫面可能不是最新/.test(await pg.$eval('#sc-err', (e) => e.innerText).catch(() => '')), '4h2-1 重讀失敗先留一行');
