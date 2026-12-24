@@ -135,7 +135,7 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
       await ctx.close();
     }
     // 公司的頁但帶通行碼（開票清單這類）：照舊經舊系統轉場頁開，按鈕字只用已知清單
-    ({ ctx, page, st } = await open(browser, { session: true, item: item({ from: '開票工作日', payload: { text: 'x', toolUrl: 'https://script.google.com/macros/s/AKfycbxBqNeM8AKbKVn4VIUcrAe73WRMJzH5x31e2VjhE9uSRdtmcU3i7029tR35K6vKA90B/exec?page=invoice-work&h=abc', toolLabel: '開開票清單' } }) }));
+    ({ ctx, page, st } = await open(browser, { session: true, item: item({ from: '系統', payload: { text: 'x', toolUrl: 'https://script.google.com/macros/s/AKfycbxBqNeM8AKbKVn4VIUcrAe73WRMJzH5x31e2VjhE9uSRdtmcU3i7029tR35K6vKA90B/exec?page=demo&h=abc', toolLabel: '開開票清單' } }) }));
     ok(/^開開票清單/.test(await page.$eval('button[name=decision][value=tool]', (b) => b.innerText).catch(() => '')), '8-7 帶通行碼的公司頁照舊經轉場頁開');
     ok(!(await page.$('#toolBlocked')), '8-8 不寫擋下');
     await ctx.close();

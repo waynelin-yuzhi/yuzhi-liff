@@ -252,7 +252,7 @@ const hrefs = (pg, id) => pg.evaluate((i) => Array.prototype.map.call(document.q
     for (const [u, m] of no) ok(L.appLinkOk(u) === '' && L.appLinkPlace(u) === '', m + '：' + u);
     ok(!!L.appLinkOk(LF + '?' + ls('/schedule.html?' + ls('/schedule.html?ym=2026-12'))), '14-17 巢狀兩層剛好到深度上限照收');
     ok(L.appLinkOk(PG + 'admin/billing/?ar=AR0012&ym=2026-12') === PG + 'admin/billing/?ar=AR0012&ym=2026-12', '14-18 點名的頁帶一般參數照收');
-    ok(L.appLinkOk(GI + '?page=invoice-work&h=abc') === '' && L.appLinkPlace(GI + '?page=invoice-work&h=abc') === GI + '?page=invoice-work&h=abc', '14-19 帶通行碼的公司頁：不可直連，但認得是公司的頁');
+    ok(L.appLinkOk(GI + '?page=demo&h=abc') === '' && L.appLinkPlace(GI + '?page=demo&h=abc') === GI + '?page=demo&h=abc', '14-19 帶通行碼的公司頁：不可直連，但認得是公司的頁');
     ok(L.appLinkPlace(GI + '?page=quote&back=' + EV) === '', '14-20 舊系統網址的參數也查');
     ok(L.scheduleUrlOk(LF + 'schedule.html?ym=2026-12&emp=E1') !== '' && L.scheduleUrlOk(PG + 'staff/schedule.html?ym=2026-12') !== '', '14-21 排班頁兩種寫法都收');
     ok(L.scheduleUrlOk(LF + 'admin-schedule.html') === '' && L.scheduleUrlOk(PG + 'staff/schedule.html?next=' + EV) === '', '14-22 排班頁以外或參數包網址不收');
