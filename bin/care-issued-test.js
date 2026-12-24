@@ -21,7 +21,7 @@ async function open(browser, o) {
     const rq = route.request(), u = rq.url(), p0 = u.split('?')[0], cors = { 'access-control-allow-origin': '*' };
     if (p0.indexOf(BASE) !== 0 && rq.headers().referer) st.refs.push(u);
     if (p0.indexOf(BASE) === 0) { const f = path.join(ROOT, p0.slice(BASE.length)); return fs.existsSync(f) ? route.fulfill({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(f, 'utf8') }) : route.fulfill({ status: 404, body: '' }); }
-    if (/pdf\.js\/3\.11\.174/.test(u)) { if (o.noLib) return route.abort('failed'); const f = path.join(PDFJS_DIR, path.basename(p0)); return fs.existsSync(f) ? route.fulfill({ contentType: 'application/javascript', headers: cors, body: fs.readFileSync(f) }) : route.continue(); }
+    if (/pdf\.js\/3\.11\.174/.test(u)) { if (o.noLib) return route.abort('failed'); if (o.badWorker && /worker/.test(u)) return route.fulfill({ contentType: 'application/javascript', headers: cors, body: 'self.x=1' }); const f = path.join(PDFJS_DIR, path.basename(p0)); return fs.existsSync(f) ? route.fulfill({ contentType: 'application/javascript', headers: cors, body: fs.readFileSync(f) }) : route.continue(); }
     if (p0 === ENGINE) {
       st.asks.push({ method: rq.method(), url: u, body: rq.postData() });
       const r = typeof o.reply === 'function' ? o.reply(st.asks.length) : (o.reply || { body: good() });
@@ -90,7 +90,7 @@ const clean = (st, m) => { ok(!st.log.some((x) => x.indexOf(CODE) >= 0), m + '�
   r = await late({ http: 404, body: { ok: false, error: 'link_invalid' } }); await r.pg.click('#dl'); await r.pg.waitForTimeout(500); ok(await kind(r.pg) === 'withdrawn' && !await r.pg.isVisible('#pages') && !r.st.files.some((u) => /download=/.test(u)), '停太久後已撤下：收掉預覽、不下載'); await shot(r.pg, 'issued-withdrawn-m'); await r.ctx.close();
   for (const [http, say] of [[503, /暫時拿不到檔案/], [429, /一分鐘後/]]) { r = await late({ http, body: { ok: false } }); await r.pg.click('#dl'); await r.pg.waitForTimeout(500); ok(say.test(await text(r.pg)) && await r.pg.isVisible('#doc') && !await r.pg.isDisabled('#dl'), '重新拿網址 ' + http + '：留著預覽、說明、可再按'); if (http === 503) await shot(r.pg, 'issued-refresh-fail-m'); await r.ctx.close(); }
 
-  for (const o of [{ noLib: 1 }, { noFile: 1 }]) { r = await open(browser, Object.assign({ wait: 1200 }, o)); ok(/畫不出預覽/.test(await text(r.pg)) && await r.pg.isVisible('#dl') && await r.pg.isVisible('#pvGo'), '預覽失敗仍可下載 ' + JSON.stringify(o)); clean(r.st, '預覽失敗'); if (o.noLib) await shot(r.pg, 'issued-nopreview-m'); await r.ctx.close(); }
+  for (const o of [{ noLib: 1 }, { noFile: 1 }, { badWorker: 1 }]) { r = await open(browser, Object.assign({ wait: 1200 }, o)); ok(/畫不出預覽/.test(await text(r.pg)) && await r.pg.isVisible('#dl') && await r.pg.isVisible('#pvGo'), '預覽失敗仍可下載 ' + JSON.stringify(o)); clean(r.st, '預覽失敗'); if (o.noLib) await shot(r.pg, 'issued-nopreview-m'); await r.ctx.close(); }
   r = await open(browser, { reply: { body: good({ clientName: '<img src=x onerror="window.__xss=1">', siteName: '' }) } }); ok(!await r.pg.evaluate(() => window.__xss) && /<img/.test(await text(r.pg)), '名稱當文字顯示'); await r.ctx.close();
   r = await open(browser, { ua: 'Mozilla/5.0 (iPhone) Safari Line/14.0' }); await r.pg.click('#dl'); await r.pg.waitForTimeout(800); ok(/openExternalBrowser=1/.test(r.pg.url()) && r.pg.url().indexOf('cid=' + CODE) > 0, 'LINE 內按下載：改用外部瀏覽器'); await r.ctx.close();
 

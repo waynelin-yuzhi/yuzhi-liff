@@ -64,6 +64,7 @@ h1{font-family:var(--serif);font-weight:500;font-size:24px;line-height:1.4;overf
   var PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
   var PDFJS_SRI = 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e';
   var PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  var PDFJS_WORKER_SRI = 'sha384-SnzOobpRMLXZ52iJvZm/C0fYw0OQemTXzTjIsdsfMcrCtCEe9qgzxTd3RSklO5x2';
   var ASK_MS = 45000, FILE_MS = 90000, MARGIN_MS = 60000, LIMIT_WAIT_S = 60;
   var $ = function (id) { return document.getElementById(id); };
   var query = new URLSearchParams(location.search), code = query.get('cid') || '';
@@ -132,6 +133,12 @@ h1{font-family:var(--serif);font-weight:500;font-size:24px;line-height:1.4;overf
       document.head.appendChild(s);
     });
   }
+  /* 解析程式也要先核對指紋才執行，核對不過就當成預覽失敗 */
+  var workerUrl = '';
+  function worker() {
+    if (workerUrl) return Promise.resolve(workerUrl);
+    return timed(PDFJS_WORKER, { integrity: PDFJS_WORKER_SRI, cache: 'default' }, 20000, function (r) { if (!r.ok) throw new Error('worker'); return r.blob(); }).then(function (b) { workerUrl = URL.createObjectURL(new Blob([b], { type: 'text/javascript' })); return workerUrl; });
+  }
   function dropPreview() {
     round++; if (watcher) { watcher.disconnect(); watcher = null; } if (pdf) { try { pdf.destroy(); } catch (e) { } pdf = null; }
     $('pages').textContent = '';
@@ -139,9 +146,9 @@ h1{font-family:var(--serif);font-weight:500;font-size:24px;line-height:1.4;overf
   function pvSay(text, again) { $('pv').hidden = !text; $('pvT').textContent = text; $('pvGo').hidden = !again; }
   function preview() {
     dropPreview(); var mine = round, url = cur.previewUrl; pvSay('預覽準備中，也可以直接按下方下載。', false);
-    Promise.all([lib(), timed(url, {}, FILE_MS, function (r) { if (!r.ok) throw new Error('file'); return r.arrayBuffer(); })]).then(function (x) {
+    Promise.all([lib(), timed(url, {}, FILE_MS, function (r) { if (!r.ok) throw new Error('file'); return r.arrayBuffer(); }), worker()]).then(function (x) {
       if (mine !== round) return;
-      x[0].GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+      x[0].GlobalWorkerOptions.workerSrc = x[2];
       /* isEvalSupported 要關：這一版 pdf.js 開著時，特製字型可以執行程式 */
       return x[0].getDocument({ data: new Uint8Array(x[1]), isEvalSupported: false, verbosity: 0 }).promise.then(function (p) {
         if (mine !== round) { p.destroy(); return; }
