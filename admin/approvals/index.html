@@ -403,6 +403,7 @@ details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:
       + '</div><div class="acts">' + acts + '</div></div>';
   }
   function render() {
+    if (D.failed) return;   // 重新整理失敗後：篩選、收掉的回應、搜尋都不可把上一次的舊資料畫回來，等下一次載入成功
     var all = (D.pending || []).concat(D.recent || []); var k = { all: all.length };
     FILTERS.slice(1).forEach(function (f) { k[f[0]] = all.filter(function (x) { return x.status === f[0]; }).length; });
     $('filters').innerHTML = FILTERS.map(function (f) { return '<button data-f="' + esc(f[0]) + '" class="' + (D.filter === f[0] ? 'on' : '') + '">' + esc(f[1]) + ' ' + (k[f[0]] || 0) + '</button>'; }).join('');
@@ -440,8 +441,9 @@ details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:
       api({ op: 'dismiss', id: id, confirm: id }, true).then(function (j) {
         D.arm = '';
         if (j && j.ok) { delete D.rowMsg[id]; toast(id + ' 已收掉'); load(); return; }
-        D.rowMsg[id] = '沒有收掉：' + ((j && (j.detail || j.error)) || '後台沒回報原因'); render();
-      }).catch(function (e) { D.arm = ''; D.rowMsg[id] = '沒有收掉：' + (e.message || '連線失敗'); render(); });
+        D.rowMsg[id] = '沒有收掉：' + ((j && (j.detail || j.error)) || '後台沒回報原因');
+        if (D.failed) toast(D.rowMsg[id]); else render();
+      }).catch(function (e) { D.arm = ''; D.rowMsg[id] = '沒有收掉：' + (e.message || '連線失敗'); if (D.failed) toast(D.rowMsg[id]); else render(); });
     }
   }
   ['pending', 'stale', 'ghost', 'test'].forEach(function (k) { $(k).addEventListener('click', onListClick); });
@@ -449,6 +451,7 @@ details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:
   function loadFailed(msg) {
     D.failed = true;
     $('meta').textContent = '載入失敗，下面沒有最新資料，請稍後重新整理';
+    $('filters').innerHTML = '';   // 篩選鈕上的件數是上一次的，一起收掉
     $('pending').innerHTML = '<div class="ld">' + esc(msg) + '</div>'; $('recent').innerHTML = '';
     ['staleWrap', 'ghostWrap', 'testWrap'].forEach(function (k) { $(k).style.display = 'none'; });
     ['stale', 'ghost', 'test'].forEach(function (k) { $(k).innerHTML = ''; });

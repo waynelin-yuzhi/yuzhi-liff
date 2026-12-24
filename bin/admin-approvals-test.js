@@ -206,6 +206,29 @@ const hrefs = (pg, id) => pg.evaluate((i) => Array.prototype.map.call(document.q
     await pg.waitForTimeout(100);
     ok(!(await pg.$('[data-row]')), '12-3 打字搜尋也不會把舊資料畫回來');
     await ctx.close();
+    // 12b 成功載入、再失敗、按篩選：畫面維持失敗字樣，不出現舊件數
+    let n12b = 0;
+    ({ ctx, pg, st } = await open(browser, { engine: () => (++n12b === 1 ? fake() : { http: 500, body: { ok: false, error: 'boom' } }) }));
+    await pg.evaluate(() => { window.__fb = document.querySelector('#filters button[data-f="待核可"]'); });
+    await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await pg.waitForTimeout(600);
+    ok(!(await pg.$('#filters button')), '12b-1 失敗後篩選鈕上的舊件數一起收掉');
+    await pg.evaluate(() => { window.__fb.onclick(); });   // 失敗前就綁好的篩選鈕（或同一刻點下去的）
+    await pg.waitForTimeout(100);
+    const m12b = await txt(pg, '#meta');
+    ok(m12b.indexOf('載入失敗，下面沒有最新資料') >= 0 && m12b.indexOf('要你處理') < 0, '12b-2 按篩選後維持失敗字樣：' + m12b);
+    ok(!(await pg.$('[data-row]')), '12b-3 按篩選不會把舊的卡畫回來');
+    await ctx.close();
+    // 12c 收掉的回應在失敗之後才回來：不把舊資料畫回來
+    let n12c = 0;
+    ({ ctx, pg, st } = await open(browser, { engine: (b) => b.op === 'dismiss' ? { delay: 900, http: 400, body: { ok: false, error: 'still_in_sheet', detail: '舊系統核可表其實有這張' } } : (++n12c === 1 ? fake() : { http: 500, body: { ok: false, error: 'boom' } }) }));
+    await pg.click('[data-row="AP-9204"] button[data-arm]');
+    await pg.click('[data-row="AP-9204"] button[data-dismiss]');
+    await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await pg.waitForTimeout(1400);
+    const m12c = await txt(pg, '#meta');
+    ok(m12c.indexOf('載入失敗，下面沒有最新資料') >= 0 && m12c.indexOf('要你處理') < 0 && !(await pg.$('[data-row]')), '12c-1 收掉的回應晚回來也不畫回舊資料：' + m12c);
+    await ctx.close();
 
     // 13 工具連結白名單：核可頁與清單用同一段
     const blk = (f) => { const t = fs.readFileSync(path.join(ROOT, f), 'utf8'); const a = t.indexOf('  /* 工具連結白名單'), b = t.indexOf('    return u.href;\n  }\n', a); return a >= 0 && b > a ? t.slice(a, b) : 'missing:' + f; };
