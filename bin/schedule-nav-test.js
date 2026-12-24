@@ -301,6 +301,17 @@ const AS = '?ym=2026-12&emp=EMP002';
       eq(await pg.$$eval('#sc-err', (x) => x.length), 0, '4h-3 下一次讀到就收掉');
       await ctx.close();
     }
+    // 4i. 讀取太久沒回應、下面是新平台先畫的部分資料：只講一件事，不再並排「同步中」
+    for (const page of ['schedule.html', 'admin-schedule.html']) {
+      const S = server(); S.gasDelay['2026-12'] = 2500;
+      const { ctx, pg } = await open(browser, page, page === 'schedule.html' ? '' : '?ym=2026-12', S, { init: 'window.SCHED_LOAD_TIMEOUT_MS = 800;', wait: 1300 });
+      ok(/讀取太久沒回應/.test(await pg.$eval('#sc-err', (e) => e.innerText).catch(() => '')), '4i-1 ' + page + '：逾時講白');
+      ok(await pg.$eval('#sc-body', (e) => e.classList.contains('partial')), '4i-2 ' + page + '：下面是先畫的部分資料');
+      eq(await pg.$eval('#sc-body', (e) => getComputedStyle(e, '::before').display), 'none', '4i-3 ' + page + '：不再並排「同步中」');
+      await pg.waitForTimeout(1800);
+      ok(!(await pg.$('#sc-err')) && !(await pg.$eval('#sc-body', (e) => e.classList.contains('lag'))), '4i-4 ' + page + '：晚到的回應畫上後恢復');
+      await ctx.close();
+    }
     // 5. 看過的月份：先用記憶立刻畫，背景再更新一次
     {
       const S = server();

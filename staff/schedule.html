@@ -45,7 +45,7 @@
 .chip.ext{background:#F6F3EC;border-color:#CFC7B4;color:#6B6557}
 .hd{display:flex;align-items:flex-end;justify-content:space-between;gap:8px}
 .chip.wch{box-shadow:inset 3px 0 0 #B85C40}
-#sc-body.partial button,#sc-body.partial .chip,#sc-body.partial .day{pointer-events:none}#sc-body.partial button{opacity:.6}#sc-body.partial::before{content:'同步中…';display:block;font-size:11px;color:#A09A8C;letter-spacing:.2em;margin:0 0 6px}
+#sc-body.partial button,#sc-body.partial .chip,#sc-body.partial .day{pointer-events:none}#sc-body.partial button{opacity:.6}#sc-body.partial::before{content:'同步中…';display:block;font-size:11px;color:#A09A8C;letter-spacing:.2em;margin:0 0 6px}#sc-body.partial.lag::before{display:none}
 #sc-body.stale{opacity:.45;pointer-events:none;transition:opacity .15s}
 #sc-st .spin{width:12px;height:12px;margin:0 0 0 8px;vertical-align:middle}
 .holmiss{color:#9A4E1E}
@@ -175,6 +175,7 @@
     if (on) renderBody();
     else if (LOAD_ERR) { b.classList.remove('partial'); b.innerHTML = '<div class="card"><div class="note">' + (LOAD_FATAL ? esc(LOAD_ERR) : esc(Number(YM.slice(5)) + ' 月') + '的班表還沒載到，按上面的「重試」再載一次。') + '</div></div>'; }
     b.classList.toggle('stale', !on && !LOAD_ERR);
+    b.classList.toggle('lag', !!LOAD_ERR);   // 上面已經寫讀取失敗或太久沒回應：下面不再並排「同步中」，只講一件事
   }
   function renderBody() {
     var r = DATA, ym = r.ym, past = r.mode === 'past', rows = r.rows || [], hol = r.holidays || {};

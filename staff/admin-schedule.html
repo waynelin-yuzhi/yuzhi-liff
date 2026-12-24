@@ -31,7 +31,7 @@
 .wkday{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;background:#fff}.wkday.hol{background:#FFF1E6}.wkday.today{box-shadow:inset 0 0 0 1px #5F6F52}.wkday.out{background:transparent;border-style:dashed}
 .wkday .dn{font-size:13px;color:#3E3A30;margin-bottom:2px}.wkrow{display:flex;align-items:center;gap:8px;padding:3px 0}.wkrow i{font-style:normal;font-size:11px;color:#8A8A84}
 .wkrow .dot{width:10px;height:10px;border-radius:5px;flex:0 0 auto}.wkday .hn{font-size:11px;color:#9A4E1E}
-#sc-body.partial button,#sc-body.partial select,#sc-body.partial .chip,#sc-body.partial .day{pointer-events:none}#sc-body.partial button{opacity:.6}#sc-body.partial::before{content:'同步中…';display:block;font-size:11px;color:#A09A8C;letter-spacing:.2em;margin:0 0 6px}
+#sc-body.partial button,#sc-body.partial select,#sc-body.partial .chip,#sc-body.partial .day{pointer-events:none}#sc-body.partial button{opacity:.6}#sc-body.partial::before{content:'同步中…';display:block;font-size:11px;color:#A09A8C;letter-spacing:.2em;margin:0 0 6px}#sc-body.partial.lag::before{display:none}
 #sc-body.stale{opacity:.45;pointer-events:none;transition:opacity .15s}
 #sc-st .spin{width:12px;height:12px;margin:0 0 0 8px;vertical-align:middle}
 .holmiss{color:#9A4E1E}
@@ -151,6 +151,7 @@
     if (on) renderBody(LAST);
     else if (LOAD_ERR) { b.classList.remove('partial'); b.innerHTML = '<div class="card"><div class="note">' + (LOAD_FATAL ? esc(LOAD_ERR) : esc(Number(YM.slice(5)) + ' 月') + '的排班還沒載到，按上面的「重試」再載一次。') + '</div></div>'; }
     b.classList.toggle('stale', !on && !LOAD_ERR);
+    b.classList.toggle('lag', !!LOAD_ERR);   // 上面已經寫讀取失敗或太久沒回應：下面不再並排「同步中」，只講一件事
   }
   function renderBody(r) {
     if (window.OWNER) window.OWNER.tabs('schedule');   // 只有老闆拿得到資料、才會畫到這裡
