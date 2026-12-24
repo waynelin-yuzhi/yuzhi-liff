@@ -10,6 +10,7 @@ const PAGE = 'http://127.0.0.1:8799/approve/index.html';
 const GW = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api';
 const GAS_RE = /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec/;
 const H = 'h'.repeat(32);
+const GI = 'https://script.google.com/macros/s/AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo/exec';
 const CORS = { 'access-control-allow-origin': '*' };
 const SB_KEY = 'sb-ytlakkxrbookftluulbo-auth-token';
 let pass = 0, fail = 0;
@@ -18,7 +19,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const PAY_TEXT = '示範月份 薪資待核發 1 人，另 4 人已核發\n明細：https://example.com/detail\n按核可＝這批金額你已看過；核發與匯款請在薪資頁自己按';
 const item = (o) => Object.assign({ id: 'AP-9301', title: '示範月份 薪資待核發', status: '待核可', type: 'generic', from: '薪資', ts: '2026-12-10 10:04',
-  payload: { text: PAY_TEXT, toolUrl: 'https://script.google.com/macros/s/X/exec?page=payroll', toolLabel: '開薪資頁', toolSubLabel: '核發與匯款在薪資頁按' }, result: {} }, o || {});
+  payload: { text: PAY_TEXT, toolUrl: GI + '?page=payroll', toolLabel: '開薪資頁', toolSubLabel: '核發與匯款在薪資頁按' }, result: {} }, o || {});
 const frags = { ok: true, id: 'AP-9301', status: '待核可', fp: 'fp1234', serverVersion: 'v-test', fragments: { stage: '', media: '', conv: '', attach: '', calendar: '' } };
 
 async function open(browser, o) {
@@ -38,7 +39,7 @@ async function open(browser, o) {
     if (GAS_RE.test(u)) {
       if (req.method() !== 'GET') { st.posts++; return route.abort('failed'); }
       await sleep(200);
-      return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(frags) });
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(o.frags || frags) });
     }
     return route.abort('blockedbyclient');
   });
@@ -68,14 +69,14 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
     ok(means.indexOf('按核可代表你看過了') >= 0 && means.indexOf('不會動到錢或資料') >= 0 && means.indexOf('「開薪資頁」') >= 0, '1-5 核可鈕上方寫明按核可代表什麼：' + means);
     ok((await page.$eval('#btnApprove', (b) => b.getAttribute('data-confirm'))).indexOf('按核可代表你看過了') >= 0, '1-6 確認視窗同一句');
     const tool = await page.$eval('a.btn-tune[target=_blank]', (a) => [a.textContent, a.getAttribute('href')]);
-    ok(/^開薪資頁/.test(tool[0]) && /^https:\/\/script\.google\.com\/a\/macros\/example\.com\/s\/X\/exec\?page=payroll&authuser=boss%40example\.com$/.test(tool[1]), '1-7 工具鈕直連工具頁、指定公司帳號、不帶核可通行碼：' + JSON.stringify(tool));
+    ok(/^開薪資頁/.test(tool[0]) && /^https:\/\/script\.google\.com\/a\/macros\/example\.com\/s\/AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo\/exec\?page=payroll&authuser=boss%40example\.com$/.test(tool[1]), '1-7 工具鈕直連工具頁、指定公司帳號、不帶核可通行碼：' + JSON.stringify(tool));
     ok(!(await page.$('button[name=decision][value=tool]')), '1-8 不再經舊系統轉場頁');
     ok(st.posts === 0, '1-9 沒有送出任何表單');
     await ctx.close();
 
     // 2 沒登入資料時：工具鈕照樣直連（不補帳號）
     ({ ctx, page, st } = await open(browser));
-    ok(await page.$eval('a.btn-tune[target=_blank]', (a) => a.getAttribute('href')) === 'https://script.google.com/macros/s/X/exec?page=payroll', '2-1 沒有登入資料時用原網址');
+    ok(await page.$eval('a.btn-tune[target=_blank]', (a) => a.getAttribute('href')) === GI + '?page=payroll', '2-1 沒有登入資料時用原網址');
     await ctx.close();
 
     // 3 有核可即執行動作的系統卡（對帳）：不寫「不會動到錢」
@@ -89,7 +90,11 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
     ok(!!(await page.$('textarea[name=text]')), '3b-1 一般稿照舊可改：投稿方送來沒收件人的稿不可被當成系統通知卡');
     ok(await page.$eval('textarea[name=text]', (t) => t.value) === '一般內部稿\n第二行', '3b-2 文字框帶原文');
     ok(!(await page.$('input[type=hidden][name=text]')), '3b-3 不是用隱藏欄位送原文');
-    ok(((await page.$eval('.means', (e) => e.innerText).catch(() => '')) || '').indexOf('按核可代表你看過了') >= 0, '3b-4 仍寫明按核可代表什麼');
+    const m3b = (await page.$eval('.means', (e) => e.innerText).catch(() => '')) || '';
+    ok(m3b.indexOf('不會動到錢或資料') < 0 && m3b.indexOf('按核可代表你看過了') < 0, '3b-4 一般稿不可寫「不會動到錢或資料」：投稿方核可後會去發佈或寄出：' + m3b);
+    ok(m3b.indexOf('核可後會通知投稿方照這個版本去做後續') >= 0, '3b-5 一般稿照實寫核可後會發生什麼：' + m3b);
+    const c3b = await page.$eval('#btnApprove', (b) => b.getAttribute('data-confirm'));
+    ok(c3b.indexOf('不會動到錢或資料') < 0 && c3b.indexOf('通知投稿方') >= 0, '3b-6 確認視窗同樣照實寫：' + c3b);
     await ctx.close();
     // 3c 只有執行動作、沒有工具頁的系統卡：攤開不給編輯
     ({ ctx, page, st } = await open(browser, { item: item({ payload: { text: '本輪入帳 1 筆', execAction: 'bankSettle', execArgs: { choices: [] } } }) }));
@@ -124,6 +129,37 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
     await ctx.close();
     ({ ctx, page, st } = await open(browser, { session: true, wait: 1500, item: item({ status: '已核可' }), list: { ok: true, pending: [{ id: 'AP-9310', status: '待核可', title: '沒建完', goUrl: go('AP-9310'), health: { kind: 'ghost' } }] } }));
     ok((await page.$eval('a.js-next', (a) => a.innerText)).indexOf('待核可都處理完了') >= 0, '6-2 只剩打不開的卡時說處理完了');
+    await ctx.close();
+
+    // 7 「只代表看過」明確符合才給；工具連結沒過白名單不給直達、不帶信箱
+    const viewOnlyNo = async (o, m) => {
+      ({ ctx, page, st } = await open(browser, Object.assign({ session: true }, o)));
+      const mt = (await page.$eval('.means', (e) => e.innerText).catch(() => '')) || '';
+      const cf = (await page.$eval('#btnApprove', (b) => b.getAttribute('data-confirm')).catch(() => '')) || '';
+      ok(mt.indexOf('不會動到錢或資料') < 0 && cf.indexOf('不會動到錢或資料') < 0, m + '：' + mt);
+      const r = { page, ctx };
+      return r;
+    };
+    let r7 = await viewOnlyNo({ item: item({ payload: { text: 'x', toolUrl: 'https://script.google.com/macros/s/OTHER/exec?page=payroll', toolLabel: '開薪資頁' } }) }, '7-1 別人的部署：不寫只代表看過');
+    ok(!(await r7.page.$('a.btn-tune[target=_blank]')), '7-2 別人的部署：不給直達連結');
+    ok(!(await r7.page.evaluate(() => Array.prototype.some.call(document.querySelectorAll('a'), (a) => /authuser=/.test(a.href) && /OTHER/.test(a.href)))), '7-3 沒過白名單不帶信箱轉址');
+    await r7.ctx.close();
+    for (const [u, m] of [[GI + '?page=x&H=abc', '7-4 大寫通行碼'], [GI + '?page=x#t=abc', '7-5 井號後通行碼'], ['https://liff.line.me/1234567890-Other/x.html', '7-6 別的 LIFF'], ['https://waynelin-yuzhi.github.io/other/x.html', '7-7 本站以外的路徑'], ['https://user:pw@waynelin-yuzhi.github.io/yuzhi-liff/x.html', '7-8 帶帳密']]) {
+      r7 = await viewOnlyNo({ item: item({ payload: { text: 'x', toolUrl: u } }) }, m + '：不寫只代表看過');
+      ok(!(await r7.page.$('a.btn-tune[target=_blank]')), m + '：不給直達連結');
+      await r7.ctx.close();
+    }
+    r7 = await viewOnlyNo({ item: item({ payload: { text: 'x', toolUrl: GI + '?page=payroll', calendar: { title: '記行事曆' } } }) }, '7-9 有不在純顯示清單的欄位（行事曆）：不寫只代表看過');
+    await r7.ctx.close();
+    r7 = await viewOnlyNo({ item: item({ payload: { text: 'x', toolUrl: GI + '?page=payroll', onApprove: { action: 'demoAction' } } }) }, '7-10 有核可後動作：不寫只代表看過');
+    await r7.ctx.close();
+    r7 = await viewOnlyNo({ item: item({ from: '投稿方', payload: { text: 'x', onApprove: { action: 'demoAction' } } }) }, '7-11 一般稿帶核可後動作：也不寫');
+    ok(((await r7.page.$eval('.means', (e) => e.innerText).catch(() => '')) || '') === '', '7-12 一般稿帶核可後動作：不套「通知投稿方」那句');
+    await r7.ctx.close();
+    // 附掛區有表單欄位：載入後拿掉「只代表看過」
+    ({ ctx, page, st } = await open(browser, { session: true, wait: 1200, frags: Object.assign({}, frags, { fragments: { stage: '', media: '', conv: '', attach: '<label><input type="checkbox" name="pick" value="1"> 一起處理</label>', calendar: '' } }) }));
+    ok(!(await page.$('.means')), '7-13 附掛區有勾選欄位：拿掉只代表看過');
+    ok((await page.$eval('#btnApprove', (b) => b.getAttribute('data-confirm'))).indexOf('不會動到錢或資料') < 0, '7-14 確認視窗也拿掉');
     await ctx.close();
   } finally { await browser.close(); }
   console.log((fail ? 'FAIL' : 'OK') + '  pass=' + pass + ' fail=' + fail);

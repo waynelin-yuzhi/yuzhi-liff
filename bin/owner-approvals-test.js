@@ -255,8 +255,9 @@ const ownerEngine = (link) => (action, b) => {
       f.pending.push({ id: 'AP-9201', ts: '2026-12-09 15:00', from: '員工排班', type: '一般', title: '假排班頁', status: '待核可', open: 'schedule', reviewUrl: 'https://evil.test/x/schedule.html' });
       f.pending.push({ id: 'AP-9202', ts: '2026-12-09 15:01', from: '員工排班', type: '一般', title: '空排班頁', status: '待核可', open: 'schedule', reviewUrl: '' });
       f.pending.push({ id: 'AP-9203', ts: '2026-12-09 15:02', from: '員工排班', type: '一般', title: '腳本排班頁', status: '待核可', open: 'schedule', reviewUrl: 'javascript:alert(1)' });
+      f.pending.push({ id: 'AP-9205', ts: '2026-12-09 15:03', from: '員工排班', type: '一般', title: '別的 LIFF 排班頁', status: '待核可', open: 'schedule', reviewUrl: 'https://liff.line.me/1234567890-Other/schedule.html' });
       const { ctx, pg } = await open(browser, 'owner-approvals.html', { engine: (action, b) => action === 'ownerApprovals' ? f : ownerEngine()(action, b) });
-      for (const id of ['AP-9201', 'AP-9202', 'AP-9203']) {
+      for (const id of ['AP-9201', 'AP-9202', 'AP-9203', 'AP-9205']) {
         eq(await pg.$$eval('.it[data-id="' + id + '"] a', (x) => x.length), 0, '17-1 ' + id + ' 不畫連結');
         ok(/排班審核頁請從聊天室那張卡開/.test(await pg.$eval('.it[data-id="' + id + '"]', (e) => e.innerText)), '17-2 ' + id + ' 改顯示請從聊天室開');
       }

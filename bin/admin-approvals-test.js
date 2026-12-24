@@ -14,13 +14,14 @@ function ok(c, m) { if (c) pass++; else { fail++; console.log('FAIL ' + m); } }
 const tpe = (ms) => new Date(ms + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
 const NOW = Date.now(), H = 3600000;
 const GO = 'https://script.google.com/macros/s/X/exec?page=go&id=';
+const GI = 'https://script.google.com/macros/s/AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo/exec';
 const LINE_U = 'U' + 'ab12'.repeat(8);
 const it = (id, o) => Object.assign({ id, ts: tpe(NOW - 3 * H), from: '投稿方', type: 'generic', title: '示範卡 ' + id, status: '待核可', goUrl: GO + id }, o || {});
 function fake(o) {
   o = o || {};
   const pending = [
     it('AP-9201', { type: 'copy', title: '示範花店 回覆稿', hasCustomer: true, contactId: LINE_U, health: { kind: 'wait', ageH: 3, expireAt: tpe(NOW + 45 * H) } }),
-    it('AP-9202', { title: '示範月份 薪資待核發', toolUrl: 'https://script.google.com/macros/s/X/exec?page=payroll', toolLabel: '開薪資頁', health: { kind: 'wait', ageH: 30, expireAt: tpe(NOW + 18 * H), nudged: true } }),
+    it('AP-9202', { title: '示範月份 薪資待核發', toolUrl: GI + '?page=payroll', toolLabel: '開薪資頁', viewOnly: true, health: { kind: 'wait', ageH: 30, expireAt: tpe(NOW + 18 * H), nudged: true } }),
     it('AP-9203', { from: '員工排班', title: '示範員工 班表', reviewUrl: 'https://liff.line.me/2010719321-ArHcF3Kx/schedule.html?ym=2026-12', health: { kind: 'wait', ageH: 200, noExpire: true } }),
     it('AP-9204', { type: 'copy', title: '主動聯繫稿', hasCustomer: true, contactId: LINE_U, ts: tpe(NOW - 380 * H), health: { kind: 'ghost', ageH: 380, why: 'x' } }),
     it('AP-9205', { title: '銀行對帳', ts: tpe(NOW - 60 * H), health: { kind: 'stale', ageH: 60, expireAt: tpe(NOW - 12 * H) } }),
@@ -93,7 +94,7 @@ const hrefs = (pg, id) => pg.evaluate((i) => Array.prototype.map.call(document.q
     ok((await rowText(pg, 'AP-9205')).indexOf('早就該自動收掉了') >= 0, '2-4 過期沒收的卡寫明');
     // 3 按鈕直達
     const t2 = await hrefs(pg, 'AP-9202');
-    ok(t2.some((x) => x[0] === '開薪資頁' && /\/a\/macros\/example\.com\/s\/X\/exec\?page=payroll&authuser=boss%40example\.com/.test(x[1])), '3-1 工具鈕直接連工具頁並指定公司帳號：' + JSON.stringify(t2));
+    ok(t2.some((x) => x[0] === '開薪資頁' && /\/a\/macros\/example\.com\/s\/AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo\/exec\?page=payroll&authuser=boss%40example\.com/.test(x[1])), '3-1 工具鈕直接連工具頁並指定公司帳號：' + JSON.stringify(t2));
     const t3 = await hrefs(pg, 'AP-9203');
     ok(t3.some((x) => x[0] === '開排班審核頁' && x[1].indexOf('https://liff.line.me/') === 0), '3-2 排班卡直接給排班審核頁：' + JSON.stringify(t3));
     ok((await hrefs(pg, 'AP-9201')).some((x) => x[0] === '收件匣'), '3-3 LINE 代號的客服稿有收件匣');
@@ -168,6 +169,47 @@ const hrefs = (pg, id) => pg.evaluate((i) => Array.prototype.map.call(document.q
     const src10 = fs.readFileSync(path.join(ROOT, 'admin/approvals/index.html'), 'utf8');
     ok(/var my = \+\+loadSeq;[\s\S]{0,80}if \(my !== loadSeq\) return;/.test(src10), '10-3 load 帶序號');
     await ctx.close();
+
+    // 11 「只代表看過」要後台明確標了才寫；核可會執行或送出的卡優先講實話；工具與排班連結鎖到已知部署與 LIFF
+    ({ ctx, pg, st } = await open(browser, { pending: [
+      it('AP-9221', { title: '核可即執行又有工具頁', toolUrl: GI + '?page=equipment', toolLabel: '開設備文件庫', execAction: 'x', viewOnly: false, health: { kind: 'wait', ageH: 1 } }),
+      it('AP-9222', { title: '有工具頁但後台沒標純顯示', toolUrl: GI + '?page=payroll', toolLabel: '開薪資頁', health: { kind: 'wait', ageH: 1 } }),
+      it('AP-9223', { type: 'copy', title: '客服稿也帶了工具頁', hasCustomer: true, contactId: LINE_U, toolUrl: GI + '?page=quote', viewOnly: true, health: { kind: 'wait', ageH: 1 } }),
+      it('AP-9224', { title: '別人的部署', toolUrl: 'https://script.google.com/macros/s/OTHER/exec?page=payroll', toolLabel: '開薪資頁', viewOnly: true, health: { kind: 'wait', ageH: 1 } }),
+      it('AP-9225', { title: '大寫通行碼', toolUrl: GI + '?page=x&H=abc', viewOnly: true, health: { kind: 'wait', ageH: 1 } }),
+      it('AP-9226', { title: '井號後通行碼', toolUrl: GI + '?page=x#token=abc', viewOnly: true, health: { kind: 'wait', ageH: 1 } }),
+      it('AP-9227', { title: '別的 LIFF 的排班頁', reviewUrl: 'https://liff.line.me/1234567890-Other/schedule.html', health: { kind: 'wait', ageH: 1, noExpire: true } }),
+      it('AP-9228', { title: 'liff.state 內層', toolUrl: 'https://liff.line.me/2010719321-ArHcF3Kx/x.html?liff.state=' + encodeURIComponent('/y.html?h=abc'), viewOnly: true, health: { kind: 'wait', ageH: 1 } }),
+    ] }));
+    const r11a = await rowText(pg, 'AP-9221');
+    ok(r11a.indexOf('核可後系統會照卡上的內容執行') >= 0 && r11a.indexOf('只代表你看過了') < 0, '11-1 核可即執行的卡不寫只代表看過：' + r11a);
+    const r11b = await rowText(pg, 'AP-9222');
+    ok(r11b.indexOf('只代表你看過了') < 0 && r11b.indexOf('看細節，再開核可頁核可或退回') >= 0, '11-2 後台沒標純顯示就不寫只代表看過：' + r11b);
+    ok((await rowText(pg, 'AP-9223')).indexOf('看客服擬的回覆') >= 0, '11-3 客服稿先講會送給客戶');
+    for (const id of ['AP-9224', 'AP-9225', 'AP-9226', 'AP-9228']) {
+      const hs = await hrefs(pg, id);
+      ok(!hs.some((x) => /authuser=/.test(x[1]) && x[0] !== '開核可頁') && hs.length === 1, '11-4 ' + id + ' 連結沒過白名單：不給工具鈕、不帶信箱轉址：' + JSON.stringify(hs));
+      ok((await rowText(pg, id)).indexOf('只代表你看過了') < 0, '11-5 ' + id + ' 連結沒過就不寫只代表看過');
+    }
+    ok(!(await hrefs(pg, 'AP-9227')).some((x) => x[0] === '開排班審核頁'), '11-6 別的 LIFF 的排班頁不給');
+    await ctx.close();
+
+    // 12 重新整理失敗：其他區塊不留舊資料
+    let n12 = 0;
+    ({ ctx, pg, st } = await open(browser, { engine: () => (++n12 === 1 ? fake() : { http: 500, body: { ok: false, error: 'boom' } }) }));
+    ok(await pg.evaluate(() => document.getElementById('staleWrap').style.display) === 'block', '12-0 第一次有掛太久區');
+    await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await pg.waitForTimeout(600);
+    ok(await pg.evaluate(() => ['staleWrap', 'ghostWrap', 'testWrap'].every((k) => document.getElementById(k).style.display === 'none')), '12-1 失敗後掛太久、打不開、測試區都收起來');
+    ok((await txt(pg, '#meta')).indexOf('載入失敗，下面沒有最新資料') >= 0, '12-2 件數那行講清楚不是最新：' + (await txt(pg, '#meta')));
+    await pg.fill('#q', 'AP');
+    await pg.waitForTimeout(100);
+    ok(!(await pg.$('[data-row]')), '12-3 打字搜尋也不會把舊資料畫回來');
+    await ctx.close();
+
+    // 13 工具連結白名單：核可頁與清單用同一段
+    const blk = (f) => { const t = fs.readFileSync(path.join(ROOT, f), 'utf8'); const a = t.indexOf('  /* 工具連結白名單'), b = t.indexOf('    return u.href;\n  }\n', a); return a >= 0 && b > a ? t.slice(a, b) : 'missing:' + f; };
+    ok(blk('admin/approvals/index.html') === blk('approve/index.html'), '13-1 兩頁的白名單一字不差');
   } finally { await browser.close(); }
   console.log((fail ? 'FAIL' : 'OK') + '  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);

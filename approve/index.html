@@ -653,8 +653,10 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
       var noRecip = !isPub && !DK && type === 'generic' && !pl.lineReplyTo;
       var sysCard = noRecip && !!(pl.toolUrl || pl.execAction);   // 系統通知卡（薪資、對帳這類有工具頁或核可即執行的）才攤開不給編輯；其他沒收件人的稿照舊給文字框
       var toolHref = sysCard ? toolDirect(pl.toolUrl) : '';
-      var meansTxt = noRecip ? approveMeans(pl, toolHref) : '';
+      var meansTxt = approveMeans(pl, toolHref, sysCard, noRecip);
+      MEANS = { viewOnly: !!(meansTxt && sysCard), confirm: '' };
       var confirmMsg = isPub ? '確定核可並發佈？（照頁面上的文案與排程時間）' : (pl.lineReplyTo ? '確定核可？定案文字會自動回覆給客戶。' : (meansTxt ? '確定核可？' + meansTxt : '確定核可？'));
+      MEANS.confirm = confirmMsg;
       if (DK) html += detailSlot(pl);   // 放在核可表單外面：更正欄位按 Enter 不會變成按核可
       html += formHead();
       if (isPub) {
@@ -672,7 +674,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
       }
       html += choicesHtml(pl);
       html += '<div id="ph-attach" class="ph loading">附掛項目載入中…</div>';
-      if (meansTxt) html += '<div class="means"><b>按核可代表什麼：</b>' + esc(meansTxt) + '</div>';
+      if (meansTxt) html += '<div class="means" id="meansBox"><b>按核可代表什麼：</b>' + esc(meansTxt) + '</div>';
       html += '<button class="btn-main" type="submit" name="decision" value="approve" id="btnApprove" disabled data-confirm="' + esc(confirmMsg) + '">' + (isPub ? '核可並發佈' : '核可') + '<span id="approveHint" style="display:block;font-size:11px;font-weight:400;letter-spacing:0;opacity:.85;">附掛項目載入後才能核可</span></button>';
       if (!isPub) html += '<div id="ph-cal" class="ph"></div>';
       if (!isPub && !pl.reviewUrl) html += pl.lineReplyTo
@@ -733,16 +735,75 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     u.searchParams.set('authuser', em);
     return u.href;
   }
-  // 工具頁直連：只收 https；後台內部頁補上公司網域與帳號
-  function toolDirect(raw) {
-    var u = null; try { u = new URL(String(raw || '')); } catch (eT) { return ''; }
-    if (u.protocol !== 'https:') return '';
-    return goFix(u.href, sessionEmail());
+  /* 工具連結白名單：核可頁與核可中心清單共用同一段（測試會比對兩邊一字不差）。
+     鎖到已知的主系統部署、員工 LIFF、本站 /yuzhi-liff/ 底下，不是只鎖網域；不收帳密與指定埠；
+     通行碼類參數大小寫都擋，# 後面與 liff.state 內層也查。過了才可以補帳號（goFix 會帶信箱）。 */
+  var APP_LINK = {
+    gas: ['AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo', 'AKfycbxBqNeM8AKbKVn4VIUcrAe73WRMJzH5x31e2VjhE9uSRdtmcU3i7029tR35K6vKA90B'],
+    liff: ['2010719321-ArHcF3Kx'],
+    pages: '/yuzhi-liff/',
+    secret: ['h', 'hash', 't', 'as', 'ap', 'key', 'apikey', 'token', 'tok', 'access_token', 'id_token', 'sig', 'signature', 's', 'code', 'pw', 'pass', 'password', 'secret', 'w', 'auth']
+  };
+  function appLinkSecret(qs, depth) {
+    var q = null; try { q = new URLSearchParams(qs); } catch (eQ) { return true; }
+    var bad = false;
+    q.forEach(function (v, k) {
+      var kk = String(k).trim().toLowerCase();
+      if (APP_LINK.secret.indexOf(kk) >= 0) bad = true;
+      else if (kk === 'liff.state' && depth < 2) {
+        var inner = String(v || ''), qi = inner.indexOf('?'), hi = inner.indexOf('#');
+        if (qi >= 0 && appLinkSecret(inner.slice(qi + 1, hi > qi ? hi : undefined), depth + 1)) bad = true;
+        if (hi >= 0 && appLinkSecret(inner.slice(hi + 1), depth + 1)) bad = true;
+      }
+    });
+    return bad;
   }
-  // 系統通知卡按核可的意思，用卡上實際有的設定判斷（沒設定執行動作的卡，核可就只是收掉）
-  function approveMeans(pl, toolHref) {
-    if (pl.execAction || pl.onApprove) return '';   // 附卡、提案這類要送給客戶的都要有收件人，系統通知卡（沒有收件人）只剩這兩種會在核可後動作
-    return '這張卡沒有設定核可後要自動做的事，按核可代表你看過了，卡片就會收掉，不會動到錢或資料。' + (toolHref ? '要實際處理請按下面的「' + String(pl.toolLabel || '開處理頁') + '」。' : '');
+  function appLinkOk(raw) {
+    var str = String(raw == null ? '' : raw).trim();
+    if (!str || /[\s\\]/.test(str)) return '';
+    var u = null; try { u = new URL(str); } catch (eU) { return ''; }
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return '';
+    var m;
+    if (u.hostname === 'script.google.com') { m = /^\/(?:a\/macros\/[a-z0-9.-]+|macros)\/s\/([A-Za-z0-9_-]+)\/exec$/.exec(u.pathname); if (!m || APP_LINK.gas.indexOf(m[1]) < 0) return ''; }
+    else if (u.hostname === 'liff.line.me') { m = /^\/([0-9]+-[A-Za-z0-9]+)(?:\/|$)/.exec(u.pathname); if (!m || APP_LINK.liff.indexOf(m[1]) < 0) return ''; }
+    else if (u.hostname === 'waynelin-yuzhi.github.io') { if (u.pathname.indexOf(APP_LINK.pages) !== 0) return ''; }
+    else return '';
+    if (appLinkSecret(u.search.slice(1), 0)) return '';
+    if (u.hash.length > 1 && (appLinkSecret(u.hash.slice(1), 0) || appLinkSecret(u.hash.slice(1).replace(/^[^?]*\?/, ''), 0))) return '';
+    return u.href;
+  }
+  // 工具頁直連：要先過上面的白名單才補上公司網域與帳號；沒過的不給直達連結
+  function toolDirect(raw) {
+    var ok = appLinkOk(raw);
+    return ok ? goFix(ok, sessionEmail()) : '';
+  }
+  // 「只代表看過」要明確符合才給（漏判寧可不給）：payload 裡每個有值的欄位都在純顯示清單裡、工具連結過了白名單
+  var VIEW_ONLY_KEYS = ['text', 'stage', 'platforms', 'toolUrl', 'toolLabel', 'toolSubLabel', 'context', 'brief', 'alertLines', 'previewImages', 'heroUrl', 'relatedContactId', 'relatedClientId', 'dryRun', 'thumbOffsetMs', 'confidence'];
+  function hasVal(v) { return v != null && v !== '' && v !== false && v !== 0 && !(Array.isArray(v) && !v.length) && !(typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length); }
+  function viewOnlyPayload(pl) {
+    if (!pl || typeof pl !== 'object') return false;
+    return Object.keys(pl).every(function (k) { return !hasVal(pl[k]) || VIEW_ONLY_KEYS.indexOf(k) >= 0; });
+  }
+  // 按核可的意思，照卡上實際的設定寫：
+  //   系統通知卡：只有明確是純顯示（上面那條）才寫「只代表看過」；有核可即執行或核可後動作的一律不寫這句
+  //   一般內部稿（沒收件人、沒工具頁）：核可後主系統會通知投稿方照這個版本去做後續，照實寫
+  function approveMeans(pl, toolHref, sysCard, noRecip) {
+    if (!noRecip || pl.execAction || pl.onApprove) return '';
+    if (sysCard) {
+      if (!toolHref || !viewOnlyPayload(pl)) return '';
+      return '這張卡沒有設定核可後要自動做的事，按核可代表你看過了，卡片就會收掉，不會動到錢或資料。要實際處理請按下面的「' + String(pl.toolLabel || '開處理頁') + '」。';
+    }
+    return '核可後會通知投稿方照這個版本去做後續（例如發佈、寄出或歸檔）。';
+  }
+  // 附掛區載入後有表單欄位（勾選、輸入）＝這張卡核可時會帶你的選擇過去，不可再說只代表看過
+  var MEANS = { viewOnly: false, confirm: '' };
+  function meansAfterAttach() {
+    if (!MEANS.viewOnly) return;
+    var at = document.getElementById('ph-attach');
+    if (!at || !at.querySelector('input,select,textarea')) return;
+    MEANS.viewOnly = false;
+    var mb = document.getElementById('meansBox'); if (mb && mb.parentNode) mb.parentNode.removeChild(mb);
+    var ba = document.getElementById('btnApprove'); if (ba && ba.getAttribute('data-confirm') === MEANS.confirm) ba.setAttribute('data-confirm', '確定核可？');
   }
   function sessionEmail() { try { var s0 = JSON.parse(localStorage.getItem(SB_KEY) || 'null'); return String((s0 && s0.user && s0.user.email) || ''); } catch (eM) { return ''; } }
   function skipIds() { var o = {}; o[CUR.id] = 1; SENTLOG.list().forEach(function (r) { o[r.id] = 1; }); return o; }
@@ -1057,6 +1118,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
         if (!j || !j.ok) throw new Error((j && j.error) || 'bad');
         var fr = j.fragments || {};
         put('ph-stage', fr.stage); put('ph-conv', fr.conv); put('ph-media', fr.media); put('ph-attach', fr.attach); put('ph-cal', fr.calendar);
+        meansAfterAttach();
         wireChase();
         pvMerge(fr.previewImages || []);
         chipList();

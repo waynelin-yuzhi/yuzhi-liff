@@ -114,12 +114,13 @@ input[type=search]{width:100%;padding:10px 12px;border:1px solid var(--line);bor
     if (u.searchParams.get('from') !== 'owner') return '';
     return u.href;
   }
-  // 排班審核頁網址只收 https、LIFF 網域或本站的排班頁路徑；不符合或沒有值就不畫按鈕
+  // 排班審核頁網址只收我們自己 LIFF 的排班頁或本站的排班頁路徑（別的 LIFF 的同名頁不收）；不符合或沒有值就不畫按鈕
+  var OWN_LIFF = ['2010719321-ArHcF3Kx'];
   function scheduleUrlOk(raw) {
     if (!raw) return '';
     var u = null; try { u = new URL(String(raw)); } catch (e) { return ''; }
-    if (u.protocol !== 'https:') return '';
-    if (u.host === 'liff.line.me' && /^\/[A-Za-z0-9-]+\/schedule\.html$/.test(u.pathname)) return u.href;
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return '';
+    if (u.host === 'liff.line.me') { var m = /^\/([0-9]+-[A-Za-z0-9]+)\/schedule\.html$/.exec(u.pathname); return m && OWN_LIFF.indexOf(m[1]) >= 0 ? u.href : ''; }
     if (u.origin === location.origin && u.pathname === new URL('schedule.html', location.href).pathname) return u.href;
     return '';
   }

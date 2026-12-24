@@ -265,19 +265,55 @@ details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:
     if (h.nudged) t += '（提醒過一次）';
     return t;
   }
-  // 排班審核頁網址只收 https、LIFF 網域的排班頁或本站的排班頁（同老闆 LINE 內清單）
+  /* 工具連結白名單：核可頁與核可中心清單共用同一段（測試會比對兩邊一字不差）。
+     鎖到已知的主系統部署、員工 LIFF、本站 /yuzhi-liff/ 底下，不是只鎖網域；不收帳密與指定埠；
+     通行碼類參數大小寫都擋，# 後面與 liff.state 內層也查。過了才可以補帳號（goFix 會帶信箱）。 */
+  var APP_LINK = {
+    gas: ['AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo', 'AKfycbxBqNeM8AKbKVn4VIUcrAe73WRMJzH5x31e2VjhE9uSRdtmcU3i7029tR35K6vKA90B'],
+    liff: ['2010719321-ArHcF3Kx'],
+    pages: '/yuzhi-liff/',
+    secret: ['h', 'hash', 't', 'as', 'ap', 'key', 'apikey', 'token', 'tok', 'access_token', 'id_token', 'sig', 'signature', 's', 'code', 'pw', 'pass', 'password', 'secret', 'w', 'auth']
+  };
+  function appLinkSecret(qs, depth) {
+    var q = null; try { q = new URLSearchParams(qs); } catch (eQ) { return true; }
+    var bad = false;
+    q.forEach(function (v, k) {
+      var kk = String(k).trim().toLowerCase();
+      if (APP_LINK.secret.indexOf(kk) >= 0) bad = true;
+      else if (kk === 'liff.state' && depth < 2) {
+        var inner = String(v || ''), qi = inner.indexOf('?'), hi = inner.indexOf('#');
+        if (qi >= 0 && appLinkSecret(inner.slice(qi + 1, hi > qi ? hi : undefined), depth + 1)) bad = true;
+        if (hi >= 0 && appLinkSecret(inner.slice(hi + 1), depth + 1)) bad = true;
+      }
+    });
+    return bad;
+  }
+  function appLinkOk(raw) {
+    var str = String(raw == null ? '' : raw).trim();
+    if (!str || /[\s\\]/.test(str)) return '';
+    var u = null; try { u = new URL(str); } catch (eU) { return ''; }
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return '';
+    var m;
+    if (u.hostname === 'script.google.com') { m = /^\/(?:a\/macros\/[a-z0-9.-]+|macros)\/s\/([A-Za-z0-9_-]+)\/exec$/.exec(u.pathname); if (!m || APP_LINK.gas.indexOf(m[1]) < 0) return ''; }
+    else if (u.hostname === 'liff.line.me') { m = /^\/([0-9]+-[A-Za-z0-9]+)(?:\/|$)/.exec(u.pathname); if (!m || APP_LINK.liff.indexOf(m[1]) < 0) return ''; }
+    else if (u.hostname === 'waynelin-yuzhi.github.io') { if (u.pathname.indexOf(APP_LINK.pages) !== 0) return ''; }
+    else return '';
+    if (appLinkSecret(u.search.slice(1), 0)) return '';
+    if (u.hash.length > 1 && (appLinkSecret(u.hash.slice(1), 0) || appLinkSecret(u.hash.slice(1).replace(/^[^?]*\?/, ''), 0))) return '';
+    return u.href;
+  }
+  // 排班審核頁網址只收我們自己 LIFF 的排班頁或本站的排班頁（同老闆 LINE 內清單），別的 LIFF 的同名頁不收
   function scheduleUrlOk(raw) {
     if (!raw) return '';
     var u = null; try { u = new URL(String(raw)); } catch (e) { return ''; }
-    if (u.protocol !== 'https:') return '';
-    if (u.host === 'liff.line.me' && /^\/[A-Za-z0-9-]+\/schedule\.html$/.test(u.pathname)) return u.href;
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return '';
+    if (u.host === 'liff.line.me') { var m = /^\/([0-9]+-[A-Za-z0-9]+)\/schedule\.html$/.exec(u.pathname); return m && APP_LINK.liff.indexOf(m[1]) >= 0 ? u.href : ''; }
     if (u.origin === location.origin && u.pathname === new URL('../../staff/schedule.html', location.href).pathname) return u.href;
     return '';
   }
   function toolUrlOk(raw) {
-    var u = null; try { u = new URL(String(raw || '')); } catch (e) { return ''; }
-    if (u.protocol !== 'https:' || ['script.google.com', 'waynelin-yuzhi.github.io', 'liff.line.me'].indexOf(u.hostname) < 0) return '';
-    return goFix(u.href, ME);
+    var ok = appLinkOk(raw);
+    return ok ? goFix(ok, ME) : '';   // 先過白名單才補帳號
   }
   var LINE_ID = /^[UCR][0-9a-f]{32}$/;
   // 「要你做什麼」：一句白話，跟下面的按鈕對得上
@@ -287,9 +323,11 @@ details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:
     if (it.status === '發佈中') return '正在自動發佈，不用動作，完成會通知你。';
     var pre = h && h.kind === 'stale' ? '可能已經不用處理了。' : '';
     if (it.reviewUrl) return pre + '到排班審核頁看班表，核可或退回。';
-    if (it.toolUrl) return pre + '按「' + (it.toolLabel || '開處理頁') + '」去處理；這張卡按核可只代表你看過了。';
     if (it.contactId || it.hasCustomer) return pre + '看客服擬的回覆，對了就核可送出；你自己回過了就在核可頁按「已自行回覆」。';
     if (it.execAction) return pre + '開核可頁確認內容，核可後系統會照卡上的內容執行。';
+    var tu = it.toolUrl ? appLinkOk(it.toolUrl) : '';
+    if (tu && it.viewOnly === true) return pre + '按「' + (it.toolLabel || '開處理頁') + '」去處理；這張卡按核可只代表你看過了。';   // 後台明確標了純顯示、連結也過了白名單才寫這句
+    if (tu) return pre + '按「' + (it.toolLabel || '開處理頁') + '」看細節，再開核可頁核可或退回。';
     return pre + '開核可頁看內容，核可或退回。';
   }
   function openedMap() { try { var o = JSON.parse(sessionStorage.getItem('yz_ap_opened') || '{}'); return o && typeof o === 'object' ? o : {}; } catch (eO) { return {}; } }
@@ -392,13 +430,21 @@ details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:
     }
   }
   ['pending', 'stale', 'ghost', 'test'].forEach(function (k) { $(k).addEventListener('click', onListClick); });
+  // 重新整理失敗：每一區都清掉，件數改成講清楚不是最新的（不可留上一次的舊資料看起來像新的）
+  function loadFailed(msg) {
+    D.failed = true;
+    $('meta').textContent = '載入失敗，下面沒有最新資料，請稍後重新整理';
+    $('pending').innerHTML = '<div class="ld">' + esc(msg) + '</div>'; $('recent').innerHTML = '';
+    ['staleWrap', 'ghostWrap', 'testWrap'].forEach(function (k) { $(k).style.display = 'none'; });
+    ['stale', 'ghost', 'test'].forEach(function (k) { $(k).innerHTML = ''; });
+  }
   var loadSeq = 0;   // 同時可能有好幾個請求在跑（回到頁面兩次、收掉後、送出結果變了）：只採用最後一次發出的回應，舊的晚回來不可蓋掉新的
   function load() {
     var my = ++loadSeq;
-    api({}).then(function (d) { if (my !== loadSeq) return; if (!d || !d.ok) { $('pending').innerHTML = '<div class="ld">載入失敗：' + esc((d && d.error) || '') + '</div>'; $('recent').innerHTML = ''; return; } D.pending = d.pending || []; D.recent = d.recent || []; D.dismissOn = d.dismissOn === true; $('gasLink').href = goFix(CFG.gas + '?page=publish', ME); render(); })
-      .catch(function (e) { if (my !== loadSeq) return; $('pending').innerHTML = '<div class="ld">' + esc(e.message || '連線失敗') + '</div>'; $('recent').innerHTML = ''; });
+    api({}).then(function (d) { if (my !== loadSeq) return; if (!d || !d.ok) { loadFailed('載入失敗：' + ((d && d.error) || '')); return; } D.failed = false; D.pending = d.pending || []; D.recent = d.recent || []; D.dismissOn = d.dismissOn === true; $('gasLink').href = goFix(CFG.gas + '?page=publish', ME); render(); })
+      .catch(function (e) { if (my !== loadSeq) return; loadFailed(e.message || '連線失敗'); });
   }
-  $('q').addEventListener('input', function () { D.q = this.value.trim().toLowerCase(); if (D.pending) render(); });
+  $('q').addEventListener('input', function () { D.q = this.value.trim().toLowerCase(); if (D.pending && !D.failed) render(); });
   $('gateSend').onclick = function () {
     var em = $('gateEmail').value.trim(), btn = this; if (!em) return; btn.disabled = true; $('gateMsg').textContent = '寄送中…';
     sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: false } }).then(function (r) { btn.disabled = false; $('gateMsg').textContent = r.error ? '寄送失敗，請稍後再試（每小時有次數限制）' : '驗證碼已寄到信箱（一小時內有效）'; if (!r.error) $('otpRow').style.display = 'block'; });
