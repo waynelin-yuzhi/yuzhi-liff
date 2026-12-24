@@ -538,7 +538,7 @@ const AS = '?ym=2026-12&emp=EMP002';
       await ctx.close();
     }
     // 9. 畫面上是記憶裡或上一次讀到的班表：核可、退回、變更決定、改班鎖住，看得出鎖住、寫一句白話；讀到最新的自動解鎖；樣式被繞過也送不出去
-    const WAIT_T = '正在讀最新的班表，讀到才能核可或退回。', FAIL_T = '班表這次沒讀到，按重試讀到最新的才能核可或退回。';
+    const WAIT_T = '正在讀最新的班表，讀到才能核可或退回。', FAIL_T = '班表這次沒讀到，按重試讀到最新的才能核可或退回。', FATAL_T = '班表這次沒讀到，請關掉這頁重新開啟，讀到最新的才能核可或退回。';
     const sent = (S, fns) => S.calls.filter((c) => fns.indexOf(c.fn) >= 0).length;
     const lockNote = (pg) => pg.$eval('#declock', (e) => e.innerText).catch(() => '');
     {
@@ -572,6 +572,14 @@ const AS = '?ym=2026-12&emp=EMP002';
       ok(await pg.$eval('#prev', (e) => !e.disabled) && await pg.$eval('#sc-retry', (e) => !e.disabled), '9-13 總覽：切月與重試不受影響');
       delete S.gasFail['2026-12']; await pg.click('#sc-retry'); await pg.waitForTimeout(700);
       ok(await lockNote(pg) === '' && (await dis()).every((d) => !d), '9-14 總覽：重試讀到後解鎖');
+      await pg.click('#next'); await pg.waitForTimeout(700);
+      S.gasFail['2026-12'] = 'not_staff';
+      await pg.click('#prev'); await pg.waitForTimeout(700);
+      ok(/示範12月站/.test(await bodyText(pg)) && !(await pg.$('#sc-retry')), '9-16 總覽：讀取被拒保留上一次、沒有重試鈕');
+      eq(await lockNote(pg), FATAL_T, '9-17 總覽：讀取被拒的鎖住提示不叫人按重試');
+      ok(!/重試/.test(await lockNote(pg)) && (await dis()).every((d) => d), '9-18 總覽：讀取被拒也鎖住、提示沒有重試兩個字');
+      delete S.gasFail['2026-12']; await pg.click('#next'); await pg.waitForTimeout(700); await pg.click('#prev'); await pg.waitForTimeout(700);
+      ok(await lockNote(pg) === '' && (await dis()).every((d) => !d), '9-19 總覽：重新讀到後解鎖');
       await pg.click('[data-approve]'); await pg.waitForTimeout(400);
       eq(sent(S, ['schedApprove']), 1, '9-15 總覽：解鎖後核可照常送出');
       await ctx.close();
@@ -608,6 +616,13 @@ const AS = '?ym=2026-12&emp=EMP002';
       ok((await dis()).every((d) => d) && !!(await pg.$('#sc-retry')), '9-31 代看：讀失敗鎖住、重試還在');
       delete S.gasFail['2026-12']; await pg.click('#sc-retry'); await pg.waitForTimeout(700);
       ok(await lockNote(pg) === '' && (await dis()).every((d) => !d), '9-32 代看：重試讀到後解鎖');
+      await pg.click('#next'); await pg.waitForTimeout(700);
+      S.gasFail['2026-12'] = 'not_staff';
+      await pg.click('#prev'); await pg.waitForTimeout(700);
+      eq(await lockNote(pg), FATAL_T, '9-34 代看：讀取被拒的鎖住提示不叫人按重試');
+      ok(!/重試/.test(await lockNote(pg)) && (await dis()).every((d) => d) && !(await pg.$('#sc-retry')), '9-35 代看：讀取被拒鎖住、沒有重試鈕、提示沒有重試兩個字');
+      delete S.gasFail['2026-12']; await pg.click('#next'); await pg.waitForTimeout(700); await pg.click('#prev'); await pg.waitForTimeout(700);
+      ok(await lockNote(pg) === '' && (await dis()).every((d) => !d), '9-36 代看：重新讀到後解鎖');
       await pg.click('#b-approve'); await pg.waitForTimeout(400);
       eq(sent(S, ['schedApprove']), 1, '9-33 代看：解鎖後核可照常送出');
       await ctx.close();

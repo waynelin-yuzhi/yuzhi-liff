@@ -121,7 +121,7 @@
   function pendingFor(ym) { return !!((INFLIGHT_JOB && INFLIGHT_JOB.p.ym === ym) || QUEUE.some(function (j) { return j.p.ym === ym; })); }
   function live() { return !STALE && !!DATA && DATA.ym === YM; }
   // 老闆代看：畫面上是記憶裡或上一次讀到的班表（不是這次讀到的）時，核可、退回、改班一律鎖住，讀到最新的才解鎖。後台核可的是當下那一版，不比對畫面上看到的是哪一版
-  function decLock() { return AS && live() && !FRESH ? (LOAD_ERR ? '班表這次沒讀到，按重試讀到最新的才能核可或退回。' : '正在讀最新的班表，讀到才能核可或退回。') : ''; }
+  function decLock() { return AS && live() && !FRESH ? (LOAD_FATAL ? '班表這次沒讀到，請關掉這頁重新開啟，讀到最新的才能核可或退回。' : LOAD_ERR ? '班表這次沒讀到，按重試讀到最新的才能核可或退回。' : '正在讀最新的班表，讀到才能核可或退回。') : ''; }
   function decBlocked(ui) { var t = decLock(); if (!t) return false; if (ui && ui.err) ui.err(t); else { var m = $('msg'); if (m) m.textContent = t; } return true; }
   function loadErrText() {   // 上面那一行：講清楚下面畫的是什麼，不讓人把讀失敗看成沒排班
     if (!LOAD_ERR || LOAD_FATAL) return LOAD_ERR;

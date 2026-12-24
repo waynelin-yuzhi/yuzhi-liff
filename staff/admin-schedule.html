@@ -89,7 +89,7 @@
   function setData(d, ym) { LAST = d; LAST_YM = ym; CACHE[ym] = d; holYearNote(d, ym); }
   function live() { return !STALE && !!LAST && LAST_YM === YM; }
   // 畫面上是記憶裡或上一次讀到的班表（不是這次讀到的）：核可、退回、變更決定、併入一律鎖住，讀到最新的才解鎖。後台核可的是當下那一版，不比對畫面上看到的是哪一版
-  function decLock() { return live() && !FRESH ? (LOAD_ERR ? '班表這次沒讀到，按重試讀到最新的才能核可或退回。' : '正在讀最新的班表，讀到才能核可或退回。') : ''; }
+  function decLock() { return live() && !FRESH ? (LOAD_FATAL ? '班表這次沒讀到，請關掉這頁重新開啟，讀到最新的才能核可或退回。' : LOAD_ERR ? '班表這次沒讀到，按重試讀到最新的才能核可或退回。' : '正在讀最新的班表，讀到才能核可或退回。') : ''; }
   function decBlocked() { var t = decLock(); if (!t) return false; var m = $('msg'); if (m) m.textContent = t; return true; }
   function loadErrText() {   // 上面那一行：講清楚下面畫的是什麼，不讓人把讀失敗看成沒排班
     if (!LOAD_ERR || LOAD_FATAL) return LOAD_ERR;
