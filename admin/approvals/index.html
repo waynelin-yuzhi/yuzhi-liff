@@ -368,8 +368,8 @@ details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:
     if (it.contactId || it.hasCustomer) return pre + '看客服擬的回覆，對了就核可送出；你自己回過了就在核可頁按「已自行回覆」。';
     if (it.execAction) return pre + '開核可頁確認內容，核可後系統會照卡上的內容執行。';
     var tu = it.toolUrl ? appLinkOk(it.toolUrl) : '';
-    if (tu && it.viewOnly === true) return pre + '按「' + (it.toolLabel || '開處理頁') + '」去處理；這張卡按核可只代表你看過了。';   // 後台明確標了純顯示、連結也過了白名單才寫這句
-    if (tu) return pre + '按「' + (it.toolLabel || '開處理頁') + '」看細節，再開核可頁核可或退回。';
+    if (tu && it.viewOnly === true) return pre + '按「' + (toolLabelOk(it.toolLabel) || '開處理頁') + '」去處理；這張卡按核可只代表你看過了。';   // 後台明確標了純顯示、連結也過了白名單才寫這句
+    if (tu) return pre + '按「' + (toolLabelOk(it.toolLabel) || '開處理頁') + '」看細節，再開核可頁核可或退回。';
     return pre + '開核可頁看內容，核可或退回。';
   }
   // 卡上附的連結沒過白名單：後台讀卡時標了，或排班審核頁連結本頁也驗不過；要看得出是擋下，不是按鈕不見而已
@@ -413,7 +413,7 @@ details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:
     } else if (isPending) {
       var su = scheduleUrlOk(it.reviewUrl), tu = it.toolUrl ? toolUrlOk(it.toolUrl) : '';
       if (su) acts += '<a href="' + esc(su) + '" target="_blank" rel="noopener">開排班審核頁</a>';
-      if (tu) acts += '<a href="' + esc(tu) + '" target="_blank" rel="noopener">' + esc(it.toolLabel || '開處理頁') + '</a>';
+      if (tu) acts += '<a href="' + esc(tu) + '" target="_blank" rel="noopener">' + esc(toolLabelOk(it.toolLabel) || '開處理頁') + '</a>';
       acts += '<a href="' + esc(goFix(it.goUrl, ME)) + '" target="_blank" data-open="' + esc(it.id) + '">開核可頁</a>';
       if (it.contactId && LINE_ID.test(String(it.contactId))) acts += '<a href="#" data-cid="' + esc(it.contactId) + '">收件匣</a>';
     } else acts += '<a href="' + esc(goFix(it.goUrl, ME)) + '" target="_blank">看結果</a>';

@@ -206,6 +206,19 @@ const hrefs = (pg, id) => pg.evaluate((i) => Array.prototype.map.call(document.q
     const r11j = await rowText(pg, 'AP-9232');
     ok(r11j.indexOf('已擋下') >= 0 && r11j.indexOf('核可後系統會照卡上的內容執行') >= 0, '11-10 擋下的說明不蓋掉核可會執行的實話：' + r11j);
     await ctx.close();
+    // 11-11 起：工具鈕字只用已知清單裡的字，投稿方寫的其他字一律換成「開處理頁」（按鈕與說明句都一樣）
+    ({ ctx, pg, st } = await open(browser, { pending: [
+      it('AP-9241', { title: '按鈕字不在清單（純顯示）', toolUrl: GI + '?page=payroll', toolLabel: '核可並送出', viewOnly: true, health: { kind: 'wait', ageH: 1 } }),
+      it('AP-9242', { title: '按鈕字不在清單', toolUrl: GI + '?page=payroll', toolLabel: '核可並送出', health: { kind: 'wait', ageH: 1 } }),
+      it('AP-9243', { title: '按鈕字在清單', toolUrl: GI + '?page=payroll', toolLabel: '開薪資頁', viewOnly: true, health: { kind: 'wait', ageH: 1 } }),
+    ] }));
+    for (const id of ['AP-9241', 'AP-9242']) {
+      const hs = await hrefs(pg, id), tx = await rowText(pg, id);
+      ok(hs.some((x) => x[0] === '開處理頁') && !hs.some((x) => x[0] === '核可並送出'), '11-11 ' + id + ' 工具鈕字不在清單就用開處理頁：' + JSON.stringify(hs));
+      ok(tx.indexOf('按「開處理頁」') >= 0 && tx.indexOf('核可並送出') < 0, '11-12 ' + id + ' 說明句也用開處理頁：' + tx);
+    }
+    ok((await hrefs(pg, 'AP-9243')).some((x) => x[0] === '開薪資頁') && (await rowText(pg, 'AP-9243')).indexOf('按「開薪資頁」') >= 0, '11-13 清單裡的字照用');
+    await ctx.close();
 
     // 12 重新整理失敗：其他區塊不留舊資料
     let n12 = 0;
