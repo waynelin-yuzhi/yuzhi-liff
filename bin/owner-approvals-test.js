@@ -278,11 +278,26 @@ const ownerEngine = (link) => (action, b) => {
       wrapped.forEach(([id, u]) => f.pending.push({ id, ts: '2026-12-09 15:10', from: '員工排班', type: '一般', title: '包裝排班頁 ' + id, status: '待核可', open: 'schedule', reviewUrl: u }));
       f.pending.push({ id: 'AP-9230', ts: '2026-12-09 15:11', from: '員工排班', type: '一般', title: '本站排班頁', status: '待核可', open: 'schedule', reviewUrl: SP + '?ym=2026-12' });
       f.pending.push({ id: 'AP-9231', ts: '2026-12-09 15:12', from: '員工排班', type: '一般', title: '轉頁排班頁', status: '待核可', open: 'schedule', reviewUrl: LF + 'schedule.html?liff.state=' + enc('?ym=2026-12') });
+      f.pending.push({ id: 'AP-9240', ts: '2026-12-09 15:13', from: '投稿方', type: '一般', title: '工具連結被擋', status: '待核可', linkBlocked: true });
+      f.pending.push({ id: 'AP-9241', ts: '2026-12-09 15:14', from: '員工排班', type: '一般', title: '後台標擋下的排班頁', status: '待核可', open: 'schedule', reviewUrl: SP + '?ym=2026-12', linkBlocked: true });
       const { ctx, pg } = await open(browser, 'owner-approvals.html', { engine: (action, b) => action === 'ownerApprovals' ? f : ownerEngine()(action, b) });
+      {
+        const t40 = await pg.$eval('.it[data-id="AP-9240"]', (e) => e.innerText);
+        ok(/附的連結沒通過檢查，已擋下。/.test(t40), '17-9 後台標了擋下的工具連結卡多寫一句已擋下');
+        eq(await pg.$$eval('.it[data-id="AP-9240"] [data-act=page]', (x) => x.length), 1, '17-10 擋下的卡照樣給開核可頁');
+        const t41 = await pg.$eval('.it[data-id="AP-9241"]', (e) => e.innerText);
+        ok(/排班審核頁連結沒通過檢查，已擋下，請開核可頁處理/.test(t41) && !/聊天室/.test(t41), '17-11 後台標了擋下的排班卡寫明擋下、請開核可頁');
+        eq(await pg.$$eval('.it[data-id="AP-9241"] a', (x) => x.length), 0, '17-12 後台標了擋下的排班卡不畫排班審核頁連結');
+        ok(!/已擋下/.test(await pg.$eval('.it[data-id="AP-9101"]', (e) => e.innerText)), '17-13 一般卡不寫擋下');
+      }
       for (const id of ['AP-9201', 'AP-9202', 'AP-9203', 'AP-9205', 'AP-9206', 'AP-9207'].concat(wrapped.map((w) => w[0]))) {
         eq(await pg.$$eval('.it[data-id="' + id + '"] a', (x) => x.length), 0, '17-1 ' + id + ' 不畫連結');
-        ok(/排班審核頁請從聊天室那張卡開/.test(await pg.$eval('.it[data-id="' + id + '"]', (e) => e.innerText)), '17-2 ' + id + ' 改顯示請從聊天室開');
+        const tx = await pg.$eval('.it[data-id="' + id + '"]', (e) => e.innerText);
+        if (id === 'AP-9202') { ok(/排班審核頁請從聊天室那張卡開/.test(tx), '17-2 ' + id + ' 沒附連結照舊請從聊天室開'); continue; }
+        ok(/排班審核頁連結沒通過檢查，已擋下，請開核可頁處理/.test(tx) && !/聊天室/.test(tx), '17-2 ' + id + ' 寫明連結被擋下、請開核可頁，不叫他去聊天室開');
+        eq(await pg.$$eval('.it[data-id="' + id + '"] [data-act=page]', (x) => x.length), 1, '17-2b ' + id + ' 給開核可頁按鈕');
       }
+      ok(!/附的連結沒通過檢查，已擋下。/.test(await pg.$eval('.it[data-id="AP-9104"]', (e) => e.innerText)), '17-3b 正確的排班頁不寫擋下');
       eq(await pg.$$eval('.it[data-id="AP-9104"] a', (x) => x.length), 1, '17-3 正確的 LIFF 排班頁照常');
       eq(await pg.$$eval('.it[data-id="AP-9230"] a', (x) => x.length), 1, '17-5 本站的排班頁照常');
       eq(await pg.$$eval('.it[data-id="AP-9231"] a', (x) => x.length), 1, '17-6 liff.state 裡層只帶月份照常');

@@ -74,7 +74,11 @@ input[type=search]{width:100%;padding:10px 12px;border:1px solid var(--line);bor
     if (hk === 'ghost') return h + '<div class="why">這張當初沒建完，打不開，不會送出任何東西；目前要請總管收掉。</div></div>';
     if (hk === 'stale') h += '<div class="why">已經過了自動收掉的時間還在，可能不用處理了；打開看一下，不用了就退回。</div>';
     if (hk === 'test') h += '<div class="why">這是測試件，不用理它。</div>';
-    if (it.open === 'schedule') { var su = scheduleUrlOk(it.reviewUrl); h += su ? '<div class="acts"><a class="btn sm" href="' + esc(su) + '">開排班審核頁</a></div>' : '<div class="why">排班審核頁請從聊天室那張卡開。</div>'; }
+    var su = it.reviewUrl ? scheduleUrlOk(it.reviewUrl) : '', schedBlocked = it.open === 'schedule' && (!!it.reviewUrl && !su || it.linkBlocked === true);
+    // 後台讀卡時標了擋下，或排班審核頁連結本頁也驗不過：要寫明是擋下；排班卡不可再叫他去聊天室開原卡（原卡多半是同一個沒過檢查的網址）
+    if (schedBlocked) h += '<div class="why" data-blocked="1">這張卡附的排班審核頁連結沒通過檢查，已擋下，請開核可頁處理。</div>';
+    else if (it.linkBlocked === true || (!!it.reviewUrl && !su)) h += '<div class="why" data-blocked="1">附的連結沒通過檢查，已擋下。</div>';
+    if (it.open === 'schedule' && !schedBlocked) h += su ? '<div class="acts"><a class="btn sm" href="' + esc(su) + '">開排班審核頁</a></div>' : '<div class="why">排班審核頁請從聊天室那張卡開。</div>';
     else if (T.S && T.S.dev) h += '<div class="acts"><button class="btn sm" disabled>開核可頁</button></div><div class="why">測試身分不能開核可頁</div>';   // 核可頁連結等同通行碼，測試身分拿不到（後端也會擋）
     else h += '<div class="acts"><button class="btn sm" data-act="page">開核可頁</button></div><div class="pmsg"></div>';
     return h + '</div>';
