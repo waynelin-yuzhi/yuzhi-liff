@@ -192,6 +192,19 @@ const hrefs = (pg, id) => pg.evaluate((i) => Array.prototype.map.call(document.q
       ok((await rowText(pg, id)).indexOf('只代表你看過了') < 0, '11-5 ' + id + ' 連結沒過就不寫只代表看過');
     }
     ok(!(await hrefs(pg, 'AP-9227')).some((x) => x[0] === '開排班審核頁'), '11-6 別的 LIFF 的排班頁不給');
+    const r11g = await rowText(pg, 'AP-9227');
+    ok(r11g.indexOf('附的連結沒通過檢查，已擋下') >= 0 && r11g.indexOf('改用備用頁面') >= 0 && r11g.indexOf('到排班審核頁看班表') < 0, '11-7 排班審核頁被擋下：看得出是擋下，不叫他去排班審核頁：' + r11g);
+    ok((await rowText(pg, 'AP-9222')).indexOf('已擋下') < 0, '11-8 連結沒問題的卡不寫擋下');
+    await ctx.close();
+    // 11-9 起：後台讀卡時標了工具連結被擋下（清單拿不到網址），要寫一句白話，不是只有按鈕不見
+    ({ ctx, pg, st } = await open(browser, { pending: [
+      it('AP-9231', { title: '附了別人網址的卡', linkBlocked: true, health: { kind: 'wait', ageH: 1 } }),
+      it('AP-9232', { title: '核可即執行、連結被擋下', linkBlocked: true, execAction: 'x', health: { kind: 'wait', ageH: 1 } }),
+    ] }));
+    const r11i = await rowText(pg, 'AP-9231');
+    ok(r11i.indexOf('附的連結沒通過檢查，已擋下') >= 0 && (await hrefs(pg, 'AP-9231')).length === 1, '11-9 工具連結被擋下：寫一句白話、只留開核可頁：' + r11i);
+    const r11j = await rowText(pg, 'AP-9232');
+    ok(r11j.indexOf('已擋下') >= 0 && r11j.indexOf('核可後系統會照卡上的內容執行') >= 0, '11-10 擋下的說明不蓋掉核可會執行的實話：' + r11j);
     await ctx.close();
 
     // 12 重新整理失敗：其他區塊不留舊資料
