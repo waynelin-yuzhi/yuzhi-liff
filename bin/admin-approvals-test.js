@@ -132,7 +132,9 @@ const hrefs = (pg, id) => pg.evaluate((i) => Array.prototype.map.call(document.q
     // 7 開關沒開：不給收掉鈕，寫白話
     ({ ctx, pg, st } = await open(browser, { dismissOn: false }));
     ok(!(await pg.$('[data-row="AP-9204"] button')), '7-1 開關沒開不畫收掉鈕');
-    ok((await rowText(pg, 'AP-9204')).indexOf('已經不用你處理，系統管理者會收掉') >= 0, '7-2 寫明不用他處理');
+    const r7 = await rowText(pg, 'AP-9204');
+    ok(r7.indexOf('不會送出任何東西；目前要請總管收掉') >= 0, '7-2 開關沒開：寫實話，要請總管收掉：' + r7);
+    ok(r7.indexOf('系統管理者會收掉') < 0 && r7.indexOf('不用你處理') < 0, '7-3 不寫沒人會做的承諾');
     await ctx.close();
 
     // 8 網址帶搜尋字（從收件匣點件號過來）

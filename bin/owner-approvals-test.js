@@ -335,7 +335,8 @@ const ownerEngine = (link) => (action, b) => {
       eq(ids.slice(0, 4), ['AP-9123', 'AP-9121', 'AP-9122', 'AP-9120'], '20-2 正常的在前、掛太久、測試、打不開排最後');
       ok(!(await pg.$('.it[data-id="AP-9120"] [data-act=page]')), '20-3 打不開的卡不給開核可頁');
       const gt = await pg.$eval('.it[data-id="AP-9120"]', (e) => e.innerText);
-      ok(/沒建完，打不開，也不用你處理/.test(gt) && /已掛 15 天 20 小時/.test(gt), '20-4 打不開的卡寫明原因與掛多久');
+      ok(/沒建完，打不開，不會送出任何東西；目前要請總管收掉/.test(gt) && /已掛 15 天 20 小時/.test(gt), '20-4 打不開的卡寫明原因與掛多久、要請總管收');
+      ok(!/可以收掉|不用你處理/.test(gt), '20-4b 不寫那裡可以收掉（開關關著時沒有按鈕）');
       ok(/可能不用處理了/.test(await pg.$eval('.it[data-id="AP-9121"]', (e) => e.innerText)), '20-5 掛太久的卡講清楚');
       ok(/已掛 1 天 6 小時，沒處理的話大約 12\/25 10:00 自動收掉/.test(await pg.$eval('.it[data-id="AP-9123"]', (e) => e.innerText)), '20-6 正常卡寫掛多久與何時自動收');
       await shot(pg, '20-health'); await ctx.close();

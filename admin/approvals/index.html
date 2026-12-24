@@ -282,7 +282,7 @@ details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:
   var LINE_ID = /^[UCR][0-9a-f]{32}$/;
   // 「要你做什麼」：一句白話，跟下面的按鈕對得上
   function todoText(it, h) {
-    if (h && h.kind === 'ghost') return D.dismissOn ? '這張打不開。確認不需要了就按「收掉這張」。' : '這張打不開，已經不用你處理，系統管理者會收掉。';
+    if (h && h.kind === 'ghost') return D.dismissOn ? '這張打不開，不會送出任何東西。確認不需要了就按「收掉這張」。' : '這張打不開，不會送出任何東西；目前要請總管收掉。';
     if (it.status === '已排程') return '已排好時間，時間到會自動送出；要改期或取消請開核可頁。';
     if (it.status === '發佈中') return '正在自動發佈，不用動作，完成會通知你。';
     var pre = h && h.kind === 'stale' ? '可能已經不用處理了。' : '';
