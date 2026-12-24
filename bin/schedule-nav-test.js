@@ -312,6 +312,22 @@ const AS = '?ym=2026-12&emp=EMP002';
       ok(!(await pg.$('#sc-err')) && !(await pg.$eval('#sc-body', (e) => e.classList.contains('lag'))), '4i-4 ' + page + '：晚到的回應畫上後恢復');
       await ctx.close();
     }
+    // 4j. 送出前檢查還沒回來就切月：不在別的月份開確認或送出，結果寫明是哪個月；檢查沒過也不去重讀別的月份
+    for (const resp of [{ ok: true, count: 0, holidayN: 0 }, { ok: false, error: 'too_early', detail: '還不能送' }]) {
+      const S = server(); S.acts.schedSubmit = { delay: 600, resp: () => resp };
+      const { ctx, pg } = await open(browser, 'schedule.html', '?ym=2026-12', S);
+      const dialogs = []; pg.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
+      const tagT = '4j ' + (resp.ok ? '檢查通過' : '檢查沒過') + '：';
+      await pg.click('#submit'); await pg.waitForTimeout(50);
+      await pg.click('#go-next'); await pg.waitForTimeout(1300);
+      eq(await h1(pg), '2027 / 01', tagT + '停在切到的 1 月');
+      eq(dialogs, [], tagT + '沒有跳出送出確認');
+      eq(S.calls.filter((c) => c.fn === 'schedSubmit').map((c) => c.ym), ['2026-12'], tagT + '只檢查過 12 月、沒有送出別的月份');
+      const note = await pg.$eval('#sc-notice', (e) => e.innerText).catch(() => '');
+      ok(/12 月的送出前檢查/.test(note) && /請回到 12 月再按一次送出/.test(note), tagT + '通知列寫出 12 月（got ' + JSON.stringify(note) + '）');
+      ok(!/還不能送/.test(await pg.$eval('#msg', (e) => e.textContent).catch(() => '')), tagT + '1 月的訊息列沒有 12 月的結果');
+      await ctx.close();
+    }
     // 5. 看過的月份：先用記憶立刻畫，背景再更新一次
     {
       const S = server();

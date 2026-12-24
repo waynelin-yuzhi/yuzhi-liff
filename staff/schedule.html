@@ -436,13 +436,15 @@
   }
   function openReview() {
     submitBtn(true, '檢查中');
-    var done = function () { submitBtn(false, '送出核可'); };
-    api('schedSubmit', { ym: YM, check: '1' }).then(function (x) {
-      if (!x.ok) { done(); msg('失敗：' + (x.detail || x.error)); if (x.error === 'invalid' || x.error === 'too_early' || x.error === 'approved_locked' || x.error === 'already_submitted') load(YM, true, true); return; }
+    var ymR = YM, done = function () { submitBtn(false, '送出核可'); };   // 用按下去當時的月份：檢查回來前切走了，不在別的月份開清單或送出
+    api('schedSubmit', { ym: ymR, check: '1' }).then(function (x) {
+      var reload = x && (x.error === 'invalid' || x.error === 'too_early' || x.error === 'approved_locked' || x.error === 'already_submitted');
+      if (YM !== ymR) { done(); if (reload) delete CACHE[ymR]; setNotice(mLabel(ymR) + (x && x.ok ? '的送出前檢查回來時，畫面已經切到別的月份，所以沒有送出。' : '的送出前檢查沒有過：' + ((x && (x.detail || x.error)) || '後台沒回應') + '。') + '請回到 ' + mLabel(ymR) + '再按一次送出。'); return; }
+      if (!x || !x.ok) { done(); msg('失敗：' + ((x && (x.detail || x.error)) || '後台沒回應，請重試')); if (reload) load(ymR, true, true); return; }
       var w = x.warnings || { owner: [], overload: [], habit: [] };
-      if (!x.count && !x.holidayN) { done(); if (!confirm('送出 ' + YM + ' 的班表給 Wayne 核可？')) return; return doSubmitFinal(false); }
+      if (!x.count && !x.holidayN) { done(); if (!confirm('送出 ' + ymR + ' 的班表給 Wayne 核可？')) return; return doSubmitFinal(false); }
       renderReview(w, x.holidayN || 0);
-    }).catch(function () { done(); msg('後台沒回應，請重試'); });
+    }).catch(function () { done(); if (YM === ymR) msg('後台沒回應，請重試'); else setNotice(mLabel(ymR) + '的送出前檢查後台沒回應，沒有送出。請回到 ' + mLabel(ymR) + '再按一次送出。'); });
   }
   function renderReview(w, holidayN) {
     var other = function (s) { return s === '上午' ? '下午' : '上午'; };
