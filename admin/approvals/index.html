@@ -392,9 +392,11 @@ details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:
     }
   }
   ['pending', 'stale', 'ghost', 'test'].forEach(function (k) { $(k).addEventListener('click', onListClick); });
+  var loadSeq = 0;   // 同時可能有好幾個請求在跑（回到頁面兩次、收掉後、送出結果變了）：只採用最後一次發出的回應，舊的晚回來不可蓋掉新的
   function load() {
-    api({}).then(function (d) { if (!d || !d.ok) { $('pending').innerHTML = '<div class="ld">載入失敗：' + esc((d && d.error) || '') + '</div>'; $('recent').innerHTML = ''; return; } D.pending = d.pending || []; D.recent = d.recent || []; D.dismissOn = d.dismissOn === true; $('gasLink').href = goFix(CFG.gas + '?page=publish', ME); render(); })
-      .catch(function (e) { $('pending').innerHTML = '<div class="ld">' + esc(e.message || '連線失敗') + '</div>'; $('recent').innerHTML = ''; });
+    var my = ++loadSeq;
+    api({}).then(function (d) { if (my !== loadSeq) return; if (!d || !d.ok) { $('pending').innerHTML = '<div class="ld">載入失敗：' + esc((d && d.error) || '') + '</div>'; $('recent').innerHTML = ''; return; } D.pending = d.pending || []; D.recent = d.recent || []; D.dismissOn = d.dismissOn === true; $('gasLink').href = goFix(CFG.gas + '?page=publish', ME); render(); })
+      .catch(function (e) { if (my !== loadSeq) return; $('pending').innerHTML = '<div class="ld">' + esc(e.message || '連線失敗') + '</div>'; $('recent').innerHTML = ''; });
   }
   $('q').addEventListener('input', function () { D.q = this.value.trim().toLowerCase(); if (D.pending) render(); });
   $('gateSend').onclick = function () {

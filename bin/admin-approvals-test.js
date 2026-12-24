@@ -53,6 +53,7 @@ async function open(browser, o) {
       let b = {}; try { b = JSON.parse(route.request().postData() || '{}'); } catch (e) {}
       st.calls.push({ action: new URL(u).searchParams.get('action'), b });
       const r = o.engine ? o.engine(b, st) : fake(o);
+      if (r.delay) await new Promise((res) => setTimeout(res, r.delay));
       return route.fulfill({ status: r.http || 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(r.body || r) });
     }
     return route.fulfill({ status: 204, body: '' });
@@ -144,6 +145,26 @@ const hrefs = (pg, id) => pg.evaluate((i) => Array.prototype.map.call(document.q
     ({ ctx, pg, st } = await open(browser, { pending: [it('AP-9204', { health: { kind: 'ghost', ageH: 300 } })] }));
     ok((await txt(pg, '#pending')).indexOf('目前沒有要你處理的件') >= 0, '9-1 只剩打不開的卡時，要你處理區是空的');
     await shot(pg, '9-only-ghost');
+    await ctx.close();
+
+    // 10 好幾個請求同時在跑：舊的晚回來不可蓋掉新的
+    let n10 = 0;
+    ({ ctx, pg, st } = await open(browser, { engine: (b) => {
+      if (b.op) return fake();
+      n10++;
+      if (n10 === 2) return Object.assign(fake(), { delay: 1500 });   // 第二次（舊）慢回、還帶著那張
+      if (n10 >= 3) return fake({ pending: [it('AP-9201', { health: { kind: 'wait', ageH: 3 } })] });   // 第三次（新）快回、那張已經收掉
+      return fake();
+    } }));
+    await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await pg.waitForTimeout(150);
+    await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await pg.waitForTimeout(2200);
+    ok(n10 >= 3, '10-0 真的發了三次以上：' + n10);
+    ok(!(await pg.$('[data-row="AP-9204"]')), '10-1 舊回應晚到不會把收掉的卡畫回來');
+    ok(!!(await pg.$('[data-row="AP-9201"]')), '10-2 畫的是最後一次的回應');
+    const src10 = fs.readFileSync(path.join(ROOT, 'admin/approvals/index.html'), 'utf8');
+    ok(/var my = \+\+loadSeq;[\s\S]{0,80}if \(my !== loadSeq\) return;/.test(src10), '10-3 load 帶序號');
     await ctx.close();
   } finally { await browser.close(); }
   console.log((fail ? 'FAIL' : 'OK') + '  pass=' + pass + ' fail=' + fail);
