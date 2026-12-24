@@ -256,8 +256,10 @@ const ownerEngine = (link) => (action, b) => {
       f.pending.push({ id: 'AP-9202', ts: '2026-12-09 15:01', from: '員工排班', type: '一般', title: '空排班頁', status: '待核可', open: 'schedule', reviewUrl: '' });
       f.pending.push({ id: 'AP-9203', ts: '2026-12-09 15:02', from: '員工排班', type: '一般', title: '腳本排班頁', status: '待核可', open: 'schedule', reviewUrl: 'javascript:alert(1)' });
       f.pending.push({ id: 'AP-9205', ts: '2026-12-09 15:03', from: '員工排班', type: '一般', title: '別的 LIFF 排班頁', status: '待核可', open: 'schedule', reviewUrl: 'https://liff.line.me/1234567890-Other/schedule.html' });
+      f.pending.push({ id: 'AP-9206', ts: '2026-12-09 15:04', from: '員工排班', type: '一般', title: '換身分排班頁', status: '待核可', open: 'schedule', reviewUrl: 'https://liff.line.me/2010719321-ArHcF3Kx/schedule.html?ym=2026-12&dev=1&devToken=X1' });
+      f.pending.push({ id: 'AP-9207', ts: '2026-12-09 15:05', from: '員工排班', type: '一般', title: '換身分排班頁二', status: '待核可', open: 'schedule', reviewUrl: 'https://liff.line.me/2010719321-ArHcF3Kx/schedule.html#DevToken=X1' });
       const { ctx, pg } = await open(browser, 'owner-approvals.html', { engine: (action, b) => action === 'ownerApprovals' ? f : ownerEngine()(action, b) });
-      for (const id of ['AP-9201', 'AP-9202', 'AP-9203', 'AP-9205']) {
+      for (const id of ['AP-9201', 'AP-9202', 'AP-9203', 'AP-9205', 'AP-9206', 'AP-9207']) {
         eq(await pg.$$eval('.it[data-id="' + id + '"] a', (x) => x.length), 0, '17-1 ' + id + ' 不畫連結');
         ok(/排班審核頁請從聊天室那張卡開/.test(await pg.$eval('.it[data-id="' + id + '"]', (e) => e.innerText)), '17-2 ' + id + ' 改顯示請從聊天室開');
       }

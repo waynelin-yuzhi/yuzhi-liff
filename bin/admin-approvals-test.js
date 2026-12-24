@@ -269,6 +269,13 @@ const hrefs = (pg, id) => pg.evaluate((i) => Array.prototype.map.call(document.q
       ['https://docs.google.com/document/d/1AbC/edit', '15-10 其他 Google 服務'], [DV + '?h=abc', '15-11 Drive 帶通行碼'],
     ];
     for (const [u, m] of dno) ok(L.appLinkOk(u) === '' && L.appLinkPlace(u) === '', m + '：' + u);
+    // 16 dev、devtoken 會讓員工頁換成別人的身分：不管直連或經轉場頁都不收；值開頭是空白也不收
+    for (const [u, m] of [
+      [PG + 'staff/schedule.html?dev=1&devToken=X1', '16-1 本站排班頁帶換身分參數'], [LF + 'schedule.html?DEV=1', '16-2 LIFF 排班頁大寫也擋'],
+      [LF + '?' + ls('/schedule.html?devtoken=X1'), '16-3 liff.state 裡層也擋'], [GI + '?page=demo&h=abc&devToken=X1', '16-4 帶通行碼的公司頁也擋'],
+      [PG + 'admin/billing/?src=+javascript:alert(1)', '16-5 值開頭是空白'], [PG + 'admin/billing/?src=%20javascript:alert(1)', '16-6 值開頭是編碼過的空白'], [PG + 'admin/billing/?src=%09x', '16-7 值含控制字元'],
+    ]) ok(L.appLinkOk(u) === '' && L.appLinkPlace(u) === '' && L.scheduleUrlOk(u) === '', m + '：' + u);
+    ok(L.appLinkOk(PG + 'admin/billing/?q=a+b') !== '', '16-8 值中間有空白照收');
   } finally { await browser.close(); }
   console.log((fail ? 'FAIL' : 'OK') + '  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);

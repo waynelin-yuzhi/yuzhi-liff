@@ -120,6 +120,9 @@ input[type=search]{width:100%;padding:10px 12px;border:1px solid var(--line);bor
     if (!raw) return '';
     var u = null; try { u = new URL(String(raw)); } catch (e) { return ''; }
     if (u.protocol !== 'https:' || u.username || u.password || u.port) return '';
+    var swap = false;   // dev、devtoken 會讓排班頁換成別人的身分
+    [u.search.slice(1), u.hash.slice(1)].forEach(function (qs) { new URLSearchParams(qs).forEach(function (v, k) { if (/^(dev|devtoken)$/.test(String(k).trim().toLowerCase())) swap = true; }); });
+    if (swap) return '';
     if (u.host === 'liff.line.me') { var m = /^\/([0-9]+-[A-Za-z0-9]+)\/schedule\.html$/.exec(u.pathname); return m && OWN_LIFF.indexOf(m[1]) >= 0 ? u.href : ''; }
     if (u.origin === location.origin && u.pathname === new URL('schedule.html', location.href).pathname) return u.href;
     return '';

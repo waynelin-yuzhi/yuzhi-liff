@@ -231,6 +231,10 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
     ok(await page.$eval('a.btn-home', (a) => a.getAttribute('href')).catch(() => '') === 'https://liff.line.me/2010719321-ArHcF3Kx/schedule.html?ym=2026-12&emp=E1', '9-7 員工 LIFF 的排班頁照舊給按鈕');
     ok(!(await page.$('#reviewBlocked')), '9-8 不寫擋下');
     await ctx.close();
+    ({ ctx, page, st } = await open(browser, { item: rv('https://waynelin-yuzhi.github.io/yuzhi-liff/staff/schedule.html?ym=2026-12&dev=1&devToken=X1') }));
+    ok(!st.reqs.some((x) => /devToken=X1/.test(x)) && page.url().indexOf(PAGE) === 0, '9-9 排班頁帶換身分參數：沒有跳轉');
+    ok(!!(await page.$('#reviewBlocked')), '9-10 排班頁帶換身分參數：寫擋下');
+    await ctx.close();
   } finally { await browser.close(); }
   console.log((fail ? 'FAIL' : 'OK') + '  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);
