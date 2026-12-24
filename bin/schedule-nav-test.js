@@ -1,0 +1,234 @@
+// 班表頁切月與切週本機測試（假 liff 物件＋假後端；Playwright 用系統已裝的 Chrome）。不連 LINE、不連後端。
+// 涵蓋：員工開頁先看本週、連按只畫最後一個月、舊回應不蓋新畫面、載入失敗按鈕列還在可重試、看過的月份先畫、
+//       暫存改動不跨月也不會不見、排班總覽同一套
+// 用法：node bin/schedule-nav-test.js [截圖資料夾]
+//   環境變數 PW_CORE＝playwright-core 位置（預設 /tmp/inbox-redraw-test/node_modules/playwright-core）
+const path = require('path'), fs = require('fs'), vm = require('vm');
+const { chromium } = require(process.env.PW_CORE || '/tmp/inbox-redraw-test/node_modules/playwright-core');
+const ROOT = path.join(__dirname, '..');
+const SHOTS = process.argv[2] || '';
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const BASE = 'https://waynelin-yuzhi.github.io/yuzhi-liff/';
+const ENGINE = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api';
+const NOW = new Date('2026-12-24T10:00:00+08:00');
+let pass = 0, fail = 0;
+function ok(c, m) { if (c) pass++; else { fail++; console.log('FAIL ' + m); } }
+function eq(a, b, m) { ok(JSON.stringify(a) === JSON.stringify(b), m + '\n  got=' + JSON.stringify(a) + '\n  want=' + JSON.stringify(b)); }
+
+// 靜態：兩頁的 script 可解析、新加的提示文字沒有破折號與 emoji
+['schedule.html', 'admin-schedule.html'].forEach((f) => {
+  const html = fs.readFileSync(path.join(ROOT, 'staff', f), 'utf8');
+  [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].forEach((m, i) => { try { new vm.Script(m[1]); ok(true, ''); } catch (e) { ok(false, f + ' script #' + i + ' 解析失敗：' + e.message); } });
+  ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{2712}\u{2714}-\u{27BF}\u{FE0F}]/u.test(html), f + ' 沒有 emoji（打勾記號除外）');
+});
+
+function jwt(expSec) { const b = (o) => Buffer.from(JSON.stringify(o)).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_'); return b({ alg: 'none' }) + '.' + b({ exp: expSec }) + '.sig'; }
+const LIFF_STUB = `window.liff = {
+  init: function () { return Promise.resolve(); }, isInClient: function () { return true; }, isLoggedIn: function () { return true; },
+  login: function () {}, logout: function () {}, getIDToken: function () { return ${JSON.stringify(jwt(Math.floor(Date.parse('2030-01-01') / 1000)))}; }, openWindow: function () {}
+};`;
+const tag = (ym) => '示範' + ym.slice(5) + '月站';
+
+// 假後端狀態：每個月一班（10 號上午），名字帶月份，畫面上看得出是哪個月
+function server() {
+  const S = { rows: {}, rename: {}, gasDelay: {}, gasFail: {}, engDelay: {}, moveDelay: 0, calls: [] };
+  S.rowsOf = (ym) => S.rows[ym] || (S.rows[ym] = [{ date: ym + '-10', slot: '上午', order: 1, siteCode: 'S' + ym.slice(5), siteName: tag(ym), shortName: tag(ym), startTime: '', source: '手動', note: '', fixedStart: '', noDays: [], holiday: '' }]);
+  S.month = (ym, as) => {
+    const rows = S.rowsOf(ym).map((r) => Object.assign({}, r, { shortName: r.shortName + (S.rename[ym] || '') }));
+    const o = { ok: true, ym, thisYm: '2026-12', today: '2026-12-24', mode: ym < '2026-12' ? 'past' : 'plan', status: '草稿', apId: '', rows, holidays: {}, mySites: [{ siteCode: 'S' + ym.slice(5), shortName: tag(ym), freq: '每週', weekday: 4, slot: '', noDays: [], fixedStart: '' }], habits: {}, coverage: [], changes: [], extra: [], stormHold: [], done: {}, evidence: 'punch', punches: {} };
+    if (as) o.actingFor = { empId: as, name: '示範員工' };
+    return o;
+  };
+  S.overview = (ym) => ({ ok: true, ym, today: '2026-12-24', emps: { EMP002: '示範員工' }, rows: S.rowsOf(ym).map((r) => Object.assign({ empId: 'EMP002', empName: '示範員工' }, r, { shortName: r.shortName + (S.rename[ym] || '') })), status: [{ empId: 'EMP002', status: '草稿', apId: '' }], holidays: {}, sites: [], changes: [], coverage: {}, notices: [], done: {}, evidence: {} });
+  S.move = (p) => { const rows = S.rowsOf(p.ym); const r = rows.find((x) => x.siteCode === p.siteCode && x.date === p.date && x.slot === p.slot); if (r) { r.date = p.newDate; r.slot = p.newSlot; } };
+  return S;
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function open(browser, page, query, S, o) {
+  o = o || {};
+  const ctx = o.ctx || await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+  if (!o.ctx) await ctx.route('**/*', async (route) => {
+    const req = route.request(), u = req.url(), p0 = u.split('?')[0];
+    const J = (x) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(x) });
+    if (p0.indexOf(BASE) === 0) { const f = path.join(ROOT, p0.slice(BASE.length)); if (fs.existsSync(f) && fs.statSync(f).isFile()) return route.fulfill({ status: 200, contentType: /\.html$/.test(f) ? 'text/html; charset=utf-8' : (/\.json$/.test(f) ? 'application/json' : (/\.css$/.test(f) ? 'text/css' : 'application/javascript')), body: fs.readFileSync(f, 'utf8') }); return route.fulfill({ status: 404, body: '' }); }
+    if (/static\.line-scdn\.net\/liff/.test(u)) return route.fulfill({ status: 200, contentType: 'application/javascript', body: LIFF_STUB });
+    if (p0 === ENGINE) {
+      const action = new URL(u).searchParams.get('action'); let b = {}; try { b = JSON.parse(req.postData() || '{}'); } catch (e) {}
+      if (action === 'staffSchedMonth' || action === 'staffSchedOverview') {
+        S.calls.push({ where: 'engine', fn: action, ym: b.ym });
+        if (S.engDelay[b.ym]) await wait(S.engDelay[b.ym]);
+        const out = action === 'staffSchedMonth' ? S.month(b.ym) : S.overview(b.ym); out.partial = true;
+        return J(out);
+      }
+      if (action === 'staffCall' && b.fn === 'schedMove') {
+        const p = b.params; S.calls.push({ where: 'engine', fn: 'schedMove', ym: p.ym, p });
+        if (S.moveDelay) await wait(S.moveDelay);
+        S.move(p); return J({ ok: true, view: S.month(p.ym, p.asEmp) });
+      }
+      return J({ ok: false, error: 'fn_not_allowed' });
+    }
+    if (/script\.google\.com/.test(u)) {
+      const q = new URLSearchParams(req.postData() || ''); const fn = q.get('fn'), ym = q.get('ym');
+      S.calls.push({ where: 'gas', fn, ym });
+      if (fn === 'whoami') return J({ ok: true, empId: 'EMP002', emp: { empId: 'EMP002', name: '示範員工' } });
+      if (fn === 'schedMonth' || fn === 'schedOverview') {
+        if (S.gasDelay[ym]) await wait(S.gasDelay[ym]);
+        if (S.gasFail[ym] === 'abort') return route.abort('failed');
+        if (S.gasFail[ym]) return J({ ok: false, error: 'exception' });
+        return J(fn === 'schedMonth' ? S.month(ym, q.get('asEmp')) : S.overview(ym));
+      }
+      return J({ ok: false, error: 'unknown' });
+    }
+    return route.fulfill({ status: 204, body: '' });
+  });
+  const pg = await ctx.newPage();
+  await pg.clock.setFixedTime(NOW);
+  await pg.goto(BASE + 'staff/' + page + (query || ''));
+  await pg.waitForTimeout(o.wait || 900);
+  return { ctx, pg };
+}
+const shot = async (pg, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await pg.screenshot({ path: path.join(SHOTS, name + '.png'), fullPage: true }); } };
+const h1 = (pg) => pg.$eval('#sc-nav h1', (e) => e.firstChild.textContent.trim());
+const bodyText = (pg) => pg.$eval('#sc-body', (e) => e.innerText);
+const isStale = (pg) => pg.$eval('#sc-body', (e) => e.classList.contains('stale'));
+const navBtns = (pg) => pg.$$eval('#sc-nav #prev, #sc-nav #next', (x) => x.map((e) => e.textContent));
+const loads = (S, fn) => S.calls.filter((c) => c.where === 'gas' && c.fn === fn).map((c) => c.ym);
+const tripleNext = (pg) => pg.evaluate(() => { for (let i = 0; i < 3; i++) document.getElementById('next').click(); });
+const AS = '?ym=2026-12&emp=EMP002';
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  try {
+    // 1. 員工自己開頁：照舊先看本週（週一 12/21 起）、上週下週鈕
+    {
+      const S = server();
+      const { ctx, pg } = await open(browser, 'schedule.html', '', S);
+      eq(await h1(pg), '2026 / 12', '1-1 開本月');
+      eq(await navBtns(pg), ['‹ 上週', '下週 ›'], '1-2 週檢視的上週下週');
+      eq(await pg.$eval('.wk .day', (e) => e.getAttribute('data-d')), '2026-12-21', '1-3 本週從週一開始');
+      eq(await pg.$$eval('#sc-nav .seg button.on', (x) => x.map((e) => e.textContent)), ['週檢視'], '1-4 週檢視亮著');
+      eq(S.calls.filter((c) => c.fn === 'staffSchedMonth').map((c) => c.ym), ['2026-12'], '1-6 新平台先畫一次');
+      await shot(pg, '1-employee-week'); await ctx.close();
+    }
+    // 2. 老闆代看（月檢視）連按三次下個月：按鈕列一直在、只載也只畫最後那個月
+    {
+      const S = server();
+      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      ok(/示範12月站/.test(await bodyText(pg)), '2-1 先畫 12 月');
+      S.calls.length = 0;
+      await tripleNext(pg);
+      eq(await h1(pg), '2027 / 03', '2-2 標題馬上跳到三個月後');
+      eq(await navBtns(pg), ['‹ 上個月', '下個月 ›'], '2-3 載入中按鈕列還在');
+      ok(await pg.$eval('#sc-st .spin', () => true).catch(() => false), '2-4 標題旁有載入記號');
+      ok(await isStale(pg) && /示範12月站/.test(await bodyText(pg)), '2-5 下面先留舊的、變淡');
+      await pg.waitForTimeout(800);
+      eq(loads(S, 'schedMonth'), ['2027-03'], '2-6 只去載最後那個月');
+      ok(/示範03月站/.test(await bodyText(pg)) && !(await isStale(pg)), '2-7 畫出三個月後');
+      eq(await pg.$$eval('#sc-st .spin', (x) => x.length), 0, '2-8 載完記號消失');
+      await shot(pg, '2-triple-next'); await ctx.close();
+    }
+    // 3. 較早送出的請求晚回來：不蓋掉較新的畫面
+    {
+      const S = server(); S.gasDelay['2027-01'] = 1800;
+      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      await pg.click('#next'); await pg.waitForTimeout(500);
+      eq(loads(S, 'schedMonth').slice(-1), ['2027-01'], '3-1 1 月的請求已送出');
+      await pg.click('#next'); await pg.waitForTimeout(700);
+      ok(/示範02月站/.test(await bodyText(pg)), '3-2 2 月先回來先畫');
+      await pg.waitForTimeout(1500);
+      eq(await h1(pg), '2027 / 02', '3-3 1 月晚回來後標題還是 2 月');
+      ok(/示範02月站/.test(await bodyText(pg)) && !/示範01月站/.test(await bodyText(pg)), '3-4 1 月晚回來沒有蓋掉 2 月');
+      await ctx.close();
+    }
+    // 4. 載入失敗：原地講白、按鈕列還在、重試成功；網路斷掉也一樣
+    {
+      const S = server(); S.gasFail['2027-01'] = 'err';
+      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      await pg.click('#next'); await pg.waitForTimeout(700);
+      eq(await navBtns(pg), ['‹ 上個月', '下個月 ›'], '4-1 失敗後按鈕列還在');
+      ok(/後台暫時出錯/.test(await pg.$eval('#sc-err', (e) => e.innerText)), '4-2 錯誤寫在按鈕列下');
+      ok(/1 月的班表還沒載到/.test(await bodyText(pg)) && !/示範12月站/.test(await bodyText(pg)), '4-3 下面不留上個月的班（免得看錯月）');
+      eq(await pg.$$eval('#sc-retry', (x) => x.length), 1, '4-4 有重試鈕');
+      await shot(pg, '4-load-fail');
+      delete S.gasFail['2027-01']; await pg.click('#sc-retry'); await pg.waitForTimeout(500);
+      ok(/示範01月站/.test(await bodyText(pg)) && !(await pg.$('#sc-err')), '4-5 重試成功、錯誤收掉');
+      S.gasFail['2027-02'] = 'abort'; await pg.click('#next'); await pg.waitForTimeout(700);
+      ok(/網路不穩/.test(await pg.$eval('#sc-err', (e) => e.innerText)) && (await navBtns(pg)).length === 2, '4-6 連不上也講白、按鈕列還在');
+      await pg.click('#prev'); await pg.waitForTimeout(50);
+      ok(/示範01月站/.test(await bodyText(pg)) && !(await pg.$('#sc-err')), '4-7 從失敗的月份按上個月：記憶中的 1 月馬上出來');
+      await ctx.close();
+    }
+    // 5. 看過的月份：先用記憶立刻畫，背景再更新一次
+    {
+      const S = server();
+      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      await pg.click('#next'); await pg.waitForTimeout(700);
+      S.gasDelay['2026-12'] = 1200; S.rename['2026-12'] = '（新）';
+      await pg.click('#prev'); await pg.waitForTimeout(80);
+      ok(/示範12月站/.test(await bodyText(pg)) && !(await isStale(pg)), '5-1 回到 12 月馬上畫出記憶中的');
+      ok(!/（新）/.test(await bodyText(pg)), '5-2 背景還沒回來');
+      ok(await pg.$eval('#sc-st .spin', () => true).catch(() => false), '5-3 背景更新中有記號');
+      await pg.waitForTimeout(1700);
+      ok(/示範12月站（新）/.test(await bodyText(pg)), '5-4 背景回來換成新的');
+      await ctx.close();
+    }
+    // 6. 暫存改動：存到一半切月，不套到新月份；回來改動還在；存的回應不會畫到別的月份
+    {
+      const S = server(); S.moveDelay = 1500;
+      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      await pg.click('.day[data-d="2026-12-10"] .chip[data-k]'); await pg.waitForTimeout(150);
+      await pg.selectOption('#sh-date', '2026-12-11'); await pg.click('#sh-save'); await pg.waitForTimeout(50);
+      ok(/示範12月站/.test(await pg.$eval('.day[data-d="2026-12-11"]', (e) => e.innerText)), '6-1 先畫改好的樣子');
+      await pg.click('#next'); await pg.waitForTimeout(700);
+      eq(await pg.$$eval('.chip[data-k]', (x) => x.map((e) => e.getAttribute('data-k'))), ['S01|2027-01-10|上午'], '6-2 1 月只有自己的班，沒被套到 12 月的改動');
+      const mv = S.calls.filter((c) => c.fn === 'schedMove');
+      eq(mv.map((c) => [c.p.ym, c.p.date, c.p.newDate]), [['2026-12', '2026-12-10', '2026-12-11']], '6-3 存的是 12 月那一筆');
+      await pg.waitForTimeout(1200);
+      eq(await h1(pg), '2027 / 01', '6-4 12 月存好的回應沒有把畫面拉回 12 月');
+      ok(!/示範12月站/.test(await bodyText(pg)), '6-5 1 月畫面沒有 12 月的班');
+      S.gasDelay['2026-12'] = 1500;
+      await pg.click('#prev'); await pg.waitForTimeout(80);
+      ok(/示範12月站/.test(await pg.$eval('.day[data-d="2026-12-11"]', (e) => e.innerText)) && !/示範12月站/.test(await pg.$eval('.day[data-d="2026-12-10"]', (e) => e.innerText)), '6-6 回到 12 月改動還在（記憶中是存好的版本）');
+      await ctx.close();
+    }
+    // 6b. 存到一半切走又切回：舊系統回的「存好前」資料不可蓋掉畫面上的改動
+    {
+      const S = server(); S.moveDelay = 2200;
+      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      await pg.click('.day[data-d="2026-12-10"] .chip[data-k]'); await pg.waitForTimeout(150);
+      await pg.selectOption('#sh-date', '2026-12-12'); await pg.click('#sh-save'); await pg.waitForTimeout(50);
+      await pg.click('#next'); await pg.waitForTimeout(500);
+      await pg.click('#prev'); await pg.waitForTimeout(700);
+      ok(loads(S, 'schedMonth').filter((y) => y === '2026-12').length >= 2, '6b-1 回到 12 月有去後台重讀');
+      ok(/示範12月站/.test(await pg.$eval('.day[data-d="2026-12-12"]', (e) => e.innerText)), '6b-2 還沒存好時，重讀的舊資料沒蓋掉改動');
+      await pg.waitForTimeout(1500);
+      ok(/示範12月站/.test(await pg.$eval('.day[data-d="2026-12-12"]', (e) => e.innerText)) && !/示範12月站/.test(await pg.$eval('.day[data-d="2026-12-10"]', (e) => e.innerText)), '6b-3 存好後以後台為準，班在 12 號');
+      await ctx.close();
+    }
+    // 8. 排班總覽：連按只畫最後一個月、失敗可重試按鈕列還在
+    {
+      const S = server();
+      const { ctx, pg } = await open(browser, 'admin-schedule.html', '?ym=2026-12', S);
+      ok(/示範12月站/.test(await bodyText(pg)), '8-1 總覽先畫 12 月');
+      S.calls.length = 0;
+      await tripleNext(pg);
+      eq(await h1(pg), '2027 / 03', '8-3 標題馬上跳到三個月後');
+      ok(await isStale(pg) && (await navBtns(pg)).length === 2, '8-4 載入中按鈕列還在、下面變淡');
+      await pg.waitForTimeout(900);
+      eq(loads(S, 'schedOverview'), ['2027-03'], '8-5 只去載最後那個月');
+      ok(/示範03月站/.test(await bodyText(pg)), '8-6 畫出三個月後');
+      S.gasFail['2027-04'] = 'err';
+      await pg.click('#next'); await pg.waitForTimeout(800);
+      ok(!!(await pg.$('#sc-err #sc-retry')) && (await navBtns(pg)).length === 2, '8-8 失敗：錯誤加重試鈕、按鈕列還在');
+      await shot(pg, '8-admin-fail');
+      delete S.gasFail['2027-04']; await pg.click('#sc-retry'); await pg.waitForTimeout(700);
+      ok(/示範04月站/.test(await bodyText(pg)) && !(await pg.$('#sc-err')), '8-9 重試成功');
+      eq(await pg.$$eval('.otabs span.on', (x) => x.map((e) => e.textContent)), ['排班'], '8-10 老闆分頁列照舊');
+      await ctx.close();
+    }
+  } catch (e) { fail++; console.log('FAIL 例外：' + (e && e.stack || e)); }
+  await browser.close();
+  console.log((fail ? 'FAIL' : 'PASS') + ' schedule-nav：' + pass + ' 過、' + fail + ' 失敗');
+  process.exit(fail ? 1 : 0);
+})();

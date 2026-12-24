@@ -31,7 +31,9 @@
 .wkday{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;background:#fff}.wkday.hol{background:#FFF1E6}.wkday.today{box-shadow:inset 0 0 0 1px #5F6F52}.wkday.out{background:transparent;border-style:dashed}
 .wkday .dn{font-size:13px;color:#3E3A30;margin-bottom:2px}.wkrow{display:flex;align-items:center;gap:8px;padding:3px 0}.wkrow i{font-style:normal;font-size:11px;color:#8A8A84}
 .wkrow .dot{width:10px;height:10px;border-radius:5px;flex:0 0 auto}.wkday .hn{font-size:11px;color:#9A4E1E}
-#app.partial button,#app.partial select,#app.partial .chip,#app.partial .day{pointer-events:none}#app.partial button{opacity:.6}#app.partial::before{content:'同步中…';display:block;font-size:11px;color:#A09A8C;letter-spacing:.2em;margin:0 0 6px}
+#sc-body.partial button,#sc-body.partial select,#sc-body.partial .chip,#sc-body.partial .day{pointer-events:none}#sc-body.partial button{opacity:.6}#sc-body.partial::before{content:'同步中…';display:block;font-size:11px;color:#A09A8C;letter-spacing:.2em;margin:0 0 6px}
+#sc-body.stale{opacity:.45;pointer-events:none;transition:opacity .15s}
+#sc-st .spin{width:12px;height:12px;margin:0 0 0 8px;vertical-align:middle}
 </style>
 </head>
 <body>
@@ -52,7 +54,8 @@
   function addD(ds, n) { var d = new Date(ds + 'T00:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function mondayOf(ds) { return addD(ds, -(wdOf(ds) - 1)); }
   function weekInMonth(w) { for (var i = 0; i < 7; i++) if (addD(w, i).slice(0, 7) === YM) return true; return false; }
-  function defaultWeek(r) { var days = daysOf(r.ym); var t = r.today || ''; if (t && t.slice(0, 7) === r.ym) return mondayOf(t); var w = wdOf(days[0]); return w >= 5 ? addD(days[0], 8 - w) : mondayOf(days[0]); }
+  function defaultWeek(r) { var days = daysOf(r.ym); var t = r.today || todayStr(); if (t && t.slice(0, 7) === r.ym) return mondayOf(t); var w = wdOf(days[0]); return w >= 5 ? addD(days[0], 8 - w) : mondayOf(days[0]); }
+  function todayStr() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function thisYm() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
   function addYm(ym, n) { var d = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
   function wdOf(ds) { var w = new Date(ds + 'T00:00:00').getDay(); return w === 0 ? 7 : w; }
@@ -64,31 +67,77 @@
   function stChip(s) { return '<span class="st ' + (s === '待核可' ? 'wait' : (s === '已核可' ? 'ok' : '')) + '">' + esc(s || '未建立') + '</span>'; }
   // 引擎先畫（班表／狀態／假日／今日打卡／案場，約 1 秒、partial 鎖操作）；GAS schedOverview 回來帶變更申請／未排／客戶回應後覆蓋（第 7 塊）
   var ENGINE_OV = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api?action=staffSchedOverview';
-  function load(ym, keep, gasOnly) {
-    if (!keep) MSG = ''; YM = ym; $('app').innerHTML = '<div class="card"><div class="note"><span class="spin"></span>載入 ' + esc(ym) + '…</div></div>';
-    var S0 = T.S || (window.STAFF && window.STAFF.S) || {}, gasBack = false;
-    if (!gasOnly && !S0.dev && S0.idToken) {
-      fetch(ENGINE_OV, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: S0.idToken, ym: ym }), cache: 'no-store' })
-        .then(function (res) { return res.json(); })
-        .then(function (r) { if (gasBack || YM !== ym || !r || !r.ok) return; LAST = r; render(r); })
-        .catch(function () {});
-    }
-    T.api('schedOverview', { ym: ym }).then(function (r) { gasBack = true; if (YM !== ym) return; if (!r || !r.ok) { $('app').classList.remove('partial'); T.showErr(r && r.error === 'forbidden' ? '這頁只給 Wayne 看。' : T.errText(r)); return; } LAST = r; render(r); }).catch(function () { if (YM === ym) { $('app').classList.remove('partial'); T.showErr('載入失敗，請重試'); } });
+  // 切月不清畫面：按鈕列固定在上面，下面先留舊的變淡；看過的月份先用記憶畫、背景再更新；連按只載最後一個月（SEQ 擋掉較早的回應）
+  var CACHE = {}, SEQ = 0, STALE = true, LOADING = false, LOAD_ERR = '', LOAD_TIMER = null, LAST_YM = '';
+  function setData(d, ym) { LAST = d; LAST_YM = ym; CACHE[ym] = d; }
+  function live() { return !STALE && !!LAST && LAST_YM === YM; }
+  function shell() { if (!$('sc-nav')) $('app').innerHTML = '<div id="sc-nav"></div><div id="sc-body"><div class="card"><div class="note">載入中…</div></div></div>'; }
+  function filterOf(r) { var all = Object.keys(r.emps || {}); return (FILTER && all.indexOf(FILTER) >= 0) ? FILTER : ''; }
+  function totalMissOf(r) {
+    var F = filterOf(r);
+    return (r.rows || []).filter(function (x) { return !F || x.empId === F; }).filter(function (x) { if (!(x.date < r.today)) return false; var d = (r.done || {})[x.empId + '|' + x.date + '|' + String(x.siteCode || '').toUpperCase()]; var ev = (r.evidence || {})[x.empId] || 'punch'; return d && !(ev === 'report' ? d.r : d.p); }).length;
   }
-  function render(r) {
+  function load(ym, keep, gasOnly, nav) {   // gasOnly＝動作後的重載，不先畫記憶裡動作前的樣子；nav＝按上下月／週，停 0.25 秒沒再按才真的去載
+    if (!keep) MSG = ''; YM = ym; LOAD_ERR = ''; shell();
+    var seq = ++SEQ, gasBack = false, hit = !gasOnly && CACHE[ym];
+    clearTimeout(LOAD_TIMER); LOADING = true;
+    if (hit) { LAST = hit; LAST_YM = ym; STALE = false; } else STALE = true;
+    render();
+    var go = function () {
+      if (seq !== SEQ) return;
+      var S0 = T.S || (window.STAFF && window.STAFF.S) || {};
+      if (!gasOnly && !S0.dev && S0.idToken) {
+        fetch(ENGINE_OV, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: S0.idToken, ym: ym }), cache: 'no-store' })
+          .then(function (res) { return res.json(); })
+          .then(function (r) {
+            if (gasBack || seq !== SEQ || !r || !r.ok) return;
+            if (live() && !LAST.partial) return;   // 已有完整資料：等舊系統回來再換
+            render(r, ym);
+          }).catch(function () {});
+      }
+      T.api('schedOverview', { ym: ym }).then(function (r) {
+        gasBack = true; if (seq !== SEQ) return; LOADING = false;
+        if (!r || !r.ok) { LOAD_ERR = r && r.error === 'forbidden' ? '這頁只給 Wayne 看。' : T.errText(r); render(); return; }
+        render(r, ym);
+      }).catch(function () { gasBack = true; if (seq !== SEQ) return; LOADING = false; LOAD_ERR = '載入失敗，可能是網路不穩，請按重試。'; render(); });
+    };
+    if (nav) LOAD_TIMER = setTimeout(go, 250); else go();
+  }
+  function renderNav() {
+    var r = live() ? LAST : null, weekMode = VIEW === 'week';
+    if (weekMode && (!WEEK || !weekInMonth(WEEK))) WEEK = defaultWeek({ ym: YM, today: (LAST && LAST.today) || '' });
+    var F = r ? filterOf(r) : FILTER, nm = F ? ((LAST && LAST.emps && LAST.emps[F]) || F) : '';
+    var h = '<div class="hd"><div><h1>' + esc(YM.replace('-', ' / ')) + '<span id="sc-st">' + (LOADING ? '<span class="spin"></span>' : '') + '</span></h1><div class="sub">' + (F ? esc(nm) + ' 的排班' : '全員排班') + '</div></div></div>';
+    h += '<div class="two" style="margin-bottom:10px">' + (weekMode ? '<button class="btn secondary sm" id="prev">‹ 上週</button><button class="btn secondary sm" id="next">下週 ›</button>' : '<button class="btn secondary sm" id="prev">‹ 上個月</button><button class="btn secondary sm" id="next">下個月 ›</button>') + '</div>';
+    if (LOAD_ERR) h += '<div class="note" id="sc-err" style="color:#8C3B25;background:#FFE9DC;margin:-4px 0 10px;padding:6px 6px 6px 10px;border-radius:8px;display:flex;align-items:center;gap:8px"><span style="flex:1">' + esc(LOAD_ERR) + '</span><button class="btn secondary sm" id="sc-retry">重試</button></div>';
+    var tm = r ? totalMissOf(r) : 0;
+    h += '<div class="seg" style="margin-bottom:10px"><button data-view="month"' + (weekMode ? '' : ' class="on"') + '>月檢視</button><button data-view="week"' + (weekMode ? ' class="on"' : '') + '>週檢視</button>' + (r && (tm || MISSONLY) ? '<button id="missonly"' + (MISSONLY ? ' class="on"' : '') + '>' + (MISSONLY ? '顯示全部' : '只看缺的 ' + tm) + '</button>' : '') + '</div>';
+    $('sc-nav').innerHTML = h;
+    var gotoWeek = function (n) { var w = addD(WEEK, 7 * n); WEEK = w; if (weekInMonth(w)) { render(); return; } load((n > 0 ? w : addD(w, 6)).slice(0, 7), false, false, true); };
+    $('prev').onclick = function () { if (weekMode) gotoWeek(-1); else load(addYm(YM, -1), false, false, true); }; $('next').onclick = function () { if (weekMode) gotoWeek(1); else load(addYm(YM, 1), false, false, true); };
+    var rt = $('sc-retry'); if (rt) rt.onclick = function () { load(YM, true); };
+    $('sc-nav').querySelectorAll('[data-view]').forEach(function (b) { b.onclick = function () { VIEW = b.getAttribute('data-view'); try { localStorage.setItem('adm_view', VIEW); } catch (e1) {} if (VIEW === 'week' && (!WEEK || !weekInMonth(WEEK))) WEEK = defaultWeek({ ym: YM, today: (LAST && LAST.today) || '' }); render(); }; });
+    var mo = $('missonly'); if (mo) mo.onclick = function () { MISSONLY = !MISSONLY; render(); };
+  }
+  function render(r, ym) {   // 帶資料＝換成這份（只收畫面上這個月的，別的月份只放進記憶）
+    if (r) { var k = ym || r.ym || YM; if (k === YM) { setData(r, k); STALE = false; } else CACHE[k] = r; }
+    shell(); renderNav();
+    var b = $('sc-body'), on = live();
+    if (on) renderBody(LAST);
+    else if (LOAD_ERR) { b.classList.remove('partial'); b.innerHTML = '<div class="card"><div class="note">' + esc(Number(YM.slice(5)) + ' 月') + '的排班還沒載到，按上面的「重試」再載一次。</div></div>'; }
+    b.classList.toggle('stale', !on && !LOAD_ERR);
+  }
+  function renderBody(r) {
     if (window.OWNER) window.OWNER.tabs('schedule');   // 只有老闆拿得到資料、才會畫到這裡
-    $('app').classList.toggle('partial', !!r.partial); $('app').classList.toggle('missonly', !!MISSONLY);
+    $('sc-body').classList.toggle('partial', !!r.partial); $('app').classList.toggle('missonly', !!MISSONLY);
     var allEmps = Object.keys(r.emps || {}); var color = {}; allEmps.forEach(function (e, i) { color[e] = COLORS[i % COLORS.length]; });
-    var F = (FILTER && allEmps.indexOf(FILTER) >= 0) ? FILTER : '';   // 這個月沒有那位員工的資料就暫時看全部，FILTER 保留，切回別月照樣篩
+    var F = filterOf(r);   // 這個月沒有那位員工的資料就暫時看全部，FILTER 保留，切回別月照樣篩
     var emps = F ? [F] : allEmps; var mine = function (x) { return !F || x.empId === F; };
     var byDate = {}; (r.rows || []).filter(mine).forEach(function (x) { (byDate[x.date] = byDate[x.date] || []).push(x); });
     var stMap = {}; (r.status || []).forEach(function (s) { stMap[s.empId] = s; });
-    var h = '<div class="hd"><div><h1>' + esc(r.ym.replace('-', ' / ')) + '</h1><div class="sub">' + (F ? esc(r.emps[F] || F) + ' 的排班' : '全員排班') + '</div></div></div>';
+    var h = '';
     var weekMode = VIEW === 'week'; if (weekMode && (!WEEK || !weekInMonth(WEEK))) WEEK = defaultWeek(r);
-    h += '<div class="two" style="margin-bottom:10px">' + (weekMode ? '<button class="btn secondary sm" id="prev">‹ 上週</button><button class="btn secondary sm" id="next">下週 ›</button>' : '<button class="btn secondary sm" id="prev">‹ 上個月</button><button class="btn secondary sm" id="next">下個月 ›</button>') + '</div>';
     var stA = function (x) { if (!(x.date < r.today)) return ''; var d = (r.done || {})[x.empId + '|' + x.date + '|' + String(x.siteCode || '').toUpperCase()]; var ev = (r.evidence || {})[x.empId] || 'punch'; return !d ? '' : ((ev === 'report' ? d.r : d.p) ? ' ok' : ' miss'); };
-    var totalMiss = (r.rows || []).filter(mine).filter(function (x) { if (!(x.date < r.today)) return false; var d = (r.done || {})[x.empId + '|' + x.date + '|' + String(x.siteCode || '').toUpperCase()]; var ev = (r.evidence || {})[x.empId] || 'punch'; return d && !(ev === 'report' ? d.r : d.p); }).length;
-    h += '<div class="seg" style="margin-bottom:10px"><button data-view="month"' + (weekMode ? '' : ' class="on"') + '>月檢視</button><button data-view="week"' + (weekMode ? ' class="on"' : '') + '>週檢視</button>' + (totalMiss || MISSONLY ? '<button id="missonly"' + (MISSONLY ? ' class="on"' : '') + '>' + (MISSONLY ? '顯示全部' : '只看缺的 ' + totalMiss) + '</button>' : '') + '</div>';
     if (allEmps.length > 1) h += '<div class="seg" style="flex-wrap:wrap;margin-bottom:10px"><button data-f=""' + (F ? '' : ' class="on"') + '>全部</button>' + allEmps.map(function (e) { return '<button data-f="' + esc(e) + '"' + (F === e ? ' class="on"' : '') + '><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:4px;margin-right:4px;background:' + color[e] + '"></span>' + esc(r.emps[e]) + '</button>'; }).join('') + '</div>';
     h += '<div class="card" style="padding:10px 12px">';
     if (!emps.length) h += '<div class="note">這個月還沒有人排班。</div>';
@@ -183,18 +232,14 @@
     h += '</div><div class="small muted" style="margin:6px 2px 0">' + (F ? '' : '顏色＝員工（見上方名單）；') + '小數字＝當天第幾站；淡藍底＝下午班；紅色左邊條＝你調整過。</div>';
     h += '</div></div>';
     }
-    $('app').innerHTML = h; if (MSG) $('msg').textContent = MSG;
-    var gotoWeek = function (n) { var w = addD(WEEK, 7 * n); WEEK = w; if (weekInMonth(w)) { render(LAST); return; } load((n > 0 ? w : addD(w, 6)).slice(0, 7)); };
-    $('prev').onclick = function () { if (weekMode) gotoWeek(-1); else load(addYm(YM, -1)); }; $('next').onclick = function () { if (weekMode) gotoWeek(1); else load(addYm(YM, 1)); };
-    document.querySelectorAll('[data-view]').forEach(function (b) { b.onclick = function () { VIEW = b.getAttribute('data-view'); try { localStorage.setItem('adm_view', VIEW); } catch (e1) {} if (VIEW === 'week' && (!WEEK || !weekInMonth(WEEK))) WEEK = defaultWeek(LAST); render(LAST); }; });
-    var mo = document.getElementById('missonly'); if (mo) mo.onclick = function () { MISSONLY = !MISSONLY; render(LAST); };
+    $('sc-body').innerHTML = h; if (MSG) $('msg').textContent = MSG;
     document.querySelectorAll('[data-merge]').forEach(function (b) { b.onclick = function () { var k = b.getAttribute('data-merge').split('|'); var sel = document.querySelector('[data-merge-sel="' + b.getAttribute('data-merge') + '"]'); var target = sel && sel.value; if (!target) return; if (!confirm('把這個自填案場併入「' + sel.options[sel.selectedIndex].text + '」？')) return; b.disabled = true; b.textContent = '併入中';
       T.api('schedMergeManual', { ym: YM, empId: k[0], manualCode: k[1], siteCode: target }).then(function (x) { if (!x || !x.ok) { b.disabled = false; b.textContent = '併入'; $('msg').textContent = '失敗：' + ((x && (x.detail || x.error)) || '後台沒回應'); return; } MSG = '已併入 ' + x.shortName + '（' + x.merged + ' 場）' + ((x.skipped || []).length ? '；' + x.skipped.join('、') + ' 那邊同時段已有班、沒併（自填列留著，請改天或移除）' : '') + (x.notified ? '、客戶通知已擬進核可中心' : (x.notifyWhy ? '；通知沒擬成：' + x.notifyWhy : '')); load(YM, true, true); }); }; });
     var ntsH = $('nts-h'); if (ntsH) ntsH.onclick = function () { NTS_OPEN = !NTS_OPEN; var l = $('nts-l'), t = $('nts-t'); if (l) l.style.display = NTS_OPEN ? '' : 'none'; if (t) t.textContent = NTS_OPEN ? '收起' : '展開'; };
-    document.querySelectorAll('[data-f]').forEach(function (b) { b.onclick = function () { FILTER = b.getAttribute('data-f'); MSG = ''; try { history.replaceState(null, '', T.href('admin-schedule.html', FILTER ? { ym: YM, emp: FILTER } : { ym: YM })); } catch (eH) {} render(LAST); }; });
+    document.querySelectorAll('[data-f]').forEach(function (b) { b.onclick = function () { FILTER = b.getAttribute('data-f'); MSG = ''; try { history.replaceState(null, '', T.href('admin-schedule.html', FILTER ? { ym: YM, emp: FILTER } : { ym: YM })); } catch (eH) {} render(); }; });
     document.querySelectorAll('[data-rj]').forEach(function (b) { b.onclick = function () { var box = $('rjb-' + b.getAttribute('data-rj')); if (box) { box.style.display = box.style.display === 'none' ? '' : 'none'; if (box.style.display === '') box.querySelector('textarea').focus(); } }; });
     document.querySelectorAll('[data-rjgo]').forEach(function (b) { b.onclick = function () { var e = b.getAttribute('data-rjgo'); var ta = b.parentNode.querySelector('textarea'); var why = String((ta && ta.value) || '').trim(); if (!why) { ta && ta.focus(); return; } b.disabled = true; b.textContent = '退回中'; T.api('schedReject', { ym: YM, empId: e, reason: why }).then(function (x) { MSG = x && x.ok ? ('已退回 ' + (r.emps[e] || e) + ' 的班表' + (x.notified ? '，已用 LINE 通知' : (x.queued ? '，LINE 通知明早 9 點後送出（夜間靜默）' : '（他沒有綁 LINE，請另外告知）'))) : ('失敗：' + ((x && (x.detail || x.error)) || '後台沒回應')); load(YM, true, true); }).catch(function () { MSG = '後台沒回應，請重新整理確認'; load(YM, true, true); }); }; });
-    document.querySelectorAll('[data-approve]').forEach(function (b) { b.onclick = function () { var e = b.getAttribute('data-approve'); if (!confirm('核可 ' + (r.emps[e] || e) + ' 的 ' + YM + ' 班表？核可後系統會自動通知各客戶養護日期（排下個工作日 10:30 送出）。')) return; b.disabled = true; b.textContent = '核可中'; T.api('schedApprove', { ym: YM, empId: e }).then(function (x) { MSG = x.ok ? ('已核可 ' + x.apId + '。' + (x.execMsg || '')) : ('失敗：' + (x.detail || x.error)); load(YM, true, true); }).catch(function () { MSG = '後台回應慢，正在確認…'; var t = 0; (function chk() { T.api('schedOverview', { ym: YM }).then(function (o) { var st = ((o && o.status) || []).filter(function (q) { return q.empId === e; })[0]; if (st && st.status === '已核可') { MSG = '已核可。客戶通知會在 15 分內自動排好。'; LAST = o; render(o); return; } if (++t < 6) setTimeout(chk, 15000); else { MSG = '還沒看到核可完成，請重新整理'; load(YM, true, true); } }).catch(function () { if (++t < 6) setTimeout(chk, 15000); else load(YM, true, true); }); })(); }); }; });
+    document.querySelectorAll('[data-approve]').forEach(function (b) { b.onclick = function () { var e = b.getAttribute('data-approve'); if (!confirm('核可 ' + (r.emps[e] || e) + ' 的 ' + YM + ' 班表？核可後系統會自動通知各客戶養護日期（排下個工作日 10:30 送出）。')) return; b.disabled = true; b.textContent = '核可中'; T.api('schedApprove', { ym: YM, empId: e }).then(function (x) { MSG = x.ok ? ('已核可 ' + x.apId + '。' + (x.execMsg || '')) : ('失敗：' + (x.detail || x.error)); load(YM, true, true); }).catch(function () { MSG = '後台回應慢，正在確認…'; var t = 0; (function chk() { T.api('schedOverview', { ym: YM }).then(function (o) { var st = ((o && o.status) || []).filter(function (q) { return q.empId === e; })[0]; if (st && st.status === '已核可') { MSG = '已核可。客戶通知會在 15 分內自動排好。'; render(o); return; } if (++t < 6) setTimeout(chk, 15000); else { MSG = '還沒看到核可完成，請重新整理'; load(YM, true, true); } }).catch(function () { if (++t < 6) setTimeout(chk, 15000); else load(YM, true, true); }); })(); }); }; });
     document.querySelectorAll('[data-chgno]').forEach(function (b) { b.onclick = function () { var box = $('rj-' + b.getAttribute('data-chgno')); if (box) box.style.display = box.style.display === 'none' ? '' : 'none'; }; });
     document.querySelectorAll('[data-chg],[data-chgno2]').forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-chg') || b.getAttribute('data-chgno2'); var rej = !!b.getAttribute('data-chgno2'); var why = ''; if (rej) { var ta = b.parentNode.querySelector('textarea'); why = String((ta && ta.value) || '').trim(); if (!why) { ta && ta.focus(); return; } } else if (!confirm('核可這筆變更？核可後班表更新，系統會擬改期通知給客戶進核可中心。')) return; var row = b.closest('.card'); if (row) row.querySelectorAll('button').forEach(function (x) { x.disabled = true; }); b.textContent = rej ? '退回中' : '核可中'; T.api('schedChangeDecide', { reqId: id, decision: rej ? 'reject' : 'approve', reason: why }).then(function (x) { MSG = x.ok ? ((rej ? '已退回 ' : '已核可 ') + id + (x.result ? '：' + x.result : '')) : ('失敗：' + (x.detail || x.error)); load(YM, true, true); }).catch(function () { MSG = '後台沒回應，請重新整理確認'; load(YM, true, true); }); }; });
   }
