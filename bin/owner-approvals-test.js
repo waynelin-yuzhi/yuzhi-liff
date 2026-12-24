@@ -258,13 +258,39 @@ const ownerEngine = (link) => (action, b) => {
       f.pending.push({ id: 'AP-9205', ts: '2026-12-09 15:03', from: '員工排班', type: '一般', title: '別的 LIFF 排班頁', status: '待核可', open: 'schedule', reviewUrl: 'https://liff.line.me/1234567890-Other/schedule.html' });
       f.pending.push({ id: 'AP-9206', ts: '2026-12-09 15:04', from: '員工排班', type: '一般', title: '換身分排班頁', status: '待核可', open: 'schedule', reviewUrl: 'https://liff.line.me/2010719321-ArHcF3Kx/schedule.html?ym=2026-12&dev=1&devToken=X1' });
       f.pending.push({ id: 'AP-9207', ts: '2026-12-09 15:05', from: '員工排班', type: '一般', title: '換身分排班頁二', status: '待核可', open: 'schedule', reviewUrl: 'https://liff.line.me/2010719321-ArHcF3Kx/schedule.html#DevToken=X1' });
+      // 17-4 起：換身分參數包在 liff.state 裡層、網址裡再包網址、大小寫與編碼變形（安全檢查第 10 條）
+      const LF = 'https://liff.line.me/2010719321-ArHcF3Kx/', SP = BASE + 'staff/schedule.html', enc = encodeURIComponent;
+      const wrapped = [
+        ['AP-9211', LF + 'schedule.html?liff.state=' + enc('?dev=1&devToken=X')],
+        ['AP-9212', SP + '?liff.state=' + enc('?dev=1&devToken=X')],
+        ['AP-9213', LF + '?liff.state=' + enc('/schedule.html?ym=2026-12&devToken=X')],
+        ['AP-9214', LF + '?liff.state=' + enc('/schedule.html?liff.state=' + enc('/schedule.html?DEV=1'))],
+        ['AP-9215', LF + '?LIFF.STATE=' + enc('/schedule.html?DevToken=X')],
+        ['AP-9216', LF + '?liff.state=' + enc(enc('/schedule.html?dev=1'))],
+        ['AP-9217', LF + 'schedule.html?liff.state=' + enc('//evil.example.com')],
+        ['AP-9218', LF + 'schedule.html?back=' + enc('https://evil.example.com/')],
+        ['AP-9219', SP + '?next=' + enc(LF + 'schedule.html?dev=1')],
+        ['AP-9220', LF + 'schedule.html?h=abc'],
+        ['AP-9221', LF + 'schedule.html?ym=2026-12#liff.state=' + enc('?dev=1')],
+        ['AP-9222', LF + 'schedule.html?d%65v=1'],
+        ['AP-9223', BASE + 'pdf-view.html?src=' + enc(SP)]
+      ];
+      wrapped.forEach(([id, u]) => f.pending.push({ id, ts: '2026-12-09 15:10', from: '員工排班', type: '一般', title: '包裝排班頁 ' + id, status: '待核可', open: 'schedule', reviewUrl: u }));
+      f.pending.push({ id: 'AP-9230', ts: '2026-12-09 15:11', from: '員工排班', type: '一般', title: '本站排班頁', status: '待核可', open: 'schedule', reviewUrl: SP + '?ym=2026-12' });
+      f.pending.push({ id: 'AP-9231', ts: '2026-12-09 15:12', from: '員工排班', type: '一般', title: '轉頁排班頁', status: '待核可', open: 'schedule', reviewUrl: LF + 'schedule.html?liff.state=' + enc('?ym=2026-12') });
       const { ctx, pg } = await open(browser, 'owner-approvals.html', { engine: (action, b) => action === 'ownerApprovals' ? f : ownerEngine()(action, b) });
-      for (const id of ['AP-9201', 'AP-9202', 'AP-9203', 'AP-9205', 'AP-9206', 'AP-9207']) {
+      for (const id of ['AP-9201', 'AP-9202', 'AP-9203', 'AP-9205', 'AP-9206', 'AP-9207'].concat(wrapped.map((w) => w[0]))) {
         eq(await pg.$$eval('.it[data-id="' + id + '"] a', (x) => x.length), 0, '17-1 ' + id + ' 不畫連結');
         ok(/排班審核頁請從聊天室那張卡開/.test(await pg.$eval('.it[data-id="' + id + '"]', (e) => e.innerText)), '17-2 ' + id + ' 改顯示請從聊天室開');
       }
       eq(await pg.$$eval('.it[data-id="AP-9104"] a', (x) => x.length), 1, '17-3 正確的 LIFF 排班頁照常');
+      eq(await pg.$$eval('.it[data-id="AP-9230"] a', (x) => x.length), 1, '17-5 本站的排班頁照常');
+      eq(await pg.$$eval('.it[data-id="AP-9231"] a', (x) => x.length), 1, '17-6 liff.state 裡層只帶月份照常');
       await ctx.close();
+      // 17-7 排班鈕的白名單跟核可頁、核可中心清單是同一段，一字不差
+      const blk = (fl) => { const t = fs.readFileSync(path.join(ROOT, fl), 'utf8'); const a = t.indexOf('  /* 工具連結白名單'), b = t.indexOf('    return u.href;\n  }\n', a); return a >= 0 && b > a ? t.slice(a, b) : 'missing:' + fl; };
+      ok(blk('staff/owner-approvals.html') === blk('approve/index.html') && blk('staff/owner-approvals.html') === blk('admin/approvals/index.html'), '17-7 三頁的白名單一字不差');
+      ok(!/function scheduleUrlOk/.test(fs.readFileSync(path.join(ROOT, 'staff/owner-approvals.html'), 'utf8').replace(blk('staff/owner-approvals.html'), '')), '17-8 這頁沒有另一份排班頁檢查');
     }
     // 18. 開核可頁的訊息：清單重畫後寫到新的那一列；那一件不見了就寫到頁面頂端
     {
@@ -348,8 +374,11 @@ const ownerEngine = (link) => (action, b) => {
 
   // 14. 結構與靜態檢查（不含內部名稱的部分留在 repo；內部名稱從 repo 外的禁字清單讀）
   const files = ['staff/owner.js', 'staff/owner-approvals.html'];
+  // 排班鈕的白名單是核可頁那一段原封不動的複本（17-7 鎖住一字不差），裡面的網域比對與通行碼參數名不是這頁自己打出去的網址或金鑰：
+  // 只有跟核可頁那段完全相同時才從靜態掃描拿掉，其餘照掃；禁字掃描仍掃整頁
+  const sharedBlk = (() => { const t = fs.readFileSync(path.join(ROOT, 'approve/index.html'), 'utf8'); const a = t.indexOf('  /* 工具連結白名單'), b = t.indexOf('    return u.href;\n  }\n', a); return a >= 0 && b > a ? t.slice(a, b) : '\u0000none'; })();
   for (const f of files) {
-    const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, f), 'utf8').split(sharedBlk).join('');
     ok(!/U[0-9a-f]{32}/.test(src), f + ' 沒有 LINE 帳號樣式字串');
     ok(!/api[_-]?key|secret|eyJhbGci/i.test(src), f + ' 沒有金鑰字樣');
     ok(!/script\.google\.com|supabase\.co/.test(src), f + ' 不直打舊系統或資料庫網址');
