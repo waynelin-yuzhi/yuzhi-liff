@@ -122,6 +122,18 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
     ok(!(await page.$('button[name=decision][value=tool]')), '5-2 剪片卡的連結是會載入外部檔案的預覽頁：不畫工具鈕');
     ok((await page.$eval('#toolBlocked', (e) => e.innerText).catch(() => '')).indexOf('不是公司的頁面，已經擋下') >= 0, '5-3 改寫一句白話');
     await ctx.close();
+    // 5-4 起：剪片送審卡掛封面工作台（文件規定的通用頁，影片在公司的影片儲存）照舊開得了
+    const COVER = 'https://waynelin-yuzhi.github.io/yuzhi-liff/previews/cover-studio.html?v=' + encodeURIComponent('https://ytlakkxrbookftluulbo.supabase.co/storage/v1/object/public/reels-publish/demo-v3.mp4');
+    ({ ctx, page, st } = await open(browser, { session: true, item: item({ from: '剪輯師', payload: { text: 'G3 風格', toolUrl: COVER, toolLabel: '開封面工作台', toolSubLabel: '換封面那格畫面（存起來，件留在待核可）' } }) }));
+    const cs = await page.$eval('a.btn-tune[target=_blank]', (a) => [a.innerText, a.getAttribute('href')]).catch(() => ['', '']);
+    ok(/^開封面工作台/.test(cs[0]) && cs[1] === COVER && !(await page.$('#toolBlocked')) && !(await page.$('button[name=decision][value=tool]')), '5-4 一般送審卡：直接開封面工作台、不經轉場頁：' + JSON.stringify(cs));
+    await ctx.close();
+    ({ ctx, page, st } = await open(browser, { item: item({ type: 'reels', payload: { caption: 'x', toolUrl: COVER } }) }));
+    ok(/^開處理頁/.test(await page.$eval('button[name=decision][value=tool]', (b) => b.innerText).catch(() => '')) && !(await page.$('#toolBlocked')), '5-5 發佈卡：照舊走表單（先存修改），沒帶按鈕字寫「開處理頁」不寫排刀台');
+    await ctx.close();
+    ({ ctx, page, st } = await open(browser, { item: item({ type: 'reels', payload: { caption: 'x', toolUrl: 'https://waynelin-yuzhi.github.io/yuzhi-liff/reels-tuner.html', toolLabel: '開排刀台' } }) }));
+    ok(!(await page.$('button[name=decision][value=tool]')) && !!(await page.$('#toolBlocked')), '5-6 沒點名的剪片工具頁照舊擋下');
+    await ctx.close();
 
     // 8 系統卡的工具連結沒過白名單：不畫任何工具鈕（舊系統會把通行碼接在後面轉過去），改寫一句白話
     ({ ctx, page, st } = await open(browser, { session: true, item: item({ payload: { text: 'x', toolUrl: 'https://evil.example.com/', toolLabel: '開薪資頁', execAction: 'demoAction' } }) }));

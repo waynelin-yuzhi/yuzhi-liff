@@ -271,7 +271,9 @@ details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:
      appLinkPlace 只看是不是公司的頁（帶通行碼的頁要經舊系統轉場頁開）；appLinkOk 另外擋通行碼類參數，過了才可以直連、補帳號（goFix 會帶信箱）。
      Drive 只收單一檔案的檢視頁（客戶用印回傳、賀卡成品這類系統存進 Drive 的檔），參數只收固定幾個；不經轉場頁、不接通行碼。
      dev、devtoken 會讓員工頁換成別人的身分，不管哪條路都不收；參數值開頭是空白或含控制字元也不收（瀏覽器會把開頭空白去掉再當網址用）。
-     Google 日曆只收行事曆格式巡檢卡附的那一個固定網址（日曆首頁），原字串一字不差、不收參數與 # 後面；直接開、不經轉場頁、不接通行碼。其他 Google 網址一律不收。 */
+     Google 日曆只收行事曆格式巡檢卡附的那一個固定網址（日曆首頁），原字串一字不差、不收參數與 # 後面；直接開、不經轉場頁、不接通行碼。其他 Google 網址一律不收。
+     剪片送審卡的封面工作台（剪片流程規定可掛的通用工具頁）點名收：只收影片網址 v 一個參數，不收 # 後面；影片網址只收 https、公司自己的影片儲存（剪片流程上傳成品的公開桶）。
+     排刀台的通用版還沒上線（現有的是單支片寫死的頁），不收；按鈕字也不留「開排刀台」。 */
   var APP_LINK = {
     gas: ['AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo', 'AKfycbxBqNeM8AKbKVn4VIUcrAe73WRMJzH5x31e2VjhE9uSRdtmcU3i7029tR35K6vKA90B'],
     liff: ['2010719321-ArHcF3Kx'],
@@ -280,11 +282,14 @@ details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:
     pages: ['/yuzhi-liff/inbox/', '/yuzhi-liff/admin/approvals/', '/yuzhi-liff/admin/billing/', '/yuzhi-liff/admin/care/', '/yuzhi-liff/admin/clients/', '/yuzhi-liff/admin/docs/', '/yuzhi-liff/admin/payroll/', '/yuzhi-liff/admin/proposals/', '/yuzhi-liff/admin/quotes/', '/yuzhi-liff/staff/schedule.html'],
     schedulePage: '/yuzhi-liff/staff/schedule.html',
     depth: 2,
-    labels: ['開 PNG 成品', '開處理頁', '開薪資頁', '開收款排程頁', '開收款排程總覽', '開合約管理頁', '開報價單', '開押金台帳', '開客戶管理', '開客服卡片中心', '開設備文件庫', '看案件詳情', '調整人數或人選', '開開票清單', '開開票頁', '開繳費頁', '開繳費條碼頁', '開採購頁確認進場日', '開採購頁', '開員工管理', '開收件匣', '開進項發票頁', '開選擇頁', '去排班總覽併入', '看回傳檔', '開收款排程', '開協作板', '開養護報告頁', '開異常中心', '開客戶中心', '開合約紀錄', '開外包月結', '開核可中心', '開報價紀錄', '開排刀台', '開 Google 日曆'],
+    labels: ['開 PNG 成品', '開處理頁', '開薪資頁', '開收款排程頁', '開收款排程總覽', '開合約管理頁', '開報價單', '開押金台帳', '開客戶管理', '開客服卡片中心', '開設備文件庫', '看案件詳情', '調整人數或人選', '開開票清單', '開開票頁', '開繳費頁', '開繳費條碼頁', '開採購頁確認進場日', '開採購頁', '開員工管理', '開收件匣', '開進項發票頁', '開選擇頁', '去排班總覽併入', '看回傳檔', '開收款排程', '開協作板', '開養護報告頁', '開異常中心', '開客戶中心', '開合約紀錄', '開外包月結', '開核可中心', '開報價紀錄', '開 Google 日曆', '開封面工作台'],
     secret: ['h', 'hash', 't', 'as', 'ap', 'key', 'apikey', 'token', 'tok', 'access_token', 'id_token', 'sig', 'signature', 's', 'code', 'pw', 'pass', 'password', 'secret', 'w', 'auth'],
     never: ['dev', 'devtoken'],
     driveParams: ['openExternalBrowser=1', 'usp=drivesdk', 'usp=sharing'],
-    calendar: 'https://calendar.google.com/calendar/r'
+    calendar: 'https://calendar.google.com/calendar/r',
+    cover: '/yuzhi-liff/previews/cover-studio.html',
+    videoHost: 'ytlakkxrbookftluulbo.supabase.co',
+    videoPath: '/storage/v1/object/public/reels-publish/'
   };
   function appLinkValOk(s) { return !/^\s|[\x00-\x1f\x7f]/.test(s) && !/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[\\/]{2}/.test(s) && !/[?#&%\\]/.test(s); }
   function appLinkPageOk(p) { return APP_LINK.pages.indexOf(p) >= 0 || (/\/index\.html$/.test(p) && APP_LINK.pages.indexOf(p.slice(0, -'index.html'.length)) >= 0); }
@@ -304,6 +309,19 @@ details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:
     if (!m || APP_LINK.liffPages.indexOf(m[1]) < 0) return false;
     return appLinkParamsOk(m[2] || '', depth, true, secretOk) && appLinkParamsOk(m[3] || '', depth, true, secretOk);
   }
+  function appLinkVideoOk(s) {
+    if (!s || /[\s\\#]/.test(s)) return false;
+    var v = null; try { v = new URL(s); } catch (eV) { return false; }
+    if (v.protocol !== 'https:' || v.username || v.password || v.port || v.hostname !== APP_LINK.videoHost || v.pathname.indexOf(APP_LINK.videoPath) !== 0) return false;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v.pathname.slice(APP_LINK.videoPath.length))) return false;
+    return v.search.slice(1).split('&').every(function (x) { return !x || /^[tv]=[A-Za-z0-9._-]{1,40}$/.test(x); });
+  }
+  function appLinkCoverOk(u) {
+    var parts = u.search.slice(1).split('&'), vv = null;
+    if (u.hash || /#/.test(u.href) || parts.length !== 1 || parts[0].indexOf('v=') !== 0) return false;
+    try { vv = decodeURIComponent(parts[0].slice(2).replace(/\+/g, ' ')); } catch (eC) { return false; }
+    return appLinkVideoOk(vv);
+  }
   function appLinkUrl(raw, secretOk) {
     var str = String(raw == null ? '' : raw).trim();
     if (!str || /[\s\\]/.test(str)) return null;
@@ -312,7 +330,7 @@ details.sec-d>summary{font-size:13px;font-weight:500;letter-spacing:.08em;color:
     var m, liff = false;
     if (u.hostname === 'script.google.com') { m = /^\/(?:a\/macros\/[a-z0-9.-]+|macros)\/s\/([A-Za-z0-9_-]+)\/exec$/.exec(u.pathname); if (!m || APP_LINK.gas.indexOf(m[1]) < 0) return null; }
     else if (u.hostname === 'liff.line.me') { m = /^\/([0-9]+-[A-Za-z0-9]+)(?:\/([^/]*))?$/.exec(u.pathname); if (!m || APP_LINK.liff.indexOf(m[1]) < 0 || APP_LINK.liffPages.indexOf(m[2] || '') < 0) return null; liff = true; }
-    else if (u.hostname === APP_LINK.pagesHost) { if (!appLinkPageOk(u.pathname)) return null; }
+    else if (u.hostname === APP_LINK.pagesHost) { if (u.pathname === APP_LINK.cover) return appLinkCoverOk(u) ? u : null; if (!appLinkPageOk(u.pathname)) return null; }
     else if (u.hostname === 'calendar.google.com') { return str === APP_LINK.calendar ? u : null; }
     else if (u.hostname === 'drive.google.com') { return /^\/file\/d\/[A-Za-z0-9_-]+\/view$/.test(u.pathname) && !u.hash && u.search.slice(1).split('&').every(function (x) { return !x || APP_LINK.driveParams.indexOf(x) >= 0; }) ? u : null; }
     else return null;

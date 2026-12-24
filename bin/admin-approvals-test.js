@@ -282,6 +282,23 @@ const hrefs = (pg, id) => pg.evaluate((i) => Array.prototype.map.call(document.q
     for (const u of [CAL + '?', CAL + '?h=abc', CAL + '?tab=mc', CAL + '#x', CAL + '#', CAL + '/', 'https://calendar.google.com/calendar/u/0/r', 'https://calendar.google.com/', 'https://CALENDAR.google.com/calendar/r',
       'https://calendar.google.com:443/calendar/r', 'https://calendar.google.com/calendar/%72', 'http://calendar.google.com/calendar/r', 'https://u:p@calendar.google.com/calendar/r', 'https://calendar.google.com.evil.example.com/calendar/r',
       'https://www.google.com/calendar/r', 'https://mail.google.com/', 'https://docs.google.com/calendar/r']) ok(L.appLinkOk(u) === '' && L.appLinkPlace(u) === '', '17-2 其他 Google 網址不收：' + u);
+    // 18 剪片送審卡的封面工作台：點名收，只收影片網址 v，影片只收公司自己的影片儲存；排刀台不收
+    const CS = PG + 'previews/cover-studio.html', VB = 'https://ytlakkxrbookftluulbo.supabase.co/storage/v1/object/public/reels-publish/', en = encodeURIComponent;
+    const csOk = CS + '?v=' + en(VB + 'zw01-v6.mp4');
+    ok(L.appLinkOk(csOk) === csOk && L.appLinkPlace(csOk) === csOk, '18-1 封面工作台帶公司影片網址照收');
+    ok(L.appLinkOk(CS + '?v=' + en(VB + 'zw01-v6.mp4?t=1735000000')) !== '', '18-2 影片網址帶快取戳照收');
+    ok(L.toolLabelOk('開封面工作台') === '開封面工作台' && L.toolLabelOk('開排刀台') === '', '18-3 按鈕字收「開封面工作台」、拿掉「開排刀台」');
+    for (const [u, m] of [
+      [CS, '18-4 沒帶影片網址'], [CS + '?v=' + en('https://evil.example.com/v.mp4'), '18-5 影片在別的網域'], [CS + '?v=' + en('http://ytlakkxrbookftluulbo.supabase.co/storage/v1/object/public/reels-publish/a.mp4'), '18-6 影片不是 https'],
+      [CS + '?v=' + en('https://ytlakkxrbookftluulbo.supabase.co/storage/v1/object/public/other/a.mp4'), '18-7 公司儲存的別的桶'], [CS + '?v=' + en('https://ytlakkxrbookftluulbo.supabase.co.evil.example.com/storage/v1/object/public/reels-publish/a.mp4'), '18-8 假冒網域'],
+      [CS + '?v=' + en('https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api?action=x'), '18-9 公司網域的其他路徑'], [CS + '?v=' + en(VB + '..%2Fother%2Fa.mp4'), '18-10 編碼過的上一層'],
+      [CS + '?v=' + en(VB + '%2e%2e/%2e%2e/x'), '18-11 編碼過的 ..'], [CS + '?v=' + en(VB + 'a.mp4#x'), '18-12 影片網址帶 #'], [CS + '?v=' + en(VB + 'a.mp4') + '#x', '18-13 工作台帶 #'],
+      [CS + '?v=' + en(VB + 'a.mp4') + '&c=' + en('https://evil.example.com/c.png'), '18-14 多帶別的參數'], [CS + '?V=' + en(VB + 'a.mp4'), '18-15 參數名大寫'], [CS + '?v=' + en(VB + 'a.mp4') + '&v=' + en(VB + 'b.mp4'), '18-16 帶兩次'],
+      [CS + '?v=' + en(VB + 'a.mp4?h=abc'), '18-17 影片網址裡帶通行碼'], [CS + '?v=' + en(VB + 'a.mp4?next=' + en('https://evil.example.com/')), '18-18 網址裡再包網址'], [CS + '?v=' + en(en(VB + 'a.mp4')), '18-19 編碼兩次'],
+      [CS + '?v=' + en('https://u:p@ytlakkxrbookftluulbo.supabase.co/storage/v1/object/public/reels-publish/a.mp4'), '18-20 影片網址帶帳密'], [CS + '?v=' + en(' ' + VB + 'a.mp4'), '18-21 值開頭是空白'],
+      [CS + '?v=' + en('javascript:alert(1)'), '18-22 腳本'], [CS + '?v=' + en(VB + 'a.mp4') + '&dev=1', '18-23 帶換身分參數'], [CS + '?v=' + en(LF + 'schedule.html?dev=1'), '18-24 影片網址換成員工頁'],
+      [PG + 'previews/pov02-editor.html', '18-25 單支片寫死的頁'], [PG + 'reels-tuner.html', '18-26 舊微調台'], [PG + 'panel/index.html', '18-27 排刀台'], [PG + 'studio.html', '18-28 沒點名的工作台'],
+    ]) ok(L.appLinkOk(u) === '' && L.appLinkPlace(u) === '', m + '：' + u);
   } finally { await browser.close(); }
   console.log((fail ? 'FAIL' : 'OK') + '  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);
