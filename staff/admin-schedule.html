@@ -34,6 +34,7 @@
 #sc-body.partial button,#sc-body.partial select,#sc-body.partial .chip,#sc-body.partial .day{pointer-events:none}#sc-body.partial button{opacity:.6}#sc-body.partial::before{content:'同步中…';display:block;font-size:11px;color:#A09A8C;letter-spacing:.2em;margin:0 0 6px}
 #sc-body.stale{opacity:.45;pointer-events:none;transition:opacity .15s}
 #sc-st .spin{width:12px;height:12px;margin:0 0 0 8px;vertical-align:middle}
+.holmiss{color:#9A4E1E}
 </style>
 </head>
 <body>
@@ -69,7 +70,15 @@
   var ENGINE_OV = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api?action=staffSchedOverview';
   // 切月不清畫面：按鈕列固定在上面，下面先留舊的變淡；看過的月份先用記憶畫、背景再更新；連按只載最後一個月（SEQ 擋掉較早的回應）
   var CACHE = {}, SEQ = 0, STALE = true, LOADING = false, LOAD_ERR = '', LOAD_TIMER = null, LAST_YM = '';
-  function setData(d, ym) { LAST = d; LAST_YM = ym; CACHE[ym] = d; }
+  var HOLY_KEY = 'sched_holyear', HOLY_TTL = 12 * 3600000, HOLY = {};
+  try { HOLY = JSON.parse(localStorage.getItem(HOLY_KEY) || '{}') || {}; } catch (eH) { HOLY = {}; }
+  function holYearNote(r, ym) {   // 只有新平台的回應帶這個欄位；舊系統回應沒有就不動。記在手機上，點進個人班表也看得到
+    if (!r || typeof r.holidayYearReady !== 'boolean' || !/^\d{4}-\d{2}$/.test(String(ym || ''))) return;
+    HOLY[ym.slice(0, 4)] = { v: r.holidayYearReady, at: Date.now() }; try { localStorage.setItem(HOLY_KEY, JSON.stringify(HOLY)); } catch (eS) {}
+  }
+  function holYearMissing(ym) { var v = HOLY[String(ym).slice(0, 4)]; return !!(v && v.v === false && Date.now() - v.at < HOLY_TTL); }
+  function holHint(ym) { return holYearMissing(ym) ? '<div class="small holmiss" id="holmiss" style="margin:4px 2px 0">這一年的假日表還沒建好，橘底先不會出現。</div>' : ''; }
+  function setData(d, ym) { LAST = d; LAST_YM = ym; CACHE[ym] = d; holYearNote(d, ym); }
   function live() { return !STALE && !!LAST && LAST_YM === YM; }
   function shell() { if (!$('sc-nav')) $('app').innerHTML = '<div id="sc-nav"></div><div id="sc-body"><div class="card"><div class="note">載入中…</div></div></div>'; }
   function filterOf(r) { var all = Object.keys(r.emps || {}); return (FILTER && all.indexOf(FILTER) >= 0) ? FILTER : ''; }
@@ -90,8 +99,10 @@
         fetch(ENGINE_OV, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: S0.idToken, ym: ym }), cache: 'no-store' })
           .then(function (res) { return res.json(); })
           .then(function (r) {
-            if (gasBack || seq !== SEQ || !r || !r.ok) return;
-            if (live() && !LAST.partial) return;   // 已有完整資料：等舊系統回來再換
+            if (!r || !r.ok) return;
+            var had = holYearMissing(ym); holYearNote(r, ym);   // 假日表有沒有建好：就算舊系統先回來也要記下
+            if (seq !== SEQ) return;
+            if (gasBack || (live() && !LAST.partial)) { if (live() && holYearMissing(ym) !== had) render(); return; }   // 已有完整資料：只補假日提示
             render(r, ym);
           }).catch(function () {});
       }
@@ -223,13 +234,13 @@
             var cW = stA(x); h += '<div class="wkrow' + cW + '"><span class="dot" style="background:' + color[x.empId] + '"></span><span class="small"><b>' + esc(r.emps[x.empId] || x.empId) + '</b>　<i>' + (cW === ' ok' ? '✓' : (cW === ' miss' ? '!' : x.order)) + '</i> ' + esc(x.shortName) + (cW === ' miss' ? ' <span style="color:#8C3B25">' + (((r.evidence || {})[x.empId] || 'punch') === 'report' ? '沒回報' : '沒打卡') + '</span>' : '') + (x.source === 'Wayne 調整' ? ' <span class="hn">（你調整過）</span>' : '') + (/^M-/.test(x.siteCode) ? ' <span class="muted">（自填）</span>' : '') + '</span></div>'; }); }
         h += '</div>';
       })(addD(WEEK, wi)); }
-      h += '<div class="small muted" style="margin:6px 2px 0">小數字＝當天第幾站。</div></div></div>';
+      h += '<div class="small muted" style="margin:6px 2px 0">小數字＝當天第幾站。</div>' + holHint(r.ym) + '</div></div>';
     } else {
     h += '<div class="card" style="padding:8px"><div class="cal">' + WD.map(function (w) { return '<div class="wd">' + w + '</div>'; }).join('');
     var days = daysOf(r.ym), first = wdOf(days[0]); for (var i = 1; i < first; i++) h += '<div class="day out"></div>';
     days.forEach(function (ds) { var hh = (r.holidays || {})[ds], isHol = hh && hh.kind !== '補班'; h += '<div class="day' + (isHol ? ' hol' : '') + (ds === r.today ? ' today' : '') + '"><div class="dn">' + Number(ds.slice(8)) + '</div>' + (hh ? '<div class="hn">' + esc(hh.name) + '</div>' : ''); (byDate[ds] || []).sort(function (a, b) { return a.empId === b.empId ? (a.slot === b.slot ? a.order - b.order : (a.slot === '上午' ? -1 : 1)) : (a.empId < b.empId ? -1 : 1); }).forEach(function (x) { var dX = (ds < r.today) ? (r.done || {})[x.empId + '|' + ds + '|' + String(x.siteCode || '').toUpperCase()] : null; var evX = (r.evidence || {})[x.empId] || 'punch'; var cX = !dX ? '' : ((evX === 'report' ? dX.r : dX.p) ? ' ok' : ' miss');
             h += '<span class="chip' + cX + '" style="border-color:' + color[x.empId] + ';color:' + color[x.empId] + ';background:' + (x.slot === '下午' ? '#EEF2F8' : '#fff') + (x.source === 'Wayne 調整' ? ';box-shadow:inset 3px 0 0 #B85C40' : '') + '" title="' + (/^M-/.test(x.siteCode) ? '（自填）' : '') + esc(r.emps[x.empId] || x.empId) + ' ' + esc(x.shortName) + (cX === ' miss' ? (evX === 'report' ? '（沒回報）' : '（沒打卡）') : (cX === ' ok' ? (evX === 'report' ? '（已回報）' : '（已打卡）') : '')) + '"><i>' + (cX === ' ok' ? '✓' : (cX === ' miss' ? '!' : x.order)) + '</i>' + esc(shortLabel(x.shortName)) + '</span>'; }); h += '</div>'; });
-    h += '</div><div class="small muted" style="margin:6px 2px 0">' + (F ? '' : '顏色＝員工（見上方名單）；') + '小數字＝當天第幾站；淡藍底＝下午班；紅色左邊條＝你調整過。</div>';
+    h += '</div><div class="small muted" style="margin:6px 2px 0">' + (F ? '' : '顏色＝員工（見上方名單）；') + '小數字＝當天第幾站；淡藍底＝下午班；紅色左邊條＝你調整過。</div>' + holHint(r.ym);
     h += '</div></div>';
     }
     $('sc-body').innerHTML = h; if (MSG) $('msg').textContent = MSG;

@@ -1,6 +1,6 @@
 // 班表頁切月與切週本機測試（假 liff 物件＋假後端；Playwright 用系統已裝的 Chrome）。不連 LINE、不連後端。
 // 涵蓋：員工開頁先看本週、連按只畫最後一個月、舊回應不蓋新畫面、載入失敗按鈕列還在可重試、看過的月份先畫、
-//       暫存改動不跨月也不會不見、排班總覽同一套
+//       暫存改動不跨月也不會不見、假日表缺年份提示（有資料、沒資料、欄位不存在）、排班總覽同一套
 // 用法：node bin/schedule-nav-test.js [截圖資料夾]
 //   環境變數 PW_CORE＝playwright-core 位置（預設 /tmp/inbox-redraw-test/node_modules/playwright-core）
 const path = require('path'), fs = require('fs'), vm = require('vm');
@@ -19,6 +19,7 @@ function eq(a, b, m) { ok(JSON.stringify(a) === JSON.stringify(b), m + '\n  got=
 ['schedule.html', 'admin-schedule.html'].forEach((f) => {
   const html = fs.readFileSync(path.join(ROOT, 'staff', f), 'utf8');
   [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].forEach((m, i) => { try { new vm.Script(m[1]); ok(true, ''); } catch (e) { ok(false, f + ' script #' + i + ' 解析失敗：' + e.message); } });
+  ok(/這一年的假日表還沒建好，橘底先不會出現/.test(html), f + ' 有假日表缺年份提示');
   ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{2712}\u{2714}-\u{27BF}\u{FE0F}]/u.test(html), f + ' 沒有 emoji（打勾記號除外）');
 });
 
@@ -31,7 +32,7 @@ const tag = (ym) => '示範' + ym.slice(5) + '月站';
 
 // 假後端狀態：每個月一班（10 號上午），名字帶月份，畫面上看得出是哪個月
 function server() {
-  const S = { rows: {}, rename: {}, gasDelay: {}, gasFail: {}, engDelay: {}, moveDelay: 0, calls: [] };
+  const S = { rows: {}, rename: {}, gasDelay: {}, gasFail: {}, engFlag: {}, engDelay: {}, moveDelay: 0, calls: [] };
   S.rowsOf = (ym) => S.rows[ym] || (S.rows[ym] = [{ date: ym + '-10', slot: '上午', order: 1, siteCode: 'S' + ym.slice(5), siteName: tag(ym), shortName: tag(ym), startTime: '', source: '手動', note: '', fixedStart: '', noDays: [], holiday: '' }]);
   S.month = (ym, as) => {
     const rows = S.rowsOf(ym).map((r) => Object.assign({}, r, { shortName: r.shortName + (S.rename[ym] || '') }));
@@ -59,6 +60,7 @@ async function open(browser, page, query, S, o) {
         S.calls.push({ where: 'engine', fn: action, ym: b.ym });
         if (S.engDelay[b.ym]) await wait(S.engDelay[b.ym]);
         const out = action === 'staffSchedMonth' ? S.month(b.ym) : S.overview(b.ym); out.partial = true;
+        const f = S.engFlag[b.ym.slice(0, 4)]; if (typeof f === 'boolean') out.holidayYearReady = f;
         return J(out);
       }
       if (action === 'staffCall' && b.fn === 'schedMove') {
@@ -100,14 +102,15 @@ const AS = '?ym=2026-12&emp=EMP002';
 (async () => {
   const browser = await chromium.launch({ executablePath: CHROME, headless: true });
   try {
-    // 1. 員工自己開頁：照舊先看本週（週一 12/21 起）、上週下週鈕
+    // 1. 員工自己開頁：照舊先看本週（週一 12/21 起）、上週下週鈕、本月假日表有資料不顯示提示
     {
-      const S = server();
+      const S = server(); S.engFlag['2026'] = true;
       const { ctx, pg } = await open(browser, 'schedule.html', '', S);
       eq(await h1(pg), '2026 / 12', '1-1 開本月');
       eq(await navBtns(pg), ['‹ 上週', '下週 ›'], '1-2 週檢視的上週下週');
       eq(await pg.$eval('.wk .day', (e) => e.getAttribute('data-d')), '2026-12-21', '1-3 本週從週一開始');
       eq(await pg.$$eval('#sc-nav .seg button.on', (x) => x.map((e) => e.textContent)), ['週檢視'], '1-4 週檢視亮著');
+      eq(await pg.$$eval('#holmiss', (x) => x.length), 0, '1-5 假日表有資料：不顯示提示');
       eq(S.calls.filter((c) => c.fn === 'staffSchedMonth').map((c) => c.ym), ['2026-12'], '1-6 新平台先畫一次');
       await shot(pg, '1-employee-week'); await ctx.close();
     }
@@ -206,11 +209,36 @@ const AS = '?ym=2026-12&emp=EMP002';
       ok(/示範12月站/.test(await pg.$eval('.day[data-d="2026-12-12"]', (e) => e.innerText)) && !/示範12月站/.test(await pg.$eval('.day[data-d="2026-12-10"]', (e) => e.innerText)), '6b-3 存好後以後台為準，班在 12 號');
       await ctx.close();
     }
-    // 8. 排班總覽：連按只畫最後一個月、失敗可重試按鈕列還在
+    // 7. 假日表缺年份提示：沒資料顯示、舊系統回來不會把它弄掉、有資料不顯示；老闆代看同一支手機也看得到
     {
-      const S = server();
+      const S = server(); S.engFlag['2026'] = true; S.engFlag['2027'] = false; S.gasDelay['2027-02'] = 600;
+      const { ctx, pg } = await open(browser, 'schedule.html', '', S);
+      await pg.click('#go-next'); await pg.waitForTimeout(700);
+      await pg.click('#next'); await pg.waitForTimeout(400);
+      ok(/這一年的假日表還沒建好，橘底先不會出現/.test(await pg.$eval('#holmiss', (e) => e.innerText).catch(() => '')), '7-1 2027 年沒資料：圖例旁有提示');
+      await pg.waitForTimeout(800);
+      ok(!(await pg.$eval('#sc-body', (e) => e.classList.contains('partial'))) && !!(await pg.$('#holmiss')), '7-2 舊系統（沒這個欄位）回來後提示還在');
+      await shot(pg, '7-holiday-missing');
+      await pg.click('#prev'); await pg.waitForTimeout(80); await pg.click('#prev'); await pg.waitForTimeout(800);
+      eq(await pg.$$eval('#holmiss', (x) => x.length), 0, '7-3 回到 2026 年：有資料不顯示');
+      const b = await open(browser, 'schedule.html', '?ym=2027-02&emp=EMP002', S, { ctx });
+      ok(!!(await b.pg.$('#holmiss')), '7-4 老闆代看（只走舊系統）用手機記住的結果也顯示');
+      await ctx.close();
+    }
+    {
+      const S = server(); S.engFlag['2026'] = undefined;
+      const { ctx, pg } = await open(browser, 'schedule.html', '', S);
+      await pg.click('#go-next'); await pg.waitForTimeout(700); await pg.click('#next'); await pg.waitForTimeout(900);
+      eq(await h1(pg), '2027 / 02', '7-5 到 2 月');
+      eq(await pg.$$eval('#holmiss', (x) => x.length), 0, '7-6 後端沒有這個欄位（舊版）：不顯示提示');
+      await ctx.close();
+    }
+    // 8. 排班總覽：連按只畫最後一個月、失敗可重試按鈕列還在、假日提示
+    {
+      const S = server(); S.engFlag['2026'] = true; S.engFlag['2027'] = false;
       const { ctx, pg } = await open(browser, 'admin-schedule.html', '?ym=2026-12', S);
       ok(/示範12月站/.test(await bodyText(pg)), '8-1 總覽先畫 12 月');
+      eq(await pg.$$eval('#holmiss', (x) => x.length), 0, '8-2 2026 年不顯示提示');
       S.calls.length = 0;
       await tripleNext(pg);
       eq(await h1(pg), '2027 / 03', '8-3 標題馬上跳到三個月後');
@@ -218,7 +246,8 @@ const AS = '?ym=2026-12&emp=EMP002';
       await pg.waitForTimeout(900);
       eq(loads(S, 'schedOverview'), ['2027-03'], '8-5 只去載最後那個月');
       ok(/示範03月站/.test(await bodyText(pg)), '8-6 畫出三個月後');
-      S.gasFail['2027-04'] = 'err';
+      ok(!!(await pg.$('#holmiss')), '8-7 2027 年沒資料：有提示');
+      S.gasFail['2027-04'] = 'err'; S.engFlag['2027'] = undefined;
       await pg.click('#next'); await pg.waitForTimeout(800);
       ok(!!(await pg.$('#sc-err #sc-retry')) && (await navBtns(pg)).length === 2, '8-8 失敗：錯誤加重試鈕、按鈕列還在');
       await shot(pg, '8-admin-fail');
