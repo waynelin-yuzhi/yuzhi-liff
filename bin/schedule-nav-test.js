@@ -40,7 +40,7 @@ function server() {
     if (as) o.actingFor = { empId: as, name: '示範員工' };
     return o;
   };
-  S.overview = (ym) => ({ ok: true, ym, today: '2026-12-24', emps: { EMP002: '示範員工' }, rows: S.rowsOf(ym).map((r) => Object.assign({ empId: 'EMP002', empName: '示範員工' }, r, { shortName: r.shortName + (S.rename[ym] || '') })), status: [{ empId: 'EMP002', status: S.st[ym] || '草稿', apId: '' }], holidays: {}, sites: [], changes: [], coverage: {}, notices: [], done: {}, evidence: {} });
+  S.overview = (ym) => ({ ok: true, ym, today: '2026-12-24', emps: { EMP002: '示範員工' }, rows: S.rowsOf(ym).map((r) => Object.assign({ empId: 'EMP002', empName: '示範員工' }, r, { shortName: r.shortName + (S.rename[ym] || '') })), status: [{ empId: 'EMP002', status: S.st[ym] || '草稿', apId: '' }], holidays: {}, sites: [], changes: (S.chg && S.chg[ym]) || [], coverage: {}, notices: [], done: {}, evidence: {} });
   S.move = (p) => { const rows = S.rowsOf(p.ym); const r = rows.find((x) => x.siteCode === p.siteCode && x.date === p.date && x.slot === p.slot); if (r) { r.date = p.newDate; r.slot = p.newSlot; } };
   return S;
 }
@@ -418,9 +418,11 @@ const AS = '?ym=2026-12&emp=EMP002';
       await ctx.close();
     }
     // 6c. 切回看過的月份、背景讀取還沒回來就拖班：存好之後那趟較早的讀取才回來，不可把畫面蓋回存之前
+    //     （員工自己的班表；老闆代看時讀到最新的才能改班，見 9）
     {
       const S = server(); S.moveDelay = 300;
-      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      const { ctx, pg } = await open(browser, 'schedule.html', '?ym=2026-12', S);
+      await pg.evaluate(() => { const b = document.querySelector('[data-view="month"]'); if (b) b.click(); });
       await pg.click('#next'); await pg.waitForTimeout(700);
       S.gasDelay['2026-12'] = 2500;
       await pg.click('#prev'); await pg.waitForTimeout(400);
@@ -533,6 +535,91 @@ const AS = '?ym=2026-12&emp=EMP002';
       delete S.gasFail['2027-04']; await pg.click('#sc-retry'); await pg.waitForTimeout(700);
       ok(/示範04月站/.test(await bodyText(pg)) && !(await pg.$('#sc-err')), '8-9 重試成功');
       eq(await pg.$$eval('.otabs span.on', (x) => x.map((e) => e.textContent)), ['排班'], '8-10 老闆分頁列照舊');
+      await ctx.close();
+    }
+    // 9. 畫面上是記憶裡或上一次讀到的班表：核可、退回、變更決定、改班鎖住，看得出鎖住、寫一句白話；讀到最新的自動解鎖；樣式被繞過也送不出去
+    const WAIT_T = '正在讀最新的班表，讀到才能核可或退回。', FAIL_T = '班表這次沒讀到，按重試讀到最新的才能核可或退回。';
+    const sent = (S, fns) => S.calls.filter((c) => fns.indexOf(c.fn) >= 0).length;
+    const lockNote = (pg) => pg.$eval('#declock', (e) => e.innerText).catch(() => '');
+    {
+      const S = server(); S.st['2026-12'] = '待核可'; S.chg = { '2026-12': [{ reqId: 'RQ-1', empId: 'EMP002', empName: '示範員工', apId: 'AP-1', desc: '示範12月站：12/10 上午 → 12/11 上午', reason: '客戶要求' }] };
+      S.acts.schedApprove = { resp: () => ({ ok: true, apId: 'AP-1' }) }; S.acts.schedReject = { resp: () => ({ ok: true }) }; S.acts.schedChangeDecide = { resp: () => ({ ok: true }) };
+      const { ctx, pg } = await open(browser, 'admin-schedule.html', '?ym=2026-12', S);
+      pg.on('dialog', (d) => d.accept());
+      const dis = () => pg.$$eval('[data-approve],[data-rj],[data-chg],[data-chgno],[data-rjgo],[data-chgno2]', (x) => x.map((e) => e.disabled));
+      eq(await lockNote(pg), '', '9-1 總覽：這次讀到的：不鎖');
+      ok((await dis()).length === 6 && (await dis()).every((d) => !d), '9-2 總覽：按鈕可按');
+      await pg.click('#next'); await pg.waitForTimeout(700);
+      S.gasDelay['2026-12'] = 1500;
+      await pg.click('#prev'); await pg.waitForTimeout(150);
+      ok(/示範12月站/.test(await bodyText(pg)) && !(await isStale(pg)), '9-3 總覽：切回來先用記憶畫');
+      eq(await lockNote(pg), WAIT_T, '9-4 總覽：重讀中寫明讀到才能核可或退回');
+      ok((await dis()).every((d) => d), '9-5 總覽：核可、退回、變更決定都鎖住');
+      await shot(pg, '9-admin-locked');
+      await pg.evaluate(() => document.querySelectorAll('[data-approve],[data-rjgo],[data-chg],[data-chgno2]').forEach((b) => { b.disabled = false; const ta = b.parentNode.querySelector('textarea'); if (ta) ta.value = '示範原因'; b.click(); }));
+      await pg.waitForTimeout(300);
+      eq(sent(S, ['schedApprove', 'schedReject', 'schedChangeDecide']), 0, '9-6 總覽：樣式被繞過也送不出去');
+      eq(await pg.$eval('#msg', (e) => e.textContent), WAIT_T, '9-7 總覽：按了講白為什麼不能按');
+      await pg.waitForTimeout(1600);
+      eq(await lockNote(pg), '', '9-8 總覽：讀到最新的自動解鎖');
+      ok((await dis()).every((d) => !d), '9-9 總覽：按鈕恢復可按');
+      await pg.click('#next'); await pg.waitForTimeout(700);
+      S.gasDelay['2026-12'] = 0; S.gasFail['2026-12'] = 'err';
+      await pg.click('#prev'); await pg.waitForTimeout(700);
+      ok(/示範12月站/.test(await bodyText(pg)) && !!(await pg.$('#sc-retry')), '9-10 總覽：讀失敗保留上一次、有重試');
+      eq(await lockNote(pg), FAIL_T, '9-11 總覽：讀失敗寫明按重試讀到最新的才能核可或退回');
+      ok((await dis()).every((d) => d), '9-12 總覽：讀失敗也鎖住');
+      ok(await pg.$eval('#prev', (e) => !e.disabled) && await pg.$eval('#sc-retry', (e) => !e.disabled), '9-13 總覽：切月與重試不受影響');
+      delete S.gasFail['2026-12']; await pg.click('#sc-retry'); await pg.waitForTimeout(700);
+      ok(await lockNote(pg) === '' && (await dis()).every((d) => !d), '9-14 總覽：重試讀到後解鎖');
+      await pg.click('[data-approve]'); await pg.waitForTimeout(400);
+      eq(sent(S, ['schedApprove']), 1, '9-15 總覽：解鎖後核可照常送出');
+      await ctx.close();
+    }
+    {
+      const S = server(); S.st['2026-12'] = '待核可'; S.acts.schedApprove = { resp: () => ({ ok: true, apId: 'AP-1' }) }; S.acts.schedReject = { resp: () => ({ ok: true }) };
+      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      pg.on('dialog', (d) => d.accept());
+      const dis = () => pg.$$eval('#b-approve,#b-reject,#b-rj-go', (x) => x.map((e) => e.disabled));
+      eq(await lockNote(pg), '', '9-21 代看：這次讀到的：不鎖');
+      ok((await dis()).length === 3 && (await dis()).every((d) => !d), '9-22 代看：按鈕可按');
+      await pg.click('#next'); await pg.waitForTimeout(700);
+      S.gasDelay['2026-12'] = 1500;
+      await pg.click('#prev'); await pg.waitForTimeout(150);
+      ok(/示範12月站/.test(await bodyText(pg)), '9-23 代看：切回來先用記憶畫');
+      eq(await lockNote(pg), WAIT_T, '9-24 代看：重讀中寫明讀到才能核可或退回');
+      ok((await dis()).every((d) => d), '9-25 代看：核可、退回鎖住');
+      ok(await pg.$eval('.chip[data-k]', (e) => getComputedStyle(e).pointerEvents === 'none'), '9-26 代看：月曆上的班不能點改');
+      await shot(pg, '9-as-locked');
+      await pg.evaluate(() => { ['b-approve', 'b-rj-go'].forEach((id) => { const b = document.getElementById(id); b.disabled = false; }); document.getElementById('b-rj-why').value = '示範原因'; document.getElementById('b-approve').click(); document.getElementById('b-rj-go').click(); });
+      await pg.evaluate(() => document.querySelector('.day[data-d="2026-12-10"] .chip[data-k]').click()); await pg.waitForTimeout(150);
+      const opened = !!(await pg.$('#sh-save'));
+      if (opened) { await pg.selectOption('#sh-date', '2026-12-11'); await pg.evaluate(() => document.getElementById('sh-save').click()); }
+      await pg.waitForTimeout(300);
+      eq(sent(S, ['schedApprove', 'schedReject', 'schedMove']), 0, '9-27 代看：樣式被繞過也送不出核可、退回、改班');
+      if (opened) eq(await pg.$eval('#sh-msg', (e) => e.textContent), WAIT_T, '9-28 代看：改班表單講白為什麼不能存');
+      await pg.evaluate(() => { const m = document.getElementById('mask'); if (m) m.click(); });
+      await pg.waitForTimeout(1600);
+      ok(await lockNote(pg) === '' && (await dis()).every((d) => !d), '9-29 代看：讀到最新的自動解鎖');
+      await pg.click('#next'); await pg.waitForTimeout(700);
+      S.gasDelay['2026-12'] = 0; S.gasFail['2026-12'] = 'err';
+      await pg.click('#prev'); await pg.waitForTimeout(700);
+      eq(await lockNote(pg), FAIL_T, '9-30 代看：讀失敗寫明按重試讀到最新的才能核可或退回');
+      ok((await dis()).every((d) => d) && !!(await pg.$('#sc-retry')), '9-31 代看：讀失敗鎖住、重試還在');
+      delete S.gasFail['2026-12']; await pg.click('#sc-retry'); await pg.waitForTimeout(700);
+      ok(await lockNote(pg) === '' && (await dis()).every((d) => !d), '9-32 代看：重試讀到後解鎖');
+      await pg.click('#b-approve'); await pg.waitForTimeout(400);
+      eq(sent(S, ['schedApprove']), 1, '9-33 代看：解鎖後核可照常送出');
+      await ctx.close();
+    }
+    {
+      const S = server();
+      const { ctx, pg } = await open(browser, 'schedule.html', '?ym=2026-12', S);
+      await pg.evaluate(() => { const b = document.querySelector('[data-view="month"]'); if (b) b.click(); });
+      await pg.click('#next'); await pg.waitForTimeout(700);
+      S.gasDelay['2026-12'] = 1500;
+      await pg.click('#prev'); await pg.waitForTimeout(150);
+      eq(await pg.$$eval('#declock', (x) => x.length), 0, '9-41 員工自己的班表：不套這個鎖');
       await ctx.close();
     }
   } catch (e) { fail++; console.log('FAIL 例外：' + (e && e.stack || e)); }
