@@ -122,6 +122,7 @@
     if (!LOAD_ERR || LOAD_FATAL) return LOAD_ERR;
     var base = ENG_FAIL && !(live() && FRESH) ? '班表這次沒讀到，請按重試。' : LOAD_ERR;
     if (live() && !FRESH) return base + '下面是上一次讀到的班表，不是最新。';
+    if (live() && DATA.partial) return /，請按重試。$/.test(base) ? base.replace(/，請按重試。$/, '，下面是還沒補齊的資料，代班與變更還沒補上，請按重試。') : base + '下面是還沒補齊的資料，代班與變更還沒補上。';
     return base;
   }
   function shell() { if (!$('sc-nav')) $('app').innerHTML = '<div id="sc-nav"></div><div id="sc-body"><div class="card"><div class="note">載入中…</div></div></div>'; }
@@ -320,7 +321,7 @@
     if (busySaving() || LOADING) { REFRESH_PENDING = true; return; }   // 正在讀：等那一趟回來或逾時再補一次
     var ym = YM, g = genOf(ym), of = REFRESH_ONFAIL; REFRESH_ONFAIL = null;
     var failed = function () { if (ym === YM && !LOADING) { LOAD_ERR = '重新讀取失敗，畫面可能不是最新，請按重試。'; if (of) of(); render(); } };   // 每次背景重讀失敗都留一行，不擋操作
-    api('schedMonth', { ym: ym }).then(function (r) { if (busySaving()) { REFRESH_PENDING = true; if (of && !REFRESH_ONFAIL) REFRESH_ONFAIL = of; return; } if (genOf(ym) !== g) { REFRESH_PENDING = true; if (of && !REFRESH_ONFAIL) REFRESH_ONFAIL = of; kickRefresh(); return; } if (r && r.ok && r.ym === ym) { if (ym === YM && !LOADING) { setData(r); FRESH = true; STALE = false; LOAD_ERR = ''; render(); } else CACHE[ym] = r; } else failed(); }).catch(failed);
+    api('schedMonth', { ym: ym }).then(function (r) { if (busySaving()) { REFRESH_PENDING = true; if (of && !REFRESH_ONFAIL) REFRESH_ONFAIL = of; return; } if (genOf(ym) !== g) { REFRESH_PENDING = true; if (of && !REFRESH_ONFAIL) REFRESH_ONFAIL = of; kickRefresh(); return; } if (r && r.ok && r.ym === ym) { if (ym === YM && !LOADING) { setData(r); STALE = false; LOAD_ERR = ''; render(); } else CACHE[ym] = r; } else failed(); }).catch(failed);
   }
   function doMove(x, p, force, ui) {   // 移班共用（表單、拖曳、加班、移除）：先擋規則→假日確認→先畫再排隊送出（拖完可以馬上拖下一個）；後端照順序存，最後一筆回來才對帳
     ui = ui || {}; if (!live() || p.ym !== DATA.ym) { if (ui.err) ui.err('畫面還在更新，等一下再按一次'); else msg('畫面還在更新，等一下再按一次'); return; }   // 只改畫面上這個月：別把舊月份的改動套到新月份

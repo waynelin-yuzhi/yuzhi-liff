@@ -90,6 +90,7 @@
     if (!LOAD_ERR || LOAD_FATAL) return LOAD_ERR;
     var base = ENG_FAIL && !(live() && FRESH) ? '班表這次沒讀到，請按重試。' : LOAD_ERR;
     if (live() && !FRESH) return base + '下面是上一次讀到的班表，不是最新。';
+    if (live() && LAST.partial) return /，請按重試。$/.test(base) ? base.replace(/，請按重試。$/, '，下面是還沒補齊的資料，變更申請與未排還沒補上，請按重試。') : base + '下面是還沒補齊的資料，變更申請與未排還沒補上。';
     return base;
   }
   var NOTICE = '';   // 別的月份的結果（核可、退回、併入、變更核可）：切月不清掉，按「知道了」才收；同時有幾則就一則一行
