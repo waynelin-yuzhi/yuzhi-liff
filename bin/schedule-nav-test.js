@@ -86,6 +86,7 @@ async function open(browser, page, query, S, o) {
     }
     return route.fulfill({ status: 204, body: '' });
   });
+  if (o.init) await ctx.addInitScript(o.init);
   const pg = await ctx.newPage();
   await pg.clock.setFixedTime(NOW);
   await pg.goto(BASE + 'staff/' + page + (query || ''));
@@ -162,6 +163,22 @@ const AS = '?ym=2026-12&emp=EMP002';
       ok(/網路不穩/.test(await pg.$eval('#sc-err', (e) => e.innerText)) && (await navBtns(pg)).length === 2, '4-6 連不上也講白、按鈕列還在');
       await pg.click('#prev'); await pg.waitForTimeout(50);
       ok(/示範01月站/.test(await bodyText(pg)) && !(await pg.$('#sc-err')), '4-7 從失敗的月份按上個月：記憶中的 1 月馬上出來');
+      await ctx.close();
+    }
+    // 4b. 舊系統卡住一直沒回應：時間到講白、給重試，小圈不再轉；卡住期間被擋的背景更新也會補跑；晚到的回應照樣畫上
+    for (const page of ['schedule.html', 'admin-schedule.html']) {
+      const S = server(); S.gasDelay['2027-01'] = 2500;
+      const fn = page === 'schedule.html' ? 'schedMonth' : 'schedOverview';
+      const { ctx, pg } = await open(browser, page, page === 'schedule.html' ? AS : '?ym=2026-12', S, { init: 'window.SCHED_LOAD_TIMEOUT_MS = 800;' });
+      await pg.click('#next'); await pg.waitForTimeout(500);
+      if (page === 'schedule.html') await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await pg.waitForTimeout(800);
+      ok(/讀取太久沒回應，請按重試/.test(await pg.$eval('#sc-err', (e) => e.innerText).catch(() => '')), '4b-1 ' + page + '：逾時講白');
+      eq(await pg.$$eval('#sc-st .spin', (x) => x.length), 0, '4b-2 ' + page + '：小圈停了');
+      ok(!!(await pg.$('#sc-retry')) && (await navBtns(pg)).length === 2, '4b-3 ' + page + '：有重試、按鈕列還在');
+      if (page === 'schedule.html') eq(loads(S, fn).filter((y) => y === '2027-01').length, 2, '4b-4 卡住時被擋的背景更新，逾時後補跑');
+      await pg.waitForTimeout(1800);
+      ok(/示範01月站/.test(await bodyText(pg)) && !(await pg.$('#sc-err')), '4b-5 ' + page + '：晚到的回應畫上、錯誤收掉');
       await ctx.close();
     }
     // 5. 看過的月份：先用記憶立刻畫，背景再更新一次

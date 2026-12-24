@@ -91,6 +91,7 @@
   // 引擎先畫（班表列＋狀態＋假日＋我的案場＋慣例，約 1 秒、partial）；GAS schedMonth 隨後帶代班／未排／變更申請與核可狀態校正後覆蓋。partial 期間不開放操作（第 7 塊）
   var ENGINE_SCHED = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api?action=staffSchedMonth';
   // 切月不清畫面：按鈕列固定在上面，下面先留舊的變淡；看過的月份先用記憶畫、背景再更新；連按只載最後一個月（SEQ 擋掉較早的回應）
+  var LOAD_TIMEOUT = Number(window.SCHED_LOAD_TIMEOUT_MS) || 22000;   // 舊系統卡住沒回應：時間到就講白、給重試，不讓小圈一直轉
   var CACHE = {}, SEQ = 0, STALE = true, LOADING = false, LOAD_ERR = '', LOAD_TIMER = null;
   var HOLY_KEY = 'sched_holyear', HOLY_TTL = 12 * 3600000, HOLY = {};
   try { HOLY = JSON.parse(localStorage.getItem(HOLY_KEY) || '{}') || {}; } catch (eH) { HOLY = {}; }
@@ -132,11 +133,12 @@
             setData(r); STALE = false; render();
           }).catch(function () {});
       }
+      setTimeout(function () { if (seq !== SEQ || gasBack) return; LOADING = false; LOAD_ERR = '讀取太久沒回應，請按重試。'; render(); kickRefresh(); }, LOAD_TIMEOUT);
       api('schedMonth', { ym: ym }).then(function (r) {
         gasBack = true; if (seq !== SEQ) return; LOADING = false;
         if (!r || !r.ok) { LOAD_ERR = T.errText(r); render(); kickRefresh(); return; }
         if (live() && (pendingFor(ym) || genOf(ym) !== gen0)) { REFRESH_PENDING = true; render(); kickRefresh(); return; }   // 這個月有改動還在存、或讀取送出後才改過：別用存好前的資料蓋掉，再讀一次
-        setData(r); STALE = false; render(); kickRefresh();
+        LOAD_ERR = ''; setData(r); STALE = false; render(); kickRefresh();
       }).catch(function () { gasBack = true; if (seq !== SEQ) return; LOADING = false; LOAD_ERR = '載入失敗，可能是網路不穩，請按重試。'; render(); kickRefresh(); });
     };
     if (nav) LOAD_TIMER = setTimeout(go, 250); else go();

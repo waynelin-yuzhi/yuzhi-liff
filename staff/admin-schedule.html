@@ -69,6 +69,7 @@
   // 引擎先畫（班表／狀態／假日／今日打卡／案場，約 1 秒、partial 鎖操作）；GAS schedOverview 回來帶變更申請／未排／客戶回應後覆蓋（第 7 塊）
   var ENGINE_OV = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api?action=staffSchedOverview';
   // 切月不清畫面：按鈕列固定在上面，下面先留舊的變淡；看過的月份先用記憶畫、背景再更新；連按只載最後一個月（SEQ 擋掉較早的回應）
+  var LOAD_TIMEOUT = Number(window.SCHED_LOAD_TIMEOUT_MS) || 22000;   // 舊系統卡住沒回應：時間到就講白、給重試，不讓小圈一直轉
   var CACHE = {}, SEQ = 0, STALE = true, LOADING = false, LOAD_ERR = '', LOAD_TIMER = null, LAST_YM = '';
   var HOLY_KEY = 'sched_holyear', HOLY_TTL = 12 * 3600000, HOLY = {};
   try { HOLY = JSON.parse(localStorage.getItem(HOLY_KEY) || '{}') || {}; } catch (eH) { HOLY = {}; }
@@ -106,10 +107,11 @@
             render(r, ym);
           }).catch(function () {});
       }
+      setTimeout(function () { if (seq !== SEQ || gasBack) return; LOADING = false; LOAD_ERR = '讀取太久沒回應，請按重試。'; render(); }, LOAD_TIMEOUT);
       T.api('schedOverview', { ym: ym }).then(function (r) {
         gasBack = true; if (seq !== SEQ) return; LOADING = false;
         if (!r || !r.ok) { LOAD_ERR = r && r.error === 'forbidden' ? '這頁只給 Wayne 看。' : T.errText(r); render(); return; }
-        render(r, ym);
+        LOAD_ERR = ''; render(r, ym);
       }).catch(function () { gasBack = true; if (seq !== SEQ) return; LOADING = false; LOAD_ERR = '載入失敗，可能是網路不穩，請按重試。'; render(); });
     };
     if (nav) LOAD_TIMER = setTimeout(go, 250); else go();
