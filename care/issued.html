@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+<title>養護月報</title>
+<style>
+:root{--ink:#1B1A17;--ink-60:rgba(27,26,23,.66);--ink-20:rgba(27,26,23,.18);--ink-10:rgba(27,26,23,.08);--paper:#F2EDE3;--page-bg:#EFEEE9;--card:#fff;--sage:#5F6E58;--sage-tint:#E9EDE3;--sage-deep:#4F6147;--terra:#B85A3D;--sans:"DM Sans",-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Segoe UI",system-ui,sans-serif;--serif:"Shippori Mincho","Songti TC","Noto Serif TC",serif}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{font-family:var(--sans);background:var(--page-bg);color:var(--ink);line-height:1.6;min-height:100vh}
+.top{background:var(--sage);color:#fff;padding:14px 18px;font-size:14px;letter-spacing:.06em}
+main{max-width:860px;margin:0 auto;padding:20px 14px calc(150px + env(safe-area-inset-bottom))}
+h1{font-family:var(--serif);font-weight:500;font-size:24px;line-height:1.4;overflow-wrap:anywhere}
+.sub{color:var(--ink-60);font-size:14px;margin-top:4px;overflow-wrap:anywhere;font-feature-settings:"tnum"}
+.pages{margin-top:18px}
+.page{background:var(--card);border:1px solid var(--ink-20);margin-bottom:12px;overflow:hidden}
+.page canvas{display:block;width:100%;height:100%}
+.box{background:var(--card);border:1px solid var(--ink-20);border-radius:2px;padding:28px 22px;margin-top:18px;text-align:center}
+.box svg{width:30px;height:30px;color:var(--sage);margin-bottom:10px}
+.box h2{font-family:var(--serif);font-weight:500;font-size:21px;margin-bottom:8px}
+.box p{font-size:15px;color:var(--ink-60);max-width:26em;margin:0 auto}
+.state{margin-top:14vh}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;padding:10px 26px;border:1px solid var(--sage);border-radius:2px;background:var(--sage);color:#fff;font-size:16px;font-family:inherit;cursor:pointer}
+.btn[disabled]{opacity:.5;cursor:default}
+.btn.sub-btn{background:#fff;color:var(--sage-deep)}
+.btn svg{width:20px;height:20px;margin:0;color:inherit}
+.btn:focus-visible{outline:2px solid var(--sage-deep);outline-offset:2px}
+.box .btn{margin-top:18px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid var(--ink-20);padding:12px 14px calc(12px + env(safe-area-inset-bottom));text-align:center}
+.bar .btn{width:100%;max-width:420px}
+.barmsg{font-size:14px;color:var(--terra);margin-bottom:8px}
+.foot{font-size:12px;color:var(--ink-60);text-align:center;margin-top:26px}
+.ico{fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:no-preference){.wait svg{animation:sp 1.6s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}}
+</style>
+</head>
+<body>
+<svg style="display:none" aria-hidden="true">
+  <symbol id="icon-sync" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5l2-2v6h-6l3-3"></path><path d="M20 12a8 8 0 0 1-14 5l-2 2v-6h6l-3 3"></path></symbol>
+  <symbol id="icon-alert" viewBox="0 0 24 24"><path d="M12 3L21 19H3z"></path><line x1="12" y1="10" x2="12" y2="14"></line><circle cx="12" cy="17" r="0.7" fill="currentColor" stroke="none"></circle></symbol>
+  <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"></circle><polyline points="12 7 12 12 16 14"></polyline></symbol>
+  <symbol id="icon-download" viewBox="0 0 24 24"><line x1="12" y1="3" x2="12" y2="15"></line><polyline points="6 11 12 17 18 11"></polyline><line x1="4" y1="20" x2="20" y2="20"></line></symbol>
+</svg>
+<div class="top" id="brand"></div>
+<main>
+  <section class="box state" id="state" role="status" aria-live="polite"><svg class="ico" aria-hidden="true"><use id="stIcon" href="#icon-sync"></use></svg><h2 id="stT"></h2><p id="stB"></p><button class="btn" id="stGo" type="button" hidden></button></section>
+  <section id="doc" hidden>
+    <h1 id="name"></h1><div class="sub" id="meta"></div>
+    <div class="box" id="pv" role="status" aria-live="polite"><p id="pvT"></p><button class="btn sub-btn" id="pvGo" type="button" hidden>再試一次預覽</button></div>
+    <div class="pages" id="pages"></div>
+  </section>
+  <div class="foot" id="foot"></div>
+</main>
+<div class="bar" id="bar" hidden><div class="barmsg" id="barMsg" role="status" aria-live="polite" hidden></div><button class="btn" id="dl" type="button"><svg class="ico" aria-hidden="true"><use href="#icon-download"></use></svg><span id="dlT">下載月報 PDF</span></button></div>
+<script>
+(function () {
+  'use strict';
+  var BRAND = { short: '植間設計', company: '植間設計股份有限公司' };
+  var API = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api?action=careIssuedView';
+  var PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  var PDFJS_SRI = 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e';
+  var PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  var ASK_MS = 45000, FILE_MS = 90000, MARGIN_MS = 60000, LIMIT_WAIT_S = 60;
+  var $ = function (id) { return document.getElementById(id); };
+  var query = new URLSearchParams(location.search), code = query.get('cid') || '';
+  var cur = null, busy = false, tick = 0, pdf = null, round = 0, watcher = null;
+  $('brand').textContent = BRAND.short; $('foot').textContent = BRAND.company;
+
+  function httpsUrl(u) { try { var x = new URL(String(u)); return x.protocol === 'https:' ? x.href : ''; } catch (e) { return ''; } }
+  function timed(url, opt, ms, read) {
+    var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, ms);
+    return fetch(url, Object.assign({ signal: ctl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }, opt)).then(read).finally(function () { clearTimeout(t); });
+  }
+
+  /* 只有後端明說 link_invalid 才算連結無效；沒開放、斷線、看不懂的回應都當成暫時打不開 */
+  function ask() {
+    var asked = Date.now();
+    return timed(API, { method: 'POST', body: JSON.stringify({ code: code }) }, ASK_MS, function (res) {
+      return res.json().then(function (d) {
+        if (res.status === 404 && d && d.error === 'link_invalid') return { kind: 'invalid' };
+        if (res.status === 429) return { kind: 'limited' };
+        var pv = d && httpsUrl(d.previewUrl), dl = d && httpsUrl(d.downloadUrl);
+        if (res.status !== 200 || !d || d.ok !== true || !pv || !dl) return { kind: 'later' };
+        var sec = Number(d.expiresInSec);
+        return { kind: 'ok', clientName: String(d.clientName || ''), siteName: String(d.siteName || ''), ym: String(d.ym || ''), pages: Number(d.pages) || 0, previewUrl: pv, downloadUrl: dl, until: asked + (sec > 0 ? sec * 1000 : 0) - MARGIN_MS };
+      }, function () { return { kind: res.status === 429 ? 'limited' : 'later' }; });
+    }).catch(function () { return { kind: 'later' }; });
+  }
+
+  var SAY = {
+    loading: ['icon-sync', '月報讀取中', '正在準備您的養護月報，請稍等幾秒。', ''],
+    invalid: ['icon-alert', '這個連結打不開', '連結可能不完整，或這份月報已經撤下。請直接跟我們說一聲，我們會給您新的連結。', ''],
+    withdrawn: ['icon-alert', '這份月報已經撤下', '這份月報剛剛停止提供。請直接跟我們說一聲，我們會給您新的連結。', ''],
+    limited: ['icon-clock', '開啟次數太多，請稍後再試', '請等一分鐘後再試一次。', '再試一次'],
+    later: ['icon-alert', '暫時打不開', '系統或網路暫時沒有回應，請過一會兒再試一次。', '再試一次']
+  };
+  function screen(kind) {
+    var s = SAY[kind]; clearInterval(tick); dropPreview(); cur = null;
+    $('doc').hidden = true; $('bar').hidden = true; $('state').hidden = false;
+    $('state').className = 'box state' + (kind === 'loading' ? ' wait' : ''); $('state').setAttribute('data-kind', kind);
+    $('stIcon').setAttribute('href', '#' + s[0]); $('stT').textContent = s[1]; $('stB').textContent = s[2];
+    $('stGo').hidden = !s[3]; $('stGo').textContent = s[3]; $('stGo').disabled = false; document.title = '養護月報｜' + BRAND.short;
+    if (kind !== 'limited') return;
+    var end = Date.now() + LIMIT_WAIT_S * 1000;
+    var step = function () { var left = Math.ceil((end - Date.now()) / 1000); $('stGo').disabled = left > 0; $('stGo').textContent = left > 0 ? left + ' 秒後可以再試' : s[3]; if (left <= 0) clearInterval(tick); };
+    step(); tick = setInterval(step, 1000);
+  }
+  function open() {
+    if (busy) return; if (!code) { screen('invalid'); return; }
+    busy = true; screen('loading');
+    ask().then(function (r) { busy = false; if (r.kind !== 'ok') { screen(r.kind); return; } cur = r; show(); });
+  }
+  function show() {
+    var m = /^(\d{4})-(\d{2})$/.exec(cur.ym), month = m ? m[1] + ' 年 ' + Number(m[2]) + ' 月' : '';
+    $('state').hidden = true; $('state').removeAttribute('data-kind'); $('doc').hidden = false; $('bar').hidden = false; barMsg('');
+    $('name').textContent = cur.clientName || '養護月報';
+    $('meta').textContent = [cur.siteName, month + '養護月報', cur.pages ? '共 ' + cur.pages + ' 頁' : ''].filter(Boolean).join('　');
+    document.title = month + '養護月報｜' + BRAND.short;
+    preview();
+  }
+
+  function lib() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    return new Promise(function (yes, no) {
+      var s = document.createElement('script'); s.src = PDFJS; s.integrity = PDFJS_SRI; s.crossOrigin = 'anonymous'; s.referrerPolicy = 'no-referrer';
+      var t = setTimeout(function () { no(new Error('lib')); }, 20000);
+      s.onload = function () { clearTimeout(t); window.pdfjsLib ? yes(window.pdfjsLib) : no(new Error('lib')); }; s.onerror = function () { clearTimeout(t); s.remove(); no(new Error('lib')); };
+      document.head.appendChild(s);
+    });
+  }
+  function dropPreview() {
+    round++; if (watcher) { watcher.disconnect(); watcher = null; } if (pdf) { try { pdf.destroy(); } catch (e) { } pdf = null; }
+    $('pages').textContent = '';
+  }
+  function pvSay(text, again) { $('pv').hidden = !text; $('pvT').textContent = text; $('pvGo').hidden = !again; }
+  function preview() {
+    dropPreview(); var mine = round, url = cur.previewUrl; pvSay('預覽準備中，也可以直接按下方下載。', false);
+    Promise.all([lib(), timed(url, {}, FILE_MS, function (r) { if (!r.ok) throw new Error('file'); return r.arrayBuffer(); })]).then(function (x) {
+      if (mine !== round) return;
+      x[0].GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+      /* isEvalSupported 要關：這一版 pdf.js 開著時，特製字型可以執行程式 */
+      return x[0].getDocument({ data: new Uint8Array(x[1]), isEvalSupported: false, verbosity: 0 }).promise.then(function (p) {
+        if (mine !== round) { p.destroy(); return; }
+        pdf = p; return p.getPage(1).then(function (first) { if (mine === round) lay(p, first, mine); });
+      });
+    }).catch(function () { if (mine === round) { dropPreview(); pvSay('這裡暫時畫不出預覽，請按下方下載來看。', true); } });
+  }
+  /* 頁數多時手機記憶體不夠，只畫看得到附近的幾頁，離開畫面就收掉 */
+  function lay(p, first, mine) {
+    pvSay('', false); var v = first.getViewport({ scale: 1 }), box = $('pages');
+    watcher = new IntersectionObserver(function (es) { es.forEach(function (e) { e.isIntersecting ? paint(p, e.target, mine) : wipe(e.target); }); }, { rootMargin: '900px 0px' });
+    for (var n = 1; n <= p.numPages; n++) {
+      var d = document.createElement('div'); d.className = 'page'; d.setAttribute('role', 'img'); d.setAttribute('aria-label', '第 ' + n + ' 頁'); d.dataset.n = n; d.style.aspectRatio = v.width + ' / ' + v.height; box.appendChild(d); watcher.observe(d);
+    }
+  }
+  function wipe(d) { d.dataset.on = ''; var c = d.querySelector('canvas'); if (c) { c.width = c.height = 0; c.remove(); } }
+  function paint(p, d, mine) {
+    if (d.dataset.on) return; d.dataset.on = '1';
+    p.getPage(Number(d.dataset.n)).then(function (pg) {
+      if (mine !== round || !d.dataset.on) return;
+      var v0 = pg.getViewport({ scale: 1 }); d.style.aspectRatio = v0.width + ' / ' + v0.height;
+      var v = pg.getViewport({ scale: d.clientWidth / v0.width * Math.min(window.devicePixelRatio || 1, 2) }), c = document.createElement('canvas');
+      c.width = Math.floor(v.width); c.height = Math.floor(v.height);
+      return pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise.then(function () { if (mine === round && d.dataset.on && !d.querySelector('canvas')) d.appendChild(c); });
+    }).catch(function () { if (mine === round) { dropPreview(); pvSay('這裡暫時畫不出預覽，請按下方下載來看。', true); } });
+  }
+
+  function barMsg(t) { $('barMsg').textContent = t; $('barMsg').hidden = !t; }
+  function fresh() {
+    if (cur && Date.now() < cur.until) return Promise.resolve('ok');
+    return ask().then(function (r) { if (r.kind === 'ok') cur = r; return r.kind; });
+  }
+  function withFresh(btn, then) {
+    if (busy || !cur) return; busy = true; btn.disabled = true; barMsg('');
+    fresh().then(function (kind) {
+      busy = false; btn.disabled = false;
+      if (kind === 'ok') { then(); return; }
+      if (kind === 'invalid') { screen('withdrawn'); return; }
+      barMsg(kind === 'limited' ? '開啟次數太多，請一分鐘後再按一次。' : '暫時拿不到檔案，請過一會兒再按一次。');
+    });
+  }
+  $('dl').onclick = function () {
+    /* LINE 內建瀏覽器不能存檔，改用手機的瀏覽器開同一頁 */
+    if (/\bLine\//i.test(navigator.userAgent) && query.get('openExternalBrowser') !== '1') { query.set('openExternalBrowser', '1'); location.href = location.pathname + '?' + query.toString(); return; }
+    withFresh($('dl'), function () { location.href = cur.downloadUrl; barMsg(''); });
+  };
+  $('pvGo').onclick = function () { withFresh($('pvGo'), preview); };
+  $('stGo').onclick = open;
+  open();
+})();
+</script>
+</body>
+</html>
