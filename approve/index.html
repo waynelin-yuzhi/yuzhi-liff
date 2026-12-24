@@ -174,6 +174,7 @@ form.busy button{opacity:.5;pointer-events:none;}
 .rc-flash.bad{background:#FBEDE8;border-color:#E3C6C1;color:#8A3B24;}
 .rc-flash button{font-family:inherit;font-size:12.5px;margin-left:6px;border:1px solid #C9A49A;background:#fff;color:#8A3B24;border-radius:6px;padding:2px 10px;}
 .rc-note{font-size:12.5px;color:#8A8F86;line-height:1.6;margin:0 0 10px;}
+.means{background:#F2EDE3;border:1px solid #E2D9C6;border-radius:10px;padding:10px 12px;font-size:13.5px;line-height:1.65;color:#3B3A36;margin:12px 0 10px;}.means b{color:#4F6147;font-weight:600;}
 details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-top:6px;}
 </style>
 </head>
@@ -322,6 +323,9 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     return { list: list, add: add, update: update, remove: remove, shown: shown, judge: judge, sig: sig, start: start, hide: function (id) { opt.hide = id || ''; draw(); } };
   }
   var SENTLOG = sentLog(GW, esc);
+  // 收件匣只認 20 分鐘內的 t：在按下去的當下才算，頁面開著放久了再按也能直接開那位
+  function inboxUrl(cid) { return INBOX + '?cid=' + encodeURIComponent(String(cid || '')) + '&t=' + Date.now() + '&openExternalBrowser=1'; }
+  document.addEventListener('click', function (ev) { var a = ev.target && ev.target.closest ? ev.target.closest('a.js-inbox') : null; if (a) a.href = inboxUrl(a.getAttribute('data-cid')); }, true);
   var gasPage = GAS + '?page=approve&h=' + encodeURIComponent(h);
   document.getElementById('gasLink').href = gasPage;
   var msg = function (t, d) { app.innerHTML = '<div class="title">' + esc(t) + '</div><div class="note">' + esc(d) + '</div><a class="btn-home ghost" href="' + esc(gasPage) + '" target="_top">用備用頁面開</a>'; };
@@ -637,7 +641,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     (Array.isArray(pl.alertLines) ? pl.alertLines : []).forEach(function (al) { al = String(al == null ? '' : al).trim(); if (al) html += '<div class="alert-line">' + esc(al) + '</div>'; });
     if (pl.brief) html += '<div class="brief">' + esc(pl.brief) + '</div>';
     if (pl.previewImages && pl.previewImages.length) { pvInit(pl.previewImages); html += '<div id="ph-preview" class="pvgrid"' + (DK ? ' style="display:none;"' : '') + '>' + pvTilesHtml() + '</div>'; }
-    if (pl.lineReplyTo && status === '待核可') html += '<div class="note" style="margin:6px 0 10px;"><a style="color:#5F6E58;font-size:14px;" href="' + esc(INBOX + '?cid=' + pl.lineReplyTo + '&t=' + Date.now() + '&openExternalBrowser=1') + '" target="_top">到對話收件匣處理這位（看整段對話、改稿、給意見、排程）</a></div>';
+    if (pl.lineReplyTo && status === '待核可') html += '<div class="note" style="margin:6px 0 10px;"><a class="js-inbox" data-cid="' + esc(pl.lineReplyTo) + '" style="color:#5F6E58;font-size:14px;" href="' + esc(inboxUrl(pl.lineReplyTo)) + '" target="_top">到對話收件匣處理這位（看整段對話、改稿、給意見、排程）</a></div>';
     html += '<div id="ph-conv" class="ph' + (status === '待核可' && pl.lineReplyTo ? ' loading' : '') + '">' + (status === '待核可' && pl.lineReplyTo ? '最近對話載入中…' : '') + '</div>';
     html += '<div id="ph-media" class="ph"></div>';
     if (status !== '待核可') {
@@ -646,7 +650,10 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
       else if (pl.text) html += '<div class="textbox">' + linkify(esc(pl.text)) + '</div>';
     }
     if (status === '待核可') {
-      var confirmMsg = isPub ? '確定核可並發佈？（照頁面上的文案與排程時間）' : (pl.lineReplyTo ? '確定核可？定案文字會自動回覆給客戶。' : '確定核可？');
+      var sysCard = !isPub && !DK && type === 'generic' && !pl.lineReplyTo;
+      var toolHref = sysCard ? toolDirect(pl.toolUrl) : '';
+      var meansTxt = sysCard ? approveMeans(pl, toolHref) : '';
+      var confirmMsg = isPub ? '確定核可並發佈？（照頁面上的文案與排程時間）' : (pl.lineReplyTo ? '確定核可？定案文字會自動回覆給客戶。' : (meansTxt ? '確定核可？' + meansTxt : '確定核可？'));
       if (DK) html += detailSlot(pl);   // 放在核可表單外面：更正欄位按 Enter 不會變成按核可
       html += formHead();
       if (isPub) {
@@ -658,18 +665,21 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
       } else {
         if (pl.fileLines && pl.fileLines.length) html += '<div class="editbox"><div class="schedlabel">附件連結（點開看內容）</div>' + pl.fileLines.map(function (l) { return '<div class="note">' + linkify(esc(l)) + '</div>'; }).join('') + '</div>';
         if (DK) html += '<input type="hidden" name="detailVer" id="detailVer" value="">';   // 單據類卡：改卡片文字不會改到入庫資料，不給文字框；核可帶明細版本、主系統比對一致才入庫
+        else if (sysCard) html += (pl.text ? '<div class="textbox">' + linkify(esc(pl.text)) + '</div>' : '') + hidden('text', pl.text || '');   // 系統通知卡（沒有收件人）：整段攤開、連結變按鈕；改字不會改到任何東西，所以不給編輯框
         else html += '<div class="editbox"><div class="schedlabel">內容（可直接修改、核可以此版本為準）</div><textarea name="text" style="min-height:140px;">' + esc(pl.text || '') + '</textarea></div>';
         if (pl.lineReplyTo) { var reqAtC = pl.publishAt || ''; html += '<div class="schedbox"><div class="schedlabel">指定發送時間（留空＝核可後立即發送）' + (reqAtC ? '<span class="schedhint">投稿方建議 ' + esc(reqAtC) + '（已預填、可改可清）</span>' : '') + '</div><input type="datetime-local" name="publishAt" value="' + esc(reqAtC ? reqAtC.replace(' ', 'T') : '') + '"></div>'; }
       }
       html += choicesHtml(pl);
       html += '<div id="ph-attach" class="ph loading">附掛項目載入中…</div>';
+      if (meansTxt) html += '<div class="means"><b>按核可代表什麼：</b>' + esc(meansTxt) + '</div>';
       html += '<button class="btn-main" type="submit" name="decision" value="approve" id="btnApprove" disabled data-confirm="' + esc(confirmMsg) + '">' + (isPub ? '核可並發佈' : '核可') + '<span id="approveHint" style="display:block;font-size:11px;font-weight:400;letter-spacing:0;opacity:.85;">附掛項目載入後才能核可</span></button>';
       if (!isPub) html += '<div id="ph-cal" class="ph"></div>';
       if (!isPub && !pl.reviewUrl) html += pl.lineReplyTo
         ? '<button class="btn-tune" type="submit" name="decision" value="skip" data-confirm="確認你已自己回覆過這位客戶？此件將不發送、收件匣標為已處理。">已自行回覆、略過此件<span>系統擬稿前你已在 LINE 回過的情況用；客戶有新訊息會再進巡邏</span></button>'
         : '<button class="btn-tune" type="submit" name="decision" value="skip" data-confirm="確認你已自己處理過這件？此件將不發送、直接歸檔。">已自行處理、歸檔此件<span>你已在 OA 自己發過／處理過的情況用；投稿方會收到通知</span></button>';
       if (type === 'reels') html += '<button class="btn-tune" type="submit" name="decision" value="tune">儲存修改並開工作台<span>四步調整：分鏡／字幕／風格／發佈</span></button>';
-      if (pl.toolUrl) html += '<button class="btn-tune" type="submit" name="decision" value="tool">' + esc(pl.toolLabel || '開排刀台') + '<span>' + esc(pl.toolSubLabel || '調剪輯順序與每刀長度（調完送出、原件自動退回重出）') + '</span></button>';
+      if (toolHref) html += '<a class="btn-tune" href="' + esc(toolHref) + '" target="_blank" rel="noopener">' + esc(pl.toolLabel || '開處理頁') + '<span>' + esc(pl.toolSubLabel || '另開新分頁，這張卡留著') + '</span></a>';   // 系統通知卡沒有要存的修改：直接開工具頁，不繞舊系統轉場頁（手機多帳號時轉場頁常是白畫面）
+      else if (pl.toolUrl) html += '<button class="btn-tune" type="submit" name="decision" value="tool">' + esc(pl.toolLabel || '開排刀台') + '<span>' + esc(pl.toolSubLabel || '調剪輯順序與每刀長度（調完送出、原件自動退回重出）') + '</span></button>';
       html += '<details><summary>需要調整？退回給 ' + esc(from) + '</summary><select name="reasonKind"><option value="">退回類型</option><option>語氣</option><option>事實錯</option><option>不該回</option><option>金額</option></select><textarea name="reason" placeholder="退回原因（會回到協作板通知投稿方）"></textarea><button class="btn-ghost" type="submit" name="decision" value="reject" data-confirm="確定退回？">退回</button></details></form>';
     } else if (status === '已排程') {
       html += '<div class="note">已排程：<b>' + esc(it.publishAt || '') + '</b> 自動發佈（時間到系統自己跑、完成後 LINE 通知你）。</div>';
@@ -722,6 +732,18 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     u.searchParams.set('authuser', em);
     return u.href;
   }
+  // 工具頁直連：只收 https；後台內部頁補上公司網域與帳號
+  function toolDirect(raw) {
+    var u = null; try { u = new URL(String(raw || '')); } catch (eT) { return ''; }
+    if (u.protocol !== 'https:') return '';
+    return goFix(u.href, sessionEmail());
+  }
+  // 系統通知卡按核可的意思，用卡上實際有的設定判斷（沒設定執行動作的卡，核可就只是收掉）
+  function approveMeans(pl, toolHref) {
+    var hasAct = !!(pl.execAction || pl.onApprove || pl.surveyGate || (pl.cards || []).length || (pl.quoteNos || []).length || (pl.proposalIds || []).length || (pl.imageFileIds || []).length);
+    if (hasAct) return '';
+    return '這張卡沒有設定核可後要自動做的事，按核可代表你看過了，卡片就會收掉，不會動到錢或資料。' + (toolHref ? '要實際處理請按下面的「' + String(pl.toolLabel || '開處理頁') + '」。' : '');
+  }
   function sessionEmail() { try { var s0 = JSON.parse(localStorage.getItem(SB_KEY) || 'null'); return String((s0 && s0.user && s0.user.email) || ''); } catch (eM) { return ''; } }
   function skipIds() { var o = {}; o[CUR.id] = 1; SENTLOG.list().forEach(function (r) { o[r.id] = 1; }); return o; }
   function findNext() {
@@ -732,7 +754,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
       .then(function (r) { return r.json(); })
       .then(function (d) {
         if (!d || !d.ok || !Array.isArray(d.pending)) return null;
-        var skip = skipIds(), left = d.pending.filter(function (x) { return x && x.status === '待核可' && !skip[x.id]; });
+        var skip = skipIds(), left = d.pending.filter(function (x) { var k = x && x.health && x.health.kind; return x && x.status === '待核可' && !skip[x.id] && k !== 'ghost' && k !== 'test'; });   // 打不開的卡與測試件不排進「下一張」
         if (!left.length) return { none: true };
         var u = null; try { u = new URL(String(left[0].goUrl || '')); } catch (eU) { u = null; }
         if (!u || u.protocol !== 'https:' || u.hostname !== 'script.google.com') return null;
