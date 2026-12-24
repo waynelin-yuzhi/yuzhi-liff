@@ -607,11 +607,12 @@ const AS = '?ym=2026-12&emp=EMP002';
       await shot(pg, '9-as-locked');
       await pg.evaluate(() => { ['b-approve', 'b-rj-go'].forEach((id) => { const b = document.getElementById(id); b.disabled = false; }); document.getElementById('b-rj-why').value = '示範原因'; document.getElementById('b-approve').click(); document.getElementById('b-rj-go').click(); });
       await pg.evaluate(() => document.querySelector('.day[data-d="2026-12-10"] .chip[data-k]').click()); await pg.waitForTimeout(150);
-      const opened = !!(await pg.$('#sh-save'));
-      if (opened) { await pg.selectOption('#sh-date', '2026-12-11'); await pg.evaluate(() => document.getElementById('sh-save').click()); }
+      ok(!(await pg.$('#sh-save')), '9-28 代看：鎖住時點班不開改班表單');
+      eq(await pg.$eval('#msg', (e) => e.textContent), WAIT_T, '9-28b 代看：點班講白為什麼不能改');
+      await pg.evaluate(() => document.querySelector('.day[data-d="2026-12-15"]').click()); await pg.waitForTimeout(150);
+      ok(!(await pg.$('#ad-save')) && !(await pg.$('#sheet.on')), '9-28c 代看：鎖住時點空白日不開加班表單');
       await pg.waitForTimeout(300);
       eq(sent(S, ['schedApprove', 'schedReject', 'schedMove']), 0, '9-27 代看：樣式被繞過也送不出核可、退回、改班');
-      if (opened) eq(await pg.$eval('#sh-msg', (e) => e.textContent), WAIT_T, '9-28 代看：改班表單講白為什麼不能存');
       await pg.evaluate(() => { const m = document.getElementById('mask'); if (m) m.click(); });
       await pg.waitForTimeout(1600);
       ok(await lockNote(pg) === '' && (await dis()).every((d) => !d), '9-29 代看：讀到最新的自動解鎖');

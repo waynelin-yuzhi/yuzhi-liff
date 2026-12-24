@@ -495,7 +495,7 @@
     }).catch(fail);
   }
   function openSheet(x) {
-    if (!x) return; var approved = DATA.status === '已核可', locked = !!x.pendingChange;
+    if (!x || decBlocked()) return; var approved = DATA.status === '已核可', locked = !!x.pendingChange;
     var days = daysOf(YM);
     var hbE = (DATA.habits || {})[String(x.siteCode || '').toUpperCase()];
     var h = '<div class="small" style="margin-bottom:8px"><b>' + esc(x.shortName) + '</b>　' + esc(md(x.date)) + '（' + WD[wdOf(x.date) - 1] + '）' + esc(x.slot) + ' 第 ' + x.order + ' 站' + ((hbE && hbE.n >= 4 && !x.fixedStart && hbE.slot !== x.slot) ? '<br><span style="color:#8C3B25">這家過去 ' + hbE.n + ' 次都是' + esc(hbE.slot + hbE.about) + '到，班表排' + esc(x.slot) + '</span>' : '') + (x.holiday ? '<br><span style="color:#8C3B25">這天是 ' + esc(x.holiday) + (String(x.note || '').indexOf('照排') >= 0 ? '，已確認照排' : '，請移到別天') + '</span>' : '') + (x.fixedStart ? '<br>客戶指定 ' + esc(x.fixedStart) + ' 開始（固定' + (parseInt(x.fixedStart, 10) < 12 ? '上午' : '下午') + '第 1 站）' : '') + (x.noDays && x.noDays.length ? '<br>不可排週' + x.noDays.map(function (n) { return WD[n - 1]; }).join('、') : '') + '</div>';
@@ -522,6 +522,7 @@
     $('sh-remove').onclick = function (ev) { ev.preventDefault(); var rq = { ym: YM, siteCode: x.siteCode, date: x.date, slot: x.slot, remove: '1' }; if (approved) { var rs2 = String(($('sh-reason') || {}).value || '').trim(); if (!rs2 && !AS) { $('sh-msg').textContent = '請先在上面寫原因，再按這裡送出申請'; return; } if (!confirm(AS ? ('這個月不跑 ' + x.shortName + '？會立即生效') : ('申請這個月不跑 ' + x.shortName + '？Wayne 核可後才生效'))) return; rq.reason = rs2; } else if (!confirm('這個月不排 ' + x.shortName + '？（下個月照慣例排時會回來）')) return; doMove(x, rq, false, { err: function (t) { $('sh-msg').textContent = t; }, busy: function () { $('sh-msg').textContent = AS ? '套用中…' : '送出申請中…'; } }); };
   }
   function openAdd(ds, pre) {
+    if (decBlocked()) return;
     var sites = DATA.mySites || [];
     var hh = DATA.holidays[ds];
     var h = '<div class="small" style="margin-bottom:8px"><b>' + esc(md(ds)) + '（' + WD[wdOf(ds) - 1] + '）</b> 加一個班' + (hh && hh.kind !== '補班' ? '<br><span style="color:#8C3B25">這天是 ' + esc(hh.name) + '</span>' : '') + '</div>'
