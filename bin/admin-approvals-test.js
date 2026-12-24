@@ -257,6 +257,18 @@ const hrefs = (pg, id) => pg.evaluate((i) => Array.prototype.map.call(document.q
     ok(L.scheduleUrlOk(LF + 'schedule.html?ym=2026-12&emp=E1') !== '' && L.scheduleUrlOk(PG + 'staff/schedule.html?ym=2026-12') !== '', '14-21 排班頁兩種寫法都收');
     ok(L.scheduleUrlOk(LF + 'admin-schedule.html') === '' && L.scheduleUrlOk(PG + 'staff/schedule.html?next=' + EV) === '', '14-22 排班頁以外或參數包網址不收');
     ok(L.toolLabelOk('開薪資頁') === '開薪資頁' && L.toolLabelOk('核可不會動到錢') === '', '14-23 按鈕字只用已知清單');
+
+    // 15 系統存進 Drive 的檔（客戶用印回傳、賀卡成品）照舊開得了；Drive 只收單一檔案的檢視頁
+    const DV = 'https://drive.google.com/file/d/1AbC_d-9xYz/view';
+    ok(L.appLinkOk(DV + '?openExternalBrowser=1') === DV + '?openExternalBrowser=1', '15-1 用印回傳檔的檢視頁照收');
+    ok(L.appLinkOk(DV + '?usp=drivesdk') === DV + '?usp=drivesdk', '15-2 賀卡成品的檢視頁照收');
+    ok(L.toolLabelOk('看回傳檔') === '看回傳檔' && L.toolLabelOk('開 PNG 成品') === '開 PNG 成品', '15-3 兩張卡的按鈕字在清單裡');
+    const dno = [
+      [DV + '?openExternalBrowser=1&next=' + EV, '15-4 Drive 多帶別的參數'], [DV + '#x', '15-5 Drive 帶 # 後面'], ['https://drive.google.com/drive/folders/1AbC', '15-6 Drive 資料夾'],
+      ['https://drive.google.com/file/d/1AbC/edit', '15-7 Drive 編輯頁'], ['https://drive.google.com/uc?id=1AbC&export=download', '15-8 Drive 下載網址'], ['https://drive.google.com.evil.example.com/file/d/1AbC/view', '15-9 假冒網域'],
+      ['https://docs.google.com/document/d/1AbC/edit', '15-10 其他 Google 服務'], [DV + '?h=abc', '15-11 Drive 帶通行碼'],
+    ];
+    for (const [u, m] of dno) ok(L.appLinkOk(u) === '' && L.appLinkPlace(u) === '', m + '：' + u);
   } finally { await browser.close(); }
   console.log((fail ? 'FAIL' : 'OK') + '  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);

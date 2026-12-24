@@ -146,6 +146,21 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
     ok(/^開處理頁/.test(await page.$eval('a.btn-tune[target=_blank]', (b) => b.innerText).catch(() => '')), '8-10 直連的工具鈕也一樣');
     await ctx.close();
 
+    // 8b 客戶用印回傳卡：工具鈕連到 Drive 的回傳檔，要照舊開得了、不寫擋下
+    const DVU = 'https://drive.google.com/file/d/1AbC_d-9xYz/view?openExternalBrowser=1';
+    ({ ctx, page, st } = await open(browser, { session: true, item: item({ from: '系統', payload: { text: '先點下方按鈕看回傳檔，確認有蓋章再核可。', toolUrl: DVU, toolLabel: '看回傳檔', toolSubLabel: '確認有蓋章再回來核可', execAction: 'demoAction', execArgs: { no: 'Q1' } } }) }));
+    const dv = await page.$eval('a.btn-tune[target=_blank]', (a) => [a.innerText, a.getAttribute('href')]).catch(() => ['', '']);
+    ok(/^看回傳檔/.test(dv[0]) && dv[1] === DVU, '8b-1 用印回傳卡照舊開得了回傳檔：' + JSON.stringify(dv));
+    ok(!(await page.$('#toolBlocked')), '8b-2 不寫擋下');
+    ok(!(await page.$('button[name=decision][value=tool]')), '8b-3 不經轉場頁（不接通行碼）');
+    await ctx.close();
+    ({ ctx, page, st } = await open(browser, { session: true, item: item({ from: '助理', payload: { text: 'x', heroUrl: 'https://lh3.googleusercontent.com/d/1AbC=s1200', toolUrl: 'https://drive.google.com/file/d/1AbC/view?usp=drivesdk', toolLabel: '開 PNG 成品' } }) }));
+    ok(/^開 PNG 成品/.test(await page.$eval('a.btn-tune[target=_blank]', (a) => a.innerText).catch(() => '')) && !(await page.$('#toolBlocked')), '8b-4 賀卡成品鈕照舊開得了');
+    await ctx.close();
+    ({ ctx, page, st } = await open(browser, { session: true, item: item({ payload: { text: 'x', toolUrl: 'https://drive.google.com/drive/folders/1AbC', toolLabel: '看回傳檔' } }) }));
+    ok(!(await page.$('a.btn-tune[target=_blank]')) && !!(await page.$('#toolBlocked')), '8b-5 Drive 的資料夾不收');
+    await ctx.close();
+
     // 6 下一張待核可：跳過打不開的卡與測試件
     const go = (id) => 'https://script.google.com/macros/s/X/exec?page=go&id=' + id;
     ({ ctx, page, st } = await open(browser, { session: true, wait: 1500, item: item({ status: '已核可', decidedAt: '2026-12-24 09:00' }), list: { ok: true, pending: [
