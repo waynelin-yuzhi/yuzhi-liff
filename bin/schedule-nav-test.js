@@ -66,6 +66,7 @@ async function open(browser, page, query, S, o) {
       if (action === 'staffCall' && b.fn === 'schedMove') {
         const p = b.params; S.calls.push({ where: 'engine', fn: 'schedMove', ym: p.ym, p });
         if (S.moveDelay) await wait(S.moveDelay);
+        if (S.moveFail) return J(Object.assign({ ok: false }, S.moveFail));
         S.move(p); return J({ ok: true, view: S.month(p.ym, p.asEmp) });
       }
       return J({ ok: false, error: 'fn_not_allowed' });
@@ -245,6 +246,24 @@ const AS = '?ym=2026-12&emp=EMP002';
       await pg.waitForTimeout(1200);
       eq(loads(S, 'schedMonth').length, n0 + 1, '6d-2 那趟回來後補一次更新');
       ok(/示範12月站（後）/.test(await bodyText(pg)), '6d-3 補的那次畫上去');
+      await ctx.close();
+    }
+    // 6e. 存到一半切到別的月份，那筆最後沒存到：馬上講是哪個月，切月也不會被清掉，按「知道了」才收
+    for (const [name, fail] of [['找不到', { error: 'not_found', detail: '找不到這個班' }], ['規則', { error: 'rule', detail: '客戶不可排週二' }]]) {
+      const S = server(); S.moveDelay = 800; S.moveFail = fail;
+      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      await pg.click('.day[data-d="2026-12-10"] .chip[data-k]'); await pg.waitForTimeout(150);
+      await pg.selectOption('#sh-date', '2026-12-15'); await pg.click('#sh-save'); await pg.waitForTimeout(50);
+      await pg.click('#next'); await pg.waitForTimeout(1300);
+      const note = () => pg.$eval('#sc-notice', (e) => e.innerText).catch(() => '');
+      ok(/12 月那筆沒存到（/.test(await note()) && (await note()).indexOf(fail.detail) >= 0 && /請回到 12 月確認/.test(await note()), '6e-1 ' + name + '：在 1 月馬上看到 12 月那筆沒存到與原因');
+      await pg.click('#next'); await pg.waitForTimeout(400);
+      ok(/12 月那筆沒存到/.test(await note()), '6e-2 ' + name + '：再切月通知還在');
+      eq(await h1(pg), '2027 / 02', '6e-3 ' + name + '：畫面停在員工切到的月份');
+      await pg.click('#sc-notice-ok'); await pg.waitForTimeout(50);
+      eq(await pg.$$eval('#sc-notice', (x) => x.length), 0, '6e-4 ' + name + '：按知道了才收');
+      await pg.click('#prev'); await pg.waitForTimeout(80); await pg.click('#prev'); await pg.waitForTimeout(900);
+      ok(await pg.$eval('.day[data-d="2026-12-10"]', (e) => /示範12月站/.test(e.innerText)), '6e-5 ' + name + '：回到 12 月是後台的樣子（班在 10 號）');
       await ctx.close();
     }
     // 7. 假日表缺年份提示：沒資料顯示、舊系統回來不會把它弄掉、有資料不顯示；老闆代看同一支手機也看得到
