@@ -18,7 +18,7 @@ function ok(c, m) { if (c) pass++; else { fail++; console.log('FAIL ' + m); } }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const PAY_TEXT = '示範月份 薪資待核發 1 人，另 4 人已核發\n明細：https://example.com/detail\n按核可＝這批金額你已看過；核發與匯款請在薪資頁自己按';
-const item = (o) => Object.assign({ id: 'AP-9301', title: '示範月份 薪資待核發', status: '待核可', type: 'generic', from: '薪資', ts: '2026-12-10 10:04',
+const item = (o) => Object.assign({ id: 'AP-9301', title: '示範月份 薪資待核發', status: '待核可', type: 'generic', from: '薪資', ts: '2026-12-10 10:04', viewOnly: true,
   payload: { text: PAY_TEXT, toolUrl: GI + '?page=payroll', toolLabel: '開薪資頁', toolSubLabel: '核發與匯款在薪資頁按' }, result: {} }, o || {});
 const frags = { ok: true, id: 'AP-9301', status: '待核可', fp: 'fp1234', serverVersion: 'v-test', fragments: { stage: '', media: '', conv: '', attach: '', calendar: '' } };
 
@@ -189,6 +189,17 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
     ok(!(await page.$('.means')), '7-13 附掛區有勾選欄位：拿掉只代表看過');
     ok((await page.$eval('#btnApprove', (b) => b.getAttribute('data-confirm'))).indexOf('不會動到錢或資料') < 0, '7-14 確認視窗也拿掉');
     await ctx.close();
+    // 10 「只代表看過」還要新平台標明是系統自己投的卡；人或 AI 助理投的卡照實寫會通知投稿方
+    for (const [o, m] of [[{ from: '總管', viewOnly: undefined }, '10-1 助理投、帶工具頁'], [{ from: '薪資', viewOnly: undefined }, '10-2 新平台沒標明']]) {
+      ({ ctx, page, st } = await open(browser, { session: true, item: item(Object.assign({ payload: { text: 'x', toolUrl: GI + '?page=payroll', toolLabel: '開薪資頁' } }, o)) }));
+      const mt = (await page.$eval('.means', (e) => e.innerText).catch(() => '')) || '';
+      const cf = (await page.$eval('#btnApprove', (b) => b.getAttribute('data-confirm')).catch(() => '')) || '';
+      ok(mt.indexOf('不會動到錢或資料') < 0 && mt.indexOf('核可後會通知投稿方照這個版本去做後續') >= 0, m + '：照實寫會通知投稿方：' + mt);
+      ok(cf.indexOf('不會動到錢或資料') < 0 && cf.indexOf('通知投稿方') >= 0, m + '：確認視窗同一句');
+      ok(!!(await page.$('a.btn-tune[target=_blank]')), m + '：工具鈕照舊');
+      await ctx.close();
+    }
+
     // 9 排班審核頁：過了白名單才跳轉，沒過不跳並講白話
     const rv = (u) => item({ from: '員工排班', payload: { text: 'x', reviewUrl: u, reviewLabel: '看月曆審核' } });
     for (const [u, m] of [['https://script.google.com/macros/s/OTHER/exec?page=evil', '9-1 別人的舊系統部署'], ['https://evil.example.com/schedule.html', '9-2 別人的網址'], ['https://liff.line.me/1234567890-Other/schedule.html', '9-3 別的 LIFF'], ['https://waynelin-yuzhi.github.io/yuzhi-liff/pdf-view.html?src=' + encodeURIComponent('https://evil.example.com/x'), '9-4 本站的預覽頁'], ['https://waynelin-yuzhi.github.io/yuzhi-liff/staff/schedule.html?next=' + encodeURIComponent('https://evil.example.com/'), '9-5 排班頁參數包外部網址']]) {

@@ -656,8 +656,9 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
       var toolViaGas = !toolHref && !!pl.toolUrl && !!appLinkPlace(pl.toolUrl);   // 公司的頁但帶通行碼（開票、進項發票這類）：經舊系統轉場頁開，舊系統轉址前會再驗一次
       var toolBlocked = !!pl.toolUrl && !toolHref && !toolViaGas;   // 不是公司的頁：不畫工具鈕
       var toolLbl = toolLabelOk(pl.toolLabel) || (pl.toolLabel || sysCard ? '開處理頁' : '開排刀台');
-      var meansTxt = approveMeans(pl, toolHref, sysCard, noRecip);
-      MEANS = { viewOnly: !!(meansTxt && sysCard), confirm: '' };
+      var meansView = sysCard && it.viewOnly === true && !!toolHref && viewOnlyPayload(pl);   // 新平台明確標了是系統自己投的純顯示卡，本頁也核對過欄位與連結
+      var meansTxt = approveMeans(pl, meansView, noRecip);
+      MEANS = { viewOnly: meansView && !!meansTxt, confirm: '' };
       var confirmMsg = isPub ? '確定核可並發佈？（照頁面上的文案與排程時間）' : (pl.lineReplyTo ? '確定核可？定案文字會自動回覆給客戶。' : (meansTxt ? '確定核可？' + meansTxt : '確定核可？'));
       MEANS.confirm = confirmMsg;
       if (DK) html += detailSlot(pl);   // 放在核可表單外面：更正欄位按 Enter 不會變成按核可
@@ -813,14 +814,12 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     return Object.keys(pl).every(function (k) { return !hasVal(pl[k]) || VIEW_ONLY_KEYS.indexOf(k) >= 0; });
   }
   // 按核可的意思，照卡上實際的設定寫：
-  //   系統通知卡：只有明確是純顯示（上面那條）才寫「只代表看過」；有核可即執行或核可後動作的一律不寫這句
-  //   一般內部稿（沒收件人、沒工具頁）：核可後主系統會通知投稿方照這個版本去做後續，照實寫
-  function approveMeans(pl, toolHref, sysCard, noRecip) {
+  //   有核可即執行或核可後動作：這裡不寫（卡上自己會講要做什麼）
+  //   新平台標了是系統自己投的純顯示卡（上面那條也核對過）：才寫「只代表看過」
+  //   其他沒收件人的卡（人或 AI 助理投的，含帶工具頁的）：主系統核可後會通知投稿方照這個版本去做後續，照實寫
+  function approveMeans(pl, viewOnly, noRecip) {
     if (!noRecip || pl.execAction || pl.onApprove) return '';
-    if (sysCard) {
-      if (!toolHref || !viewOnlyPayload(pl)) return '';
-      return '這張卡沒有設定核可後要自動做的事，按核可代表你看過了，卡片就會收掉，不會動到錢或資料。要實際處理請按下面的「' + (toolLabelOk(pl.toolLabel) || '開處理頁') + '」。';
-    }
+    if (viewOnly) return '這張卡沒有設定核可後要自動做的事，按核可代表你看過了，卡片就會收掉，不會動到錢或資料。要實際處理請按下面的「' + (toolLabelOk(pl.toolLabel) || '開處理頁') + '」。';
     return '核可後會通知投稿方照這個版本去做後續（例如發佈、寄出或歸檔）。';
   }
   // 附掛區載入後有表單欄位（勾選、輸入）＝這張卡核可時會帶你的選擇過去，不可再說只代表看過
