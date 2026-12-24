@@ -1,0 +1,139 @@
+// 月報審閱與總覽頁本機測試（假登入＋假後端；Playwright 用系統已裝的 Chrome）。不連後端、不做任何真的寫入。
+// 用法：node bin/care-publish-test.js [截圖資料夾]
+//   環境變數 PW_CORE＝playwright-core 位置（預設 /tmp/inbox-redraw-test/node_modules/playwright-core）
+const path = require('path'), fs = require('fs');
+const { chromium } = require(process.env.PW_CORE || '/tmp/inbox-redraw-test/node_modules/playwright-core');
+const ROOT = path.join(__dirname, '..'), SHOTS = process.argv[2] || '';
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const BASE = 'https://waynelin-yuzhi.github.io/yuzhi-liff/', ENGINE = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api';
+let pass = 0, fail = 0;
+function ok(c, m) { if (c) pass++; else { fail++; console.log('FAIL ' + m); } }
+const HASH = 'ab'.repeat(32), id = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0'), YM = '2026-11';
+const send = (o) => Object.assign({ sendId: id(900), sendNo: 1, try: 1, versionNo: 1, state: 'ok', stateText: '已送達', lineAccepted: false, recipientMask: 'C1**9', finishedAt: '2026-12-02T02:00:00Z' }, o);
+const V = { no: 1, pages: 6, at: '2026-12-01T02:00:00Z', matchesContent: true };
+const it = (n, status, statusText, actions, o) => Object.assign({ issueId: id(n), siteCode: 'T' + String(n).padStart(3, '0'), siteName: '每週｜示範館' + n + ' | 示範公司', clientId: 'X', clientName: '示範客戶' + n, ym: YM, status, statusText, reportsReady: true, contentHash: HASH, reviewed: true, reviewedBy: 'admin-app:boss@example.com', reviewedAt: '2026-12-01T01:00:00Z', changedAfterReview: false, version: V, sendAfter: null, resendPending: false, sendCount: 0, lastSendNo: null, send: null, stops: [], actions }, o || {});
+const NOREV = { reviewed: false, reviewedBy: null, reviewedAt: null, version: null };
+const ITEMS = () => [
+  it(1, 'waiting_reports', '等回報', ['skip'], Object.assign({}, NOREV, { stops: [{ code: 'waiting_reports', text: '還有回報沒交齊，或照片還在補傳' }] })),
+  it(2, 'pending_review', '等人看過', ['review', 'skip'], NOREV),
+  it(3, 'issue_failed', '產檔失敗，要按重產', ['reissue', 'skip'], { stops: [{ code: 'pdf_failed', text: '印檔失敗' }] }),
+  it(4, 'queued', '已排定，等時間送出', ['reissue', 'skip'], { sendAfter: '2026-12-25T02:00:00Z' }),
+  it(5, 'sent', '已送達 LINE', ['reissue', 'resend'], { sendCount: 1, lastSendNo: 1, send: send() }),
+  it(6, 'send_unknown', '不確定有沒有送到，要人看對話', ['resolveReceived', 'resolveNotReceived'], { send: send({ state: 'unknown', stateText: '不確定有沒有送到' }), stops: [{ code: 'send_unknown', text: '不知道有沒有送到' }] }),
+  it(7, 'send_rejected', '確定沒送成', ['reissue', 'skip', 'resend'], { send: send({ state: 'rejected', stateText: '確定沒送成', lineAccepted: true }), stops: [{ code: 'rejected', text: '紀錄是沒送成，但 LINE 可能已經收下，先看對話再決定' }] }),
+  it(8, 'skipped', '已跳過，不會送', ['restore'], { stops: [{ code: 'skip_no_line', text: '沒有綁 LINE' }] }),
+  it(9, 'sent', '已送達 LINE', ['review'], { sendCount: 1, lastSendNo: 1, send: send(), reviewed: false, changedAfterReview: true, stops: [{ code: 'changed_after_review', text: '看過之後內容又變了，要重看' }] }),
+  it(10, 'not_created', '還沒有月報', [], Object.assign({}, NOREV, { issueId: null, clientName: '<img src=x onerror="window.__xss=1">', stops: [{ code: 'not_created', text: '發行還沒查到這一家' }] })),
+];
+const ENG = (o) => Object.assign({ issueOn: true, issueWhy: '', jobs: { carePublishIssue: true, carePublishSend: true, carePublishRecover: true }, blockedTruncated: false, sendMode: 'all', sendWhy: '', sendSites: null, sendCheckedAt: '2026-12-24T02:00:00Z', pause: null }, o);
+const over = (o) => Object.assign({ ok: true, op: 'overview', ym: YM, owner: 'engine', writable: true, items: ITEMS(), others: [], counts: {}, engine: ENG() }, o);
+const detail = (i, o) => Object.assign({ ok: true, op: 'detail', owner: 'engine', item: i, content: { ok: true, contentHash: HASH, recorded: true, reportCount: 1 }, versions: i.version ? [V] : [], sends: i.send ? [i.send] : [], history: [{ at: '2026-12-01T01:00:00Z', actor: 'admin-app:boss@example.com', action: 'review', result: 'ok', reason: '' }], historyTruncated: false, engine: ENG() }, o);
+const body = (o) => Object.assign({ ok: true, data: { monthNote: '示範說明', reports: [{ reportId: 'R1', empId: 'E1', reportDate: '2026/11/05', dayOfWeek: '四', startTime: '09:00', endTime: '10:00', tasks: ['澆水'], notes: '<b>備註</b>', zones: [{ name: '大廳', caption: '修剪', beforePhotos: ['https://drive.google.com/uc?id=EP1'], afterPhotos: ['https://drive.google.com/uc?id=EP2'], issues: [{ desc: '葉片發黃', status: '已處理' }] }] }] }, photoUrls: { EP1: 'https://files.example.com/1.png', EP2: 'javascript:window.__xss=1' }, empNames: { E1: '示範夥伴' }, photoError: '', failedPhotos: [] }, o);
+const SB = (inOk) => `window.__in=${inOk};window.supabase={createClient:function(){return{auth:{getSession:function(){return Promise.resolve({data:{session:window.__in?{access_token:'tok'}:null}})},signOut:function(){window.__in=false;return Promise.resolve({})},signInWithOtp:function(){return Promise.resolve({})},verifyOtp:function(){window.__in=true;return Promise.resolve({})}}}}};`;
+const err = (op, error, detail, o) => ({ http: 400, body: Object.assign({ ok: false, op, error, detail }, o) });
+const did = (b, o) => ({ body: Object.assign({ ok: true, op: b.op, requestId: b.requestId, outcome: 'applied', status: 'pending_issue', statusText: '已看過，等產檔' }, o) });
+
+async function open(browser, o) {
+  o = Object.assign({ w: 390, h: 844, login: true }, o);
+  const ctx = await browser.newContext({ viewport: { width: o.w, height: o.h }, deviceScaleFactor: 2 }), st = { reads: [], writes: [], log: [] };
+  await ctx.route('**/*', async (route) => {
+    const rq = route.request(), u = rq.url(), p0 = u.split('?')[0], cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    if (p0.indexOf(BASE) === 0) { const f = path.join(ROOT, p0.slice(BASE.length)); return fs.existsSync(f) && fs.statSync(f).isFile() ? route.fulfill({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(f, 'utf8').replace(/ integrity="[^"]*"/g, '') }) : route.fulfill({ status: 200, contentType: 'text/html', body: 'old' }); }
+    if (/@supabase/.test(u)) return route.fulfill({ contentType: 'application/javascript', body: SB(o.login) });
+    if (/files\.example/.test(u)) return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="88" height="88"><rect width="88" height="88" fill="#A8B59E"/></svg>' });
+    if (p0 === ENGINE) {
+      if (rq.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      const a = new URL(u).searchParams.get('action'), b = JSON.parse(rq.postData() || '{}'); let r;
+      if (a === 'adminCareReview') { st.reads.push('content'); r = o.content || { body: body() }; }
+      else if (b.op === 'overview') { st.reads.push('overview'); r = o.over ? (typeof o.over === 'function' ? o.over(b, st) : o.over) : { body: over() }; }
+      else if (b.op === 'detail') { st.reads.push('detail'); r = o.detail ? o.detail(b) : { body: detail(ITEMS().find((x) => x.issueId === b.issueId)) }; }
+      else { st.writes.push(b); r = o.write ? o.write(b, st.writes.length) : did(b); }
+      if (r.hang) return; if (r.abort) return route.abort('failed');
+      return route.fulfill({ status: r.http || 200, contentType: r.raw ? 'text/html' : 'application/json', headers: cors, body: r.raw || JSON.stringify(r.body) });
+    }
+    return route.fulfill({ status: 204, body: '' });
+  });
+  const pg = await ctx.newPage(); pg.on('pageerror', (e) => st.log.push(e.message));
+  await pg.goto(BASE + 'admin/care/publish.html?ym=' + YM); await pg.waitForTimeout(o.wait || 400);
+  return { ctx, pg, st };
+}
+const shot = async (pg, name, full) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await pg.screenshot({ path: path.join(SHOTS, name + '.png'), fullPage: full !== false }); } };
+const text = (pg, s) => pg.evaluate((q) => { const e = document.querySelector(q || 'body'); return e ? e.innerText : ''; }, s);
+const wait = (pg, ms) => pg.waitForTimeout(ms || 350);
+const go = async (pg, n) => { await pg.click('[data-site="T' + String(n).padStart(3, '0') + '"] .btn'); await wait(pg); };
+const act = async (pg, a) => { await pg.click('[data-act="' + a + '"]'); await wait(pg, 120); };
+const press = async (pg, t) => { await pg.click('#dlg .btn:text-is("' + t + '")'); await wait(pg); };
+const wide = (pg) => pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  let r, t;
+  for (const [n, w, h] of [['m', 390, 844], ['d', 1280, 900]]) {
+    r = await open(browser, { w, h, over: { body: over({ others: [{ code: 'x', text: '有回報對不到案場', siteCode: 'T099' }] }) } }); t = await text(r.pg);
+    ok(/全部 10/.test(t) && /對不到下面的案場/.test(t) && /T099：有回報對不到案場/.test(t), n + ' 總覽與對不到的案件'); ok(/全部開放/.test(t), n + ' 系統狀態');
+    const nums = await r.pg.evaluate(() => Array.from(document.querySelectorAll('[data-f]')).map((b) => Number(b.textContent.split(' ').pop()))); ok(nums[0] === nums.slice(1).reduce((a, b) => a + b, 0), n + ' 各類加起來等於全部 ' + nums);
+    ok(await r.pg.evaluate(() => Array.from(document.querySelectorAll('.row')).every((x) => x.querySelectorAll('.chip').length === 1)), n + ' 每項一個主狀態'); ok(!await wide(r.pg), n + ' 總覽沒有橫向捲動'); await shot(r.pg, 'publish-overview-' + n);
+    await r.pg.click('[data-f=fix]'); ok(await r.pg.locator('.row').count() === 3, n + ' 篩要處理'); await r.pg.click('[data-f=review]');
+    await go(r.pg, 2); t = await text(r.pg); ok(/示範夥伴/.test(t) && /<b>備註<\/b>/.test(t) && /葉片發黃/.test(t) && /示範說明/.test(t), n + ' 明細有回報內容'); ok(r.st.reads.join() === 'overview,detail,content', n + ' 先拿指紋再載內容'); ok(!await wide(r.pg), n + ' 明細沒有橫向捲動');
+    ok(!await r.pg.evaluate(() => window.__xss) && await r.pg.evaluate(() => Array.from(document.querySelectorAll('#body a')).every((a) => /^https:/.test(a.href))), n + ' 文字跳脫、網址只收 https'); await shot(r.pg, 'publish-detail-' + n); ok(!r.st.log.length, n + ' 沒有程式錯誤 ' + r.st.log); await r.ctx.close();
+  }
+
+  const screens = [
+    ['disabled', err('overview', 'disabled', '這個功能還沒開'), /還沒開放/, /讀取失敗|全部 0/],
+    ['gas', { body: { ok: true, op: 'overview', ym: YM, owner: 'gas', writable: false, note: '這個月份還是舊系統在管，請到舊的養護後台操作', items: [], others: [], counts: {}, engine: null } }, /還是舊系統在管/, /沒有案場|沒有需要月報/],
+    ['readfail', err('overview', 'read_failed', '資料沒有讀齊，請重新整理；不代表沒事', { what: 'zz_part' }), /讀取失敗[\s\S]*沒有讀齊/, /zz_part|全部 0|沒有需要月報/],
+    ['owner', err('overview', 'owner_unreadable', '讀不到這個月份歸哪邊，先不動作'), /讀取失敗[\s\S]*歸哪邊/, /沒有需要月報/],
+    ['offline', { abort: true }, /讀取失敗/, /沒有需要月報/], ['500', { http: 500, body: {} }, /讀取失敗/, /沒有需要月報/], ['halfbody', { body: { ok: true, ym: YM, owner: 'engine' } }, /讀取失敗/, /沒有需要月報/],
+    ['empty', { body: over({ items: [] }) }, /沒有需要月報的案場/, /讀取失敗/], ['403', { http: 403, body: { ok: false, error: 'forbidden' } }, /重新進入/, /沒有需要月報/],
+  ];
+  for (const [n, o, yes, not] of screens) { r = await open(browser, { over: o }); t = await text(r.pg); ok(yes.test(t) && !not.test(t), '總覽 ' + n + '：' + t.slice(0, 160)); if (['disabled', 'gas', 'readfail'].includes(n)) { await shot(r.pg, 'publish-' + n + '-m'); await r.pg.setViewportSize({ width: 1280, height: 900 }); await shot(r.pg, 'publish-' + n + '-d'); } await r.ctx.close(); }
+  r = await open(browser, { login: false }); ok(await r.pg.isVisible('#gate') && !r.st.reads.length, '沒登入先登入'); await shot(r.pg, 'publish-gate-m'); await r.pg.fill('#gateEmail', 'a@example.com'); await r.pg.click('#gateSend'); await r.pg.fill('#gateCode', '1'); await r.pg.click('#gateVerify'); await wait(r.pg); ok(/全部 10/.test(await text(r.pg)), '登入後看得到總覽'); await r.ctx.close();
+
+  for (const [n, e, yes] of [['off', { sendMode: 'off', sendWhy: 'unset' }, /送給客戶：關著（還沒設定）[\s\S]*送出關著，時間到也不會送/], ['self', { sendMode: 'self' }, /試發中[\s\S]*客戶不會收到/], ['sites', { sendMode: 'sites', sendSites: ['T001'] }, /名單內 1 個[\s\S]*不在這次開放送出的名單/], ['jobs', { issueOn: false, issueWhy: 'off', jobs: {}, blockedTruncated: true }, /產生檔案：沒有開[\s\S]*沒有在跑[\s\S]*沒有全部列出來/], ['odd', { sendMode: 'zzz' }, /狀態看不懂/], ['expired', { pause: { reasonText: 'LINE 限流', pausedAt: '2026-12-24T01:00:00Z', until: '2026-12-24T02:00:00Z', expired: true } }, /不用按/]]) {
+    r = await open(browser, { over: { body: over({ engine: ENG(e) }) } }); t = await text(r.pg); ok(yes.test(t), '系統狀態 ' + n + '：' + t.slice(0, 300)); if (n === 'off' || n === 'jobs') await shot(r.pg, 'publish-engine-' + n + '-m'); await r.ctx.close();
+  }
+  r = await open(browser, { over: { body: over({ engine: ENG({ pause: { reasonText: 'LINE 金鑰失效', pausedAt: '2026-12-24T01:00:00Z', until: null, expired: false } }) }) }, write: (b) => did(b, { status: undefined, statusText: undefined }) }); await r.pg.click('#engine .btn'); await wait(r.pg, 100); await shot(r.pg, 'publish-unpause-m', false); await press(r.pg, '確定解除'); ok(r.st.writes[0].op === 'unpause' && r.st.writes[0].pausedAt === '2026-12-24T01:00:00Z' && /已記下/.test(await text(r.pg, '#dlg')), '解除暫停'); await r.ctx.close();
+
+  // 不能按看過的各種情況
+  const two = (o) => (b) => ({ body: detail(ITEMS()[1], o) });
+  for (const [n, o, why] of [['內容有問題', { detail: two({ content: { ok: false, error: 'x', detail: '回報內容有問題，要先修好' } }) }, /要先修好/], ['還沒記到', { detail: two({ content: { ok: true, contentHash: HASH, recorded: false, reportCount: 1 } }) }, /3 分鐘/], ['次數不同', { detail: two({ content: { ok: true, contentHash: HASH, recorded: true, reportCount: 2 } }) }, /兩邊不同/], ['照片失敗', { content: { body: body({ photoError: '有 1 張新照片簽不到網址' }) } }, /有照片沒有讀到/], ['內容讀不到', { content: { http: 500, body: {} } }, /沒有讀到/], ['還在讀', { content: { hang: true } }, /讀取中/]]) {
+    r = await open(browser, o); await go(r.pg, 2); ok(why.test(await text(r.pg, '#why')) && await r.pg.isDisabled('[data-act=review]'), '不能按看過：' + n); if (n === '內容讀不到') { ok(/不代表沒有回報/.test(await text(r.pg, '#body')), '內容讀不到不說成沒有回報'); await shot(r.pg, 'publish-contentfail-m'); } await r.ctx.close();
+  }
+  r = await open(browser, { detail: () => err('detail', 'read_failed', '資料沒有讀齊', { what: 'zz_part' }) }); await go(r.pg, 2); ok(/讀取失敗/.test(await text(r.pg, '#one')) && !await r.pg.locator('[data-act]').count(), '明細讀取失敗沒有按鈕'); await r.ctx.close();
+
+  // 七種操作各走一次
+  const UU = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const walk = async (n, a, name, before, want) => {
+    r = await open(browser, {}); await go(r.pg, n); await act(r.pg, a); const goBtn = r.pg.locator('#dlg .btn.go'); if (before) { ok(await goBtn.isDisabled(), a + ' 沒勾選前不能按'); await shot(r.pg, 'publish-' + a + '-m', false); await before(r.pg); }
+    const say = await text(r.pg, '#dlg'); await goBtn.click(); await wait(r.pg); const w = r.st.writes[0] || {}; const { requestId, ...rest } = w;
+    ok(r.st.writes.length === 1 && UU.test(requestId) && JSON.stringify(rest) === JSON.stringify(want), a + ' 送出內容 ' + JSON.stringify(w)); ok(/已記下/.test(await text(r.pg, '#dlg')), a + ' 做成的畫面'); await r.ctx.close(); return say;
+  };
+  await walk(2, 'review', '', null, { op: 'review', issueId: id(2), contentHash: HASH });
+  await walk(3, 'reissue', '', null, { op: 'reissue', issueId: id(3) });
+  t = await walk(4, 'skip', '', (p) => p.click('#dlg input[value=no_line]'), { op: 'skip', issueId: id(4), reason: 'no_line' }); ok(/已經收到過連結，那個連結也會打不開/.test(t), '跳過寫明連結會打不開');
+  await walk(8, 'restore', '', null, { op: 'restore', issueId: id(8) });
+  t = await walk(5, 'resend', '', null, { op: 'resend', issueId: id(5), lastSendNo: 1 }); ok(/再多收到一次/.test(t), '再送一次寫明會多收');
+  await walk(6, 'resolveReceived', '', null, { op: 'resolve', sendId: id(900), try: 1, received: true });
+  await walk(6, 'resolveNotReceived', '', (p) => p.click('#dlg input'), { op: 'resolve', sendId: id(900), try: 1, received: false, confirmNotReceived: true });
+  t = await walk(7, 'resend', '', (p) => p.click('#dlg input'), { op: 'resend', issueId: id(7), lastSendNo: null, confirmResend: true }); ok(/客戶可能會收到兩份/.test(t), '有收下線索：先說可能收兩份'); if (SHOTS) fs.renameSync(path.join(SHOTS, 'publish-resend-m.png'), path.join(SHOTS, 'publish-confirmresend-m.png'));
+
+  // 後端才發現可能收兩份：換成新的確認，要勾選
+  r = await open(browser, { write: (b) => b.confirmResend ? did(b) : err('reissue', 'confirm_resend_required', '要確認') }); await go(r.pg, 3); await act(r.pg, 'reissue'); await press(r.pg, '確定'); ok(/客戶可能會收到兩份/.test(await text(r.pg, '#dlg')) && await r.pg.locator('#dlg .go').isDisabled(), '後端要求確認：要先勾'); await r.pg.click('#dlg input'); await r.pg.click('#dlg .go'); await wait(r.pg); ok(r.st.writes.length === 2 && r.st.writes[1].confirmResend === true && r.st.writes[0].requestId !== r.st.writes[1].requestId, '確認後才帶 confirmResend'); await r.ctx.close();
+
+  // 結果不明：同一個編號、原封不動
+  for (const [n, first] of [['斷線', { abort: true }], ['500', { http: 500, body: {} }], ['看不懂', { raw: '<html>' }], ['result_unknown', err('reissue', 'result_unknown', '不確定')], ['internal_error', err('reissue', 'internal_error', '系統程式出錯')], ['編號對不上', { body: { ok: true, op: 'reissue', requestId: 'zzz' } }]]) {
+    r = await open(browser, { write: (b, k) => k === 1 ? first : k === 2 ? err('reissue', 'lock_timeout', '這次沒做') : did(b, { requestReplayed: true }) }); await go(r.pg, 3); await act(r.pg, 'reissue'); await press(r.pg, '確定'); t = await text(r.pg, '#dlg');
+    ok(/結果不明/.test(t) && !/已記下|^沒有做成/m.test(t), n + '：說結果不明'); if (n === '斷線') await shot(r.pg, 'publish-unknown-m', false);
+    await press(r.pg, '先關掉'); ok(/有一個動作結果不明/.test(await text(r.pg, '#pend')) && await r.pg.isDisabled('[data-act=skip]'), n + '：留著提醒，其他動作先不能按'); if (n === '斷線') await shot(r.pg, 'publish-pending-m');
+    if (n === '斷線') { await r.pg.reload(); await wait(r.pg, 500); ok(await r.pg.isVisible('#pend'), '重新整理後還在'); }
+    await r.pg.click('#pend .btn'); await wait(r.pg); ok(/結果不明/.test(await text(r.pg, '#dlg')), n + '：前一次不明，等鎖逾時不能當成沒做'); await press(r.pg, '再確認一次');
+    ok(/先前就做好了/.test(await text(r.pg, '#dlg')) && !await r.pg.isVisible('#pend'), n + '：確認後收掉'); ok(r.st.writes.length === 3 && new Set(r.st.writes.map((x) => JSON.stringify(x))).size === 1, n + '：三次內容與編號都相同'); await r.ctx.close();
+  }
+  r = await open(browser, { write: (b, k) => k === 1 ? err('reissue', 'lock_timeout', '系統正在處理同一份，這次沒做') : did(b) }); await go(r.pg, 3); await act(r.pg, 'reissue'); await press(r.pg, '確定'); ok(/這次沒有做/.test(await text(r.pg, '#dlg')), '等鎖逾時：這次沒做'); await press(r.pg, '再試一次'); ok(r.st.writes[0].requestId === r.st.writes[1].requestId, '等鎖逾時：同一個編號'); await r.ctx.close();
+  r = await open(browser, { write: () => err('review', 'content_changed', '內容變了，要重看一次') }); await go(r.pg, 2); await act(r.pg, 'review'); await press(r.pg, '確定'); ok(/沒有做成[\s\S]*內容變了/.test(await text(r.pg, '#dlg')) && !await r.pg.isVisible('#pend'), '明確失敗：直接說原因'); await press(r.pg, '重新讀取'); ok(r.st.reads.filter((x) => x === 'detail').length === 2, '失敗後重讀明細'); await r.ctx.close();
+  r = await open(browser, { write: () => ({ hang: true }) }); await go(r.pg, 3); await act(r.pg, 'reissue'); await r.pg.locator('#dlg .go').dblclick().catch(() => {}); await wait(r.pg); await r.pg.keyboard.press('Escape'); await r.pg.keyboard.press('Escape'); ok(r.st.writes.length === 1, '連點只送一次'); await r.pg.reload(); await wait(r.pg, 500); ok(await r.pg.isVisible('#pend'), '送到一半重新整理：提醒結果不明'); await r.ctx.close();
+  r = await open(browser, { write: () => ({ http: 403, body: { ok: false } }) }); await go(r.pg, 3); await act(r.pg, 'reissue'); await press(r.pg, '確定'); t = await text(r.pg); ok(/重新進入/.test(t) && /沒有做/.test(t) && !await r.pg.isVisible('#pend'), '登入失效：說明沒有做'); await r.ctx.close();
+  r = await open(browser, { write: (b) => did(b, { resendCleared: true, note: '之前按的「再送一次」也清掉了，要再按一次' }) }); await go(r.pg, 5); await act(r.pg, 'reissue'); await press(r.pg, '確定'); ok(/也清掉了/.test(await text(r.pg, '#dlg')), '顯示後端附註'); await r.ctx.close();
+
+  await browser.close(); console.log('通過 ' + pass + '，失敗 ' + fail); process.exit(fail ? 1 : 0);
+})().catch((e) => { console.log('測試中斷：' + e.message); process.exit(1); });
