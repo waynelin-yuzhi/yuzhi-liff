@@ -32,7 +32,7 @@ const tag = (ym) => '示範' + ym.slice(5) + '月站';
 
 // 假後端狀態：每個月一班（10 號上午），名字帶月份，畫面上看得出是哪個月
 function server() {
-  const S = { st: {}, approveDelay: 0, rows: {}, rename: {}, gasDelay: {}, gasFail: {}, engFlag: {}, engDelay: {}, moveDelay: 0, calls: [] };
+  const S = { st: {}, approveDelay: 0, rows: {}, rename: {}, gasDelay: {}, gasFail: {}, engFlag: {}, engDelay: {}, moveDelay: 0, calls: [], acts: {} };
   S.rowsOf = (ym) => S.rows[ym] || (S.rows[ym] = [{ date: ym + '-10', slot: '上午', order: 1, siteCode: 'S' + ym.slice(5), siteName: tag(ym), shortName: tag(ym), startTime: '', source: '手動', note: '', fixedStart: '', noDays: [], holiday: '' }]);
   S.month = (ym, as) => {
     const rows = S.rowsOf(ym).map((r) => Object.assign({}, r, { shortName: r.shortName + (S.rename[ym] || '') }));
@@ -65,7 +65,11 @@ async function open(browser, page, query, S, o) {
       }
       if (action === 'staffCall' && b.fn === 'schedApprove') {   // 核可沒回應（連線斷掉）
         S.calls.push({ where: 'engine', fn: 'schedApprove', ym: b.params.ym });
-        await wait(S.approveDelay); return route.abort('failed');
+        await wait(S.approveDelay); if (S.approvedOnTimeout) S.st[b.params.ym] = '已核可'; return route.abort('failed');   // 後台其實核可成功了，只是回應沒送到
+      }
+      if (action === 'staffCall' && S.acts[b.fn]) {   // 其他寫入動作：照設定的延遲回應
+        const a = S.acts[b.fn]; S.calls.push({ where: 'engine', fn: b.fn, ym: b.params.ym });
+        if (a.delay) await wait(a.delay); return J(a.resp(b.params));
       }
       if (action === 'staffCall' && b.fn === 'schedMove') {
         const p = b.params; S.calls.push({ where: 'engine', fn: 'schedMove', ym: p.ym, p });
@@ -215,6 +219,73 @@ const AS = '?ym=2026-12&emp=EMP002';
       const after = S.calls.slice(S.calls.findIndex((c) => c.fn === 'schedApprove') + 1).filter((c) => c.where === 'gas' && /^sched(Month|Overview)$/.test(c.fn)).map((c) => c.ym);
       ok(after.indexOf('2026-12') >= 0, '4d-2 ' + page + '：確認查的是 12 月（got ' + JSON.stringify(after) + '）');
       ok(!/已核可。客戶通知/.test(await pg.$eval('#msg', (e) => e.textContent).catch(() => '')), '4d-3 ' + page + '：1 月畫面沒有假的「已核可」');
+      await ctx.close();
+    }
+    // 4e. 核可沒回應、確認期間切到別的月份：確認到成功或 90 秒都查不到，都要寫進通知列（寫明月份），切月不清，按知道了才收
+    for (const page of ['schedule.html', 'admin-schedule.html']) {
+      for (const done of [true, false]) {
+        const S = server(); S.st['2026-12'] = '待核可'; S.approveDelay = 400; S.approvedOnTimeout = done;
+        const { ctx, pg } = await open(browser, page, page === 'schedule.html' ? AS : '?ym=2026-12', S, { init: 'window.SCHED_APPROVE_RECHECK_MS = 120;' });
+        pg.on('dialog', (d) => d.accept());
+        const tagT = '4e ' + page + (done ? ' 成功' : ' 查不到') + '：';
+        await pg.click(page === 'schedule.html' ? '#b-approve' : '[data-approve]'); await pg.waitForTimeout(50);
+        await pg.click('#next'); await pg.waitForTimeout(done ? 1500 : 2600);
+        const note = () => pg.$eval('#sc-notice', (e) => e.innerText).catch(() => '');
+        eq(await h1(pg), '2027 / 01', tagT + '停在切到的 1 月');
+        if (done) ok(/已核可.*12 月班表。客戶通知會在 15 分內自動排好/.test(await note()), tagT + '通知列寫出 12 月已核可（got ' + JSON.stringify(await note()) + '）');
+        else ok(/還沒確認到.*12 月班表核可成功/.test(await note()) && /請回到 12 月看狀態/.test(await note()), tagT + '通知列寫出 12 月沒確認到與下一步（got ' + JSON.stringify(await note()) + '）');
+        await pg.click('#next'); await pg.waitForTimeout(400);
+        ok(/12 月/.test(await note()), tagT + '再切月通知還在');
+        await pg.evaluate(() => { const k = document.getElementById('sc-notice-ok'); if (k) k.click(); }); await pg.waitForTimeout(50);
+        eq(await pg.$$eval('#sc-notice', (x) => x.length), 0, tagT + '按知道了才收');
+        await ctx.close();
+      }
+    }
+    // 4f. 按下去的動作還沒回來就切月：結果寫明月份放進通知列，不寫到別月的訊息列；回到原月份不先畫動作前的記憶
+    {
+      const cases = [
+        { name: '撤回', page: 'schedule.html', q: '?ym=2026-12', st: '待核可', fn: 'schedWithdraw', go: async (pg) => { await pg.click('#withdraw'); }, sw: '#go-next', want: /12 月已撤回，回到草稿/ },
+        { name: '照慣例排', page: 'schedule.html', q: '?ym=2026-12', st: '草稿', fn: 'schedDraft', resp: (p, S) => ({ ok: true, count: 3, warn: [], view: S.month(p.ym) }), go: async (pg) => { await pg.click('#draft'); }, sw: '#go-next', want: /12 月已照慣例排 3 場/ },
+        { name: '代看退回', page: 'schedule.html', q: AS, st: '待核可', fn: 'schedReject', resp: () => ({ ok: true, notified: true }), go: async (pg) => { await pg.click('#b-reject'); await pg.fill('#b-rj-why', '請改週一'); await pg.click('#b-rj-go'); }, sw: '#next', want: /已退回 12 月班表/ },
+        { name: '總覽退回', page: 'admin-schedule.html', q: '?ym=2026-12', st: '待核可', fn: 'schedReject', resp: () => ({ ok: true, notified: true }), go: async (pg) => { await pg.click('[data-rj]'); await pg.fill('#rjb-EMP002 textarea', '請改週一'); await pg.click('[data-rjgo]'); }, sw: '#next', want: /已退回 示範員工 的 12 月班表/ },
+      ];
+      for (const c of cases) {
+        for (const away of [true, false]) {
+          const S = server(); S.st['2026-12'] = c.st; S.acts[c.fn] = { delay: 700, resp: (p) => (c.resp ? c.resp(p, S) : { ok: true }) };
+          const { ctx, pg } = await open(browser, c.page, c.q, S);
+          pg.on('dialog', (d) => d.accept());
+          const tagT = '4f ' + c.name + (away ? ' 切走' : ' 留著') + '：';
+          await c.go(pg); await pg.waitForTimeout(50);
+          if (!away) {
+            await pg.waitForTimeout(1500);
+            ok(c.want.test(await pg.$eval('#msg', (e) => e.textContent).catch(() => '')), tagT + '原月份訊息帶月份');
+            eq(await pg.$$eval('#sc-notice', (x) => x.length), 0, tagT + '沒切走不用通知列');
+            await ctx.close(); continue;
+          }
+          await pg.click(c.sw); await pg.waitForTimeout(1300);
+          eq(await h1(pg), '2027 / 01', tagT + '停在切到的 1 月');
+          ok(c.want.test(await pg.$eval('#sc-notice', (e) => e.innerText).catch(() => '')), tagT + '通知列寫出 12 月的結果');
+          ok(!c.want.test(await pg.$eval('#msg', (e) => e.textContent).catch(() => '')), tagT + '1 月的訊息列沒有 12 月的結果');
+          S.gasDelay['2026-12'] = 800;
+          await pg.click('#prev'); await pg.waitForTimeout(80);
+          ok(await isStale(pg), tagT + '回到 12 月不先畫動作前的記憶');
+          await ctx.close();
+        }
+      }
+    }
+    // 4g. 沒存到、改回後台版本的那次重讀也失敗：講白畫面可能不是最新，不說已改回
+    {
+      const S = server(); S.moveDelay = 300; S.moveFail = { error: 'not_found', detail: '找不到這個班' };
+      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      S.gasFail['2026-12'] = 'err';
+      await pg.click('.day[data-d="2026-12-10"] .chip[data-k]'); await pg.waitForTimeout(150);
+      await pg.selectOption('#sh-date', '2026-12-16'); await pg.click('#sh-save'); await pg.waitForTimeout(1200);
+      ok(/重新讀取失敗，畫面可能不是最新/.test(await pg.$eval('#sc-err', (e) => e.innerText).catch(() => '')), '4g-1 重讀失敗講白');
+      const m = await pg.$eval('#msg', (e) => e.textContent).catch(() => '');
+      ok(/12 月剛才那筆沒存到（找不到這個班）/.test(m) && !/畫面改為後台/.test(m), '4g-2 訊息不說已改回後台版本（got ' + JSON.stringify(m) + '）');
+      ok(!!(await pg.$('#sc-retry')), '4g-3 有重試鈕');
+      delete S.gasFail['2026-12']; await pg.evaluate(() => { const k = document.getElementById('sc-retry'); if (k) k.click(); }); await pg.waitForTimeout(700);
+      ok(await pg.$eval('.day[data-d="2026-12-10"]', (e) => /示範12月站/.test(e.innerText)) && !(await pg.$('#sc-err')), '4g-4 重試後是後台的樣子');
       await ctx.close();
     }
     // 5. 看過的月份：先用記憶立刻畫，背景再更新一次
