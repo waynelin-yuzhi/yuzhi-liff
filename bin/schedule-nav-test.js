@@ -32,7 +32,7 @@ const tag = (ym) => '示範' + ym.slice(5) + '月站';
 
 // 假後端狀態：每個月一班（10 號上午），名字帶月份，畫面上看得出是哪個月
 function server() {
-  const S = { st: {}, approveDelay: 0, rows: {}, rename: {}, gasDelay: {}, gasFail: {}, engFlag: {}, engDelay: {}, moveDelay: 0, calls: [], acts: {} };
+  const S = { st: {}, approveDelay: 0, rows: {}, rename: {}, gasDelay: {}, gasFail: {}, engFlag: {}, engHolErr: {}, engDelay: {}, moveDelay: 0, calls: [], acts: {} };
   S.rowsOf = (ym) => S.rows[ym] || (S.rows[ym] = [{ date: ym + '-10', slot: '上午', order: 1, siteCode: 'S' + ym.slice(5), siteName: tag(ym), shortName: tag(ym), startTime: '', source: '手動', note: '', fixedStart: '', noDays: [], holiday: '' }]);
   S.month = (ym, as) => {
     const rows = S.rowsOf(ym).map((r) => Object.assign({}, r, { shortName: r.shortName + (S.rename[ym] || '') }));
@@ -60,7 +60,8 @@ async function open(browser, page, query, S, o) {
         S.calls.push({ where: 'engine', fn: action, ym: b.ym });
         if (S.engDelay[b.ym]) await wait(S.engDelay[b.ym]);
         const out = action === 'staffSchedMonth' ? S.month(b.ym) : S.overview(b.ym); out.partial = true;
-        const f = S.engFlag[b.ym.slice(0, 4)]; if (typeof f === 'boolean') out.holidayYearReady = f;
+        const f = S.engFlag[b.ym.slice(0, 4)]; if (typeof f === 'boolean') { out.holidayYearReady = f; out.holidaysState = f ? 'ok' : 'year_missing'; }
+        if (S.engHolErr[b.ym]) { delete out.holidayYearReady; out.holidaysState = 'error'; }   // 新平台當月假日讀失敗
         return J(out);
       }
       if (action === 'staffCall' && b.fn === 'schedApprove') {   // 核可沒回應（連線斷掉）
@@ -412,6 +413,22 @@ const AS = '?ym=2026-12&emp=EMP002';
       await pg.click('#go-next'); await pg.waitForTimeout(700); await pg.click('#next'); await pg.waitForTimeout(900);
       eq(await h1(pg), '2027 / 02', '7-5 到 2 月');
       eq(await pg.$$eval('#holmiss', (x) => x.length), 0, '7-6 後端沒有這個欄位（舊版）：不顯示提示');
+      await ctx.close();
+    }
+    // 7c. 新平台當月假日讀失敗：講白「這次沒讀到」，跟「這一年的假日表還沒建」分開；舊系統帶完整資料回來就收掉
+    for (const page of ['schedule.html', 'admin-schedule.html']) {
+      const S = server(); S.engFlag['2027'] = false; S.engHolErr['2026-12'] = true; S.gasDelay['2026-12'] = 900; S.gasDelay['2027-02'] = 900;
+      const q = page === 'schedule.html' ? '' : '?ym=2026-12';
+      const { ctx, pg } = await open(browser, page, q, S, { wait: 500 });
+      const err = () => pg.$eval('#holerr', (e) => e.innerText).catch(() => '');
+      ok(/假日資料這次沒讀到，畫面上沒標假日不代表沒有假日/.test(await err()), '7c-1 ' + page + '：讀失敗講白');
+      eq(await pg.$$eval('#holmiss', (x) => x.length), 0, '7c-2 ' + page + '：讀失敗不說成假日表還沒建');
+      await pg.waitForTimeout(900);
+      eq(await pg.$$eval('#holerr', (x) => x.length), 0, '7c-3 ' + page + '：舊系統資料回來後收掉');
+      if (page === 'admin-schedule.html') {
+        await pg.click('#next'); await pg.waitForTimeout(80); await pg.click('#next'); await pg.waitForTimeout(700);
+        ok(/這一年的假日表還沒建好/.test(await pg.$eval('#holmiss', (e) => e.innerText).catch(() => '')) && !(await pg.$('#holerr')), '7c-4 2027 年沒建表：講的是還沒建，不是讀失敗');
+      }
       await ctx.close();
     }
     // 8. 排班總覽：連按只畫最後一個月、失敗可重試按鈕列還在、假日提示

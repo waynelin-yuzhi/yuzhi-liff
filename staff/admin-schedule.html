@@ -79,7 +79,10 @@
     HOLY[ym.slice(0, 4)] = { v: r.holidayYearReady, at: Date.now() }; try { localStorage.setItem(HOLY_KEY, JSON.stringify(HOLY)); } catch (eS) {}
   }
   function holYearMissing(ym) { var v = HOLY[String(ym).slice(0, 4)]; return !!(v && v.v === false && Date.now() - v.at < HOLY_TTL); }
-  function holHint(ym) { return holYearMissing(ym) ? '<div class="small holmiss" id="holmiss" style="margin:4px 2px 0">這一年的假日表還沒建好，橘底先不會出現。</div>' : ''; }
+  function holHint(ym, d) {   // 新平台當月假日讀失敗（holidaysState=error）跟「這一年還沒建表」是兩件事，分開講；舊系統回應沒有這個欄位
+    if (d && d.holidaysState === 'error') return '<div class="small holmiss" id="holerr" style="margin:4px 2px 0">假日資料這次沒讀到，畫面上沒標假日不代表沒有假日。</div>';
+    return holYearMissing(ym) ? '<div class="small holmiss" id="holmiss" style="margin:4px 2px 0">這一年的假日表還沒建好，橘底先不會出現。</div>' : '';
+  }
   function setData(d, ym) { LAST = d; LAST_YM = ym; CACHE[ym] = d; holYearNote(d, ym); }
   function live() { return !STALE && !!LAST && LAST_YM === YM; }
   var NOTICE = '';   // 別的月份的結果（核可、退回、併入、變更核可）：切月不清掉，按「知道了」才收；同時有幾則就一則一行
@@ -245,13 +248,13 @@
             var cW = stA(x); h += '<div class="wkrow' + cW + '"><span class="dot" style="background:' + color[x.empId] + '"></span><span class="small"><b>' + esc(r.emps[x.empId] || x.empId) + '</b>　<i>' + (cW === ' ok' ? '✓' : (cW === ' miss' ? '!' : x.order)) + '</i> ' + esc(x.shortName) + (cW === ' miss' ? ' <span style="color:#8C3B25">' + (((r.evidence || {})[x.empId] || 'punch') === 'report' ? '沒回報' : '沒打卡') + '</span>' : '') + (x.source === 'Wayne 調整' ? ' <span class="hn">（你調整過）</span>' : '') + (/^M-/.test(x.siteCode) ? ' <span class="muted">（自填）</span>' : '') + '</span></div>'; }); }
         h += '</div>';
       })(addD(WEEK, wi)); }
-      h += '<div class="small muted" style="margin:6px 2px 0">小數字＝當天第幾站。</div>' + holHint(r.ym) + '</div></div>';
+      h += '<div class="small muted" style="margin:6px 2px 0">小數字＝當天第幾站。</div>' + holHint(r.ym, r) + '</div></div>';
     } else {
     h += '<div class="card" style="padding:8px"><div class="cal">' + WD.map(function (w) { return '<div class="wd">' + w + '</div>'; }).join('');
     var days = daysOf(r.ym), first = wdOf(days[0]); for (var i = 1; i < first; i++) h += '<div class="day out"></div>';
     days.forEach(function (ds) { var hh = (r.holidays || {})[ds], isHol = hh && hh.kind !== '補班'; h += '<div class="day' + (isHol ? ' hol' : '') + (ds === r.today ? ' today' : '') + '"><div class="dn">' + Number(ds.slice(8)) + '</div>' + (hh ? '<div class="hn">' + esc(hh.name) + '</div>' : ''); (byDate[ds] || []).sort(function (a, b) { return a.empId === b.empId ? (a.slot === b.slot ? a.order - b.order : (a.slot === '上午' ? -1 : 1)) : (a.empId < b.empId ? -1 : 1); }).forEach(function (x) { var dX = (ds < r.today) ? (r.done || {})[x.empId + '|' + ds + '|' + String(x.siteCode || '').toUpperCase()] : null; var evX = (r.evidence || {})[x.empId] || 'punch'; var cX = !dX ? '' : ((evX === 'report' ? dX.r : dX.p) ? ' ok' : ' miss');
             h += '<span class="chip' + cX + '" style="border-color:' + color[x.empId] + ';color:' + color[x.empId] + ';background:' + (x.slot === '下午' ? '#EEF2F8' : '#fff') + (x.source === 'Wayne 調整' ? ';box-shadow:inset 3px 0 0 #B85C40' : '') + '" title="' + (/^M-/.test(x.siteCode) ? '（自填）' : '') + esc(r.emps[x.empId] || x.empId) + ' ' + esc(x.shortName) + (cX === ' miss' ? (evX === 'report' ? '（沒回報）' : '（沒打卡）') : (cX === ' ok' ? (evX === 'report' ? '（已回報）' : '（已打卡）') : '')) + '"><i>' + (cX === ' ok' ? '✓' : (cX === ' miss' ? '!' : x.order)) + '</i>' + esc(shortLabel(x.shortName)) + '</span>'; }); h += '</div>'; });
-    h += '</div><div class="small muted" style="margin:6px 2px 0">' + (F ? '' : '顏色＝員工（見上方名單）；') + '小數字＝當天第幾站；淡藍底＝下午班；紅色左邊條＝你調整過。</div>' + holHint(r.ym);
+    h += '</div><div class="small muted" style="margin:6px 2px 0">' + (F ? '' : '顏色＝員工（見上方名單）；') + '小數字＝當天第幾站；淡藍底＝下午班；紅色左邊條＝你調整過。</div>' + holHint(r.ym, r);
     h += '</div></div>';
     }
     $('sc-body').innerHTML = h; if (MSG) $('msg').textContent = MSG;
