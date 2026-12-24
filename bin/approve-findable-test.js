@@ -161,6 +161,17 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
     ok(!(await page.$('a.btn-tune[target=_blank]')) && !!(await page.$('#toolBlocked')), '8b-5 Drive 的資料夾不收');
     await ctx.close();
 
+    // 8c 行事曆格式巡檢卡：「開 Google 日曆」直接開日曆首頁，不經轉場頁、不接通行碼、不寫擋下
+    const CALU = 'https://calendar.google.com/calendar/r';
+    ({ ctx, page, st } = await open(browser, { session: true, item: item({ from: '總管', payload: { text: '要你自己裁示的那幾筆', toolUrl: CALU, toolLabel: '開 Google 日曆', toolSubLabel: '要你自己裁示的那幾筆在這裡改', execAction: 'demoAction', execArgs: { token: 'x' } } }) }));
+    const cv = await page.$eval('a.btn-tune[target=_blank]', (a) => [a.innerText, a.getAttribute('href')]).catch(() => ['', '']);
+    ok(/^開 Google 日曆/.test(cv[0]) && cv[1] === CALU, '8c-1 巡檢卡照舊開得了日曆：' + JSON.stringify(cv));
+    ok(!(await page.$('#toolBlocked')) && !(await page.$('button[name=decision][value=tool]')), '8c-2 不寫擋下、不經轉場頁');
+    await ctx.close();
+    ({ ctx, page, st } = await open(browser, { session: true, item: item({ from: '總管', payload: { text: 'x', toolUrl: CALU + '?h=abc', toolLabel: '開 Google 日曆' } }) }));
+    ok(!(await page.$('a.btn-tune[target=_blank]')) && !(await page.$('button[name=decision][value=tool]')) && !!(await page.$('#toolBlocked')), '8c-3 日曆網址多帶參數就擋下');
+    await ctx.close();
+
     // 6 下一張待核可：跳過打不開的卡與測試件
     const go = (id) => 'https://script.google.com/macros/s/X/exec?page=go&id=' + id;
     ({ ctx, page, st } = await open(browser, { session: true, wait: 1500, item: item({ status: '已核可', decidedAt: '2026-12-24 09:00' }), list: { ok: true, pending: [

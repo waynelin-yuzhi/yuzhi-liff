@@ -276,6 +276,12 @@ const hrefs = (pg, id) => pg.evaluate((i) => Array.prototype.map.call(document.q
       [PG + 'admin/billing/?src=+javascript:alert(1)', '16-5 值開頭是空白'], [PG + 'admin/billing/?src=%20javascript:alert(1)', '16-6 值開頭是編碼過的空白'], [PG + 'admin/billing/?src=%09x', '16-7 值含控制字元'],
     ]) ok(L.appLinkOk(u) === '' && L.appLinkPlace(u) === '' && L.scheduleUrlOk(u) === '', m + '：' + u);
     ok(L.appLinkOk(PG + 'admin/billing/?q=a+b') !== '', '16-8 值中間有空白照收');
+    // 17 行事曆格式巡檢卡的 Google 日曆首頁：只收那一個固定網址，其他 Google 網址不收
+    const CAL = 'https://calendar.google.com/calendar/r';
+    ok(L.appLinkOk(CAL) === CAL && L.toolLabelOk('開 Google 日曆') === '開 Google 日曆', '17-1 巡檢卡的日曆首頁照收、按鈕字在清單裡');
+    for (const u of [CAL + '?', CAL + '?h=abc', CAL + '?tab=mc', CAL + '#x', CAL + '#', CAL + '/', 'https://calendar.google.com/calendar/u/0/r', 'https://calendar.google.com/', 'https://CALENDAR.google.com/calendar/r',
+      'https://calendar.google.com:443/calendar/r', 'https://calendar.google.com/calendar/%72', 'http://calendar.google.com/calendar/r', 'https://u:p@calendar.google.com/calendar/r', 'https://calendar.google.com.evil.example.com/calendar/r',
+      'https://www.google.com/calendar/r', 'https://mail.google.com/', 'https://docs.google.com/calendar/r']) ok(L.appLinkOk(u) === '' && L.appLinkPlace(u) === '', '17-2 其他 Google 網址不收：' + u);
   } finally { await browser.close(); }
   console.log((fail ? 'FAIL' : 'OK') + '  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);
