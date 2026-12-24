@@ -125,6 +125,7 @@
     if (live() && DATA.partial) return /，請按重試。$/.test(base) ? base.replace(/，請按重試。$/, '，下面是還沒補齊的資料，代班與變更還沒補上，請按重試。') : base + '下面是還沒補齊的資料，代班與變更還沒補上。';
     return base;
   }
+  function gotView(v) { setData(v); FRESH = true; STALE = false; if (!LOAD_FATAL) LOAD_ERR = ''; }   // 拿到後台給的新畫面：上面「可能不是最新」那類提示一併收掉
   function shell() { if (!$('sc-nav')) $('app').innerHTML = '<div id="sc-nav"></div><div id="sc-body"><div class="card"><div class="note">載入中…</div></div></div>'; }
   function load(ym, keep, gasOnly, nav) {   // gasOnly＝動作後的重載：鏡像最長落後 5 分，別先畫出動作前的狀態；nav＝按上下月／週，停 0.25 秒沒再按才真的去載
     if (!keep) MSG = ''; YM = ym; LOAD_ERR = ''; LOAD_FATAL = false; ENG_FAIL = false; FRESH = false; shell();
@@ -274,7 +275,7 @@
     $('sc-body').innerHTML = h; if (MSG) msg(MSG);
     document.querySelectorAll('.chip[data-miss]').forEach(function (c) { c.onclick = function (ev) { ev.stopPropagation(); var k = c.getAttribute('data-miss').split('|'); location.href = T.href('report.html', { client: k[0], date: k[1] }); }; });   // 缺回報的站：直接去回報頁補交（plan 與 past 共用）
     if (!past) {
-      var dr = $('draft'); if (dr) dr.onclick = function () { if (busySaving()) { msg('還在儲存剛才的改動，等一下再按'); return; } if (rows.length && !confirm('重新照慣例排會蓋掉你調整過的班，確定？')) return; var ymD = YM, failD = failFor(ymD); busy(this, '排班中'); bumpGen(ymD); api('schedDraft', { ym: ymD }).then(function (x) { bumpGen(ymD); if (!x || !x.ok) return failD(x); var tD = mLabel(ymD) + '已照慣例排 ' + x.count + ' 場' + ((x.warn || []).length ? '。注意：' + x.warn.join('；') : ''); if (YM !== ymD) return doneFor(ymD, tD); MSG = tD; if (x.view && x.view.ok && x.view.ym === ymD) { setData(x.view); render(); } else load(YM, true, true); }).catch(failD); };
+      var dr = $('draft'); if (dr) dr.onclick = function () { if (busySaving()) { msg('還在儲存剛才的改動，等一下再按'); return; } if (rows.length && !confirm('重新照慣例排會蓋掉你調整過的班，確定？')) return; var ymD = YM, failD = failFor(ymD); busy(this, '排班中'); bumpGen(ymD); api('schedDraft', { ym: ymD }).then(function (x) { bumpGen(ymD); if (!x || !x.ok) return failD(x); var tD = mLabel(ymD) + '已照慣例排 ' + x.count + ' 場' + ((x.warn || []).length ? '。注意：' + x.warn.join('；') : ''); if (YM !== ymD) return doneFor(ymD, tD); MSG = tD; if (x.view && x.view.ok && x.view.ym === ymD) { gotView(x.view); render(); } else load(YM, true, true); }).catch(failD); };
       var sv = $('savenow'); if (sv) sv.onclick = function () { var self = this; busy(self, '儲存中'); var t0 = Date.now(), m0 = MSG; (function waitSaved() { if (busySaving() && Date.now() - t0 < 8000) return setTimeout(waitSaved, 300); self.disabled = false; self.textContent = '暫存'; if (MSG && MSG !== m0) { msg(MSG); return; } var d = new Date(); MSG = (busySaving() ? '還在儲存中，再等幾秒就好。' : '已暫存 ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + '，隨時回來繼續，不用急著送出核可。'); msg(MSG); })(); };
       var sb = $('submit'); if (sb) sb.onclick = function () { if (busySaving()) { msg('還在儲存剛才的改動，等一下再送'); return; } openReview(); };
       var wb = $('withdraw'); if (wb) wb.onclick = function () { if (busySaving()) { msg('還在儲存剛才的改動，等一下再按'); return; } if (!confirm('撤回這個月的送件、回到草稿重排？')) return; var ymW = YM, failW = failFor(ymW); busy(this, '撤回中'); api('schedWithdraw', { ym: ymW }).then(function (x) { if (!x || !x.ok) return failW(x); doneFor(ymW, mLabel(ymW) + '已撤回，回到草稿'); }).catch(failW); };
@@ -291,7 +292,7 @@
       document.querySelectorAll('.chip.ext').forEach(function (c) { c.onclick = function (ev) { ev.stopPropagation(); msg(c.getAttribute('title') === '代班' ? '這是代班場次，由授權表管理、這裡不能改' : '這是改期進來的場次，這裡不能改'); }; });   // 點灰框不開加班表單
       document.querySelectorAll('.day[data-d]').forEach(function (d) { d.onclick = function () { openAdd(d.getAttribute('data-d')); }; });
       bindDrag();
-      var fh = $('fixhol'); if (fh) fh.onclick = function () { if (busySaving()) { msg('還在儲存剛才的改動，等一下再按'); return; } var ymF = YM, failF = failFor(ymF); busy(fh, '處理中'); bumpGen(ymF); INFLIGHT = true; api('schedFixHolidays', { ym: ymF }).then(function (x) { bumpGen(ymF); INFLIGHT = false; pump(); if (!x || !x.ok) return failF(x); var tF = mLabel(ymF) + ((x.moved.length ? '假日班已改期：' + x.moved.join('、') : '') + (x.dropped.length ? (x.moved.length ? '；' : '') + '這次不排：' + x.dropped.join('、') : '') || '沒有需要處理的假日班'); if (YM !== ymF) return doneFor(ymF, tF); MSG = tF; if (x.view && x.view.ok && x.view.ym === ymF) { setData(x.view); render(); } else refresh(); }).catch(function () { bumpGen(ymF); INFLIGHT = false; pump(); failF(null); }); };
+      var fh = $('fixhol'); if (fh) fh.onclick = function () { if (busySaving()) { msg('還在儲存剛才的改動，等一下再按'); return; } var ymF = YM, failF = failFor(ymF); busy(fh, '處理中'); bumpGen(ymF); INFLIGHT = true; api('schedFixHolidays', { ym: ymF }).then(function (x) { bumpGen(ymF); INFLIGHT = false; pump(); if (!x || !x.ok) return failF(x); var tF = mLabel(ymF) + ((x.moved.length ? '假日班已改期：' + x.moved.join('、') : '') + (x.dropped.length ? (x.moved.length ? '；' : '') + '這次不排：' + x.dropped.join('、') : '') || '沒有需要處理的假日班'); if (YM !== ymF) return doneFor(ymF, tF); MSG = tF; if (x.view && x.view.ok && x.view.ym === ymF) { gotView(x.view); render(); } else refresh(); }).catch(function () { bumpGen(ymF); INFLIGHT = false; pump(); failF(null); }); };
       document.querySelectorAll('[data-storm]').forEach(function (el) { el.onclick = function () {
         var q = el.getAttribute('data-storm').split('|');
         var x = (DATA.rows || []).filter(function (rw) { return rw.siteCode === q[0] && rw.date === q[1] && rw.slot === q[2]; })[0];
@@ -321,7 +322,7 @@
     if (busySaving() || LOADING) { REFRESH_PENDING = true; return; }   // 正在讀：等那一趟回來或逾時再補一次
     var ym = YM, g = genOf(ym), of = REFRESH_ONFAIL; REFRESH_ONFAIL = null;
     var failed = function () { if (ym === YM && !LOADING) { LOAD_ERR = '重新讀取失敗，畫面可能不是最新，請按重試。'; if (of) of(); render(); } };   // 每次背景重讀失敗都留一行，不擋操作
-    api('schedMonth', { ym: ym }).then(function (r) { if (busySaving()) { REFRESH_PENDING = true; if (of && !REFRESH_ONFAIL) REFRESH_ONFAIL = of; return; } if (genOf(ym) !== g) { REFRESH_PENDING = true; if (of && !REFRESH_ONFAIL) REFRESH_ONFAIL = of; kickRefresh(); return; } if (r && r.ok && r.ym === ym) { if (ym === YM && !LOADING) { setData(r); STALE = false; LOAD_ERR = ''; render(); } else CACHE[ym] = r; } else failed(); }).catch(failed);
+    api('schedMonth', { ym: ym }).then(function (r) { if (busySaving()) { REFRESH_PENDING = true; if (of && !REFRESH_ONFAIL) REFRESH_ONFAIL = of; return; } if (genOf(ym) !== g) { REFRESH_PENDING = true; if (of && !REFRESH_ONFAIL) REFRESH_ONFAIL = of; kickRefresh(); return; } if (r && r.ok && r.ym === ym) { if (ym === YM && !LOADING) { gotView(r); render(); } else CACHE[ym] = r; } else failed(); }).catch(failed);
   }
   function doMove(x, p, force, ui) {   // 移班共用（表單、拖曳、加班、移除）：先擋規則→假日確認→先畫再排隊送出（拖完可以馬上拖下一個）；後端照順序存，最後一筆回來才對帳
     ui = ui || {}; if (!live() || p.ym !== DATA.ym) { if (ui.err) ui.err('畫面還在更新，等一下再按一次'); else msg('畫面還在更新，等一下再按一次'); return; }   // 只改畫面上這個月：別把舊月份的改動套到新月份
@@ -368,7 +369,7 @@
         if (r.ok) {
           if (LEFT) { done(); return; }   // 離開時已用 beacon 整批送過：不用這個回應畫圖，回來時會背景更新
           if (!job.opt) closeSheet(); if (r.requested) MSG = '已送出變更申請（' + r.apId + '），Wayne 核可後生效'; if (r.bossApplied) MSG = '已生效：' + (r.result || '班表已更新');
-          if (!QUEUE.length) { var v = r.view; if (v && v.ok && v.ym === YM && live()) { if (MSG || v.status !== DATA.status || rowsSig(v.rows) !== rowsSig(DATA.rows) || covSig(v.coverage) !== covSig(DATA.coverage)) { setData(v); render(); } else setData(v); } else if (v && v.ok && v.ym && v.ym !== YM) CACHE[v.ym] = v; else REFRESH_PENDING = true; }   // 別的月份存好的結果只放進記憶，切回去時才畫
+          if (!QUEUE.length) { var v = r.view; if (v && v.ok && v.ym === YM && live()) { if (MSG || v.status !== DATA.status || rowsSig(v.rows) !== rowsSig(DATA.rows) || covSig(v.coverage) !== covSig(DATA.coverage)) { gotView(v); render(); } else { var errOn = !!LOAD_ERR; gotView(v); if (errOn && !LOAD_ERR) renderNav(); } } else if (v && v.ok && v.ym && v.ym !== YM) CACHE[v.ym] = v; else REFRESH_PENDING = true; }   // 別的月份存好的結果只放進記憶，切回去時才畫
           done(); return;
         }
         if (r.error === 'busy' && tries < 3) { setTimeout(attempt, 2500 * tries); return; }   // 後台忙：畫面維持改好的樣子、背景再試

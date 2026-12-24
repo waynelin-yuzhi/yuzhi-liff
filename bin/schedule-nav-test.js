@@ -302,6 +302,19 @@ const AS = '?ym=2026-12&emp=EMP002';
       eq(await pg.$$eval('#sc-err', (x) => x.length), 0, '4h-3 下一次讀到就收掉');
       await ctx.close();
     }
+    // 4h2. 背景重讀失敗後，動作回傳了新畫面（移班存好）：「畫面可能不是最新」那一行也要收掉
+    {
+      const S = server();
+      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      S.gasFail['2026-12'] = 'err';
+      await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await pg.waitForTimeout(700);
+      ok(/畫面可能不是最新/.test(await pg.$eval('#sc-err', (e) => e.innerText).catch(() => '')), '4h2-1 重讀失敗先留一行');
+      await pg.click('.day[data-d="2026-12-10"] .chip[data-k]'); await pg.waitForTimeout(150);
+      await pg.selectOption('#sh-date', '2026-12-16'); await pg.click('#sh-save'); await pg.waitForTimeout(900);
+      ok(await pg.$eval('.day[data-d="2026-12-16"]', (e) => /示範12月站/.test(e.innerText)), '4h2-2 移班存好、畫的是後台回的新畫面');
+      eq(await pg.$$eval('#sc-err', (x) => x.length), 0, '4h2-3 拿到新畫面後那一行收掉');
+      await ctx.close();
+    }
     // 4i. 讀取太久沒回應、下面是新平台先畫的部分資料：只講一件事，不再並排「同步中」
     for (const page of ['schedule.html', 'admin-schedule.html']) {
       const S = server(); S.gasDelay['2026-12'] = 2500;
