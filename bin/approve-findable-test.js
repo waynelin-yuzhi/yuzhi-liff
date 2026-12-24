@@ -25,10 +25,11 @@ const frags = { ok: true, id: 'AP-9301', status: '待核可', fp: 'fp1234', serv
 async function open(browser, o) {
   o = o || {};
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-  const st = { posts: 0, errors: [], list: 0 };
+  const st = { posts: 0, errors: [], list: 0, reqs: [] };
   if (o.session) await ctx.addInitScript(([k]) => { localStorage.setItem(k, JSON.stringify({ access_token: 'tok', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { email: 'boss@example.com' } })); }, [SB_KEY]);
   await ctx.route('**/*', async (route) => {
     const req = route.request(), u = req.url();
+    st.reqs.push(u);
     if (u.split('?')[0] === PAGE) return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: SRC });
     if (u.split('?')[0] === GW) {
       const action = new URL(u).searchParams.get('action');
@@ -187,6 +188,22 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
     ({ ctx, page, st } = await open(browser, { session: true, wait: 1200, frags: Object.assign({}, frags, { fragments: { stage: '', media: '', conv: '', attach: '<label><input type="checkbox" name="pick" value="1"> 一起處理</label>', calendar: '' } }) }));
     ok(!(await page.$('.means')), '7-13 附掛區有勾選欄位：拿掉只代表看過');
     ok((await page.$eval('#btnApprove', (b) => b.getAttribute('data-confirm'))).indexOf('不會動到錢或資料') < 0, '7-14 確認視窗也拿掉');
+    await ctx.close();
+    // 9 排班審核頁：過了白名單才跳轉，沒過不跳並講白話
+    const rv = (u) => item({ from: '員工排班', payload: { text: 'x', reviewUrl: u, reviewLabel: '看月曆審核' } });
+    for (const [u, m] of [['https://script.google.com/macros/s/OTHER/exec?page=evil', '9-1 別人的舊系統部署'], ['https://evil.example.com/schedule.html', '9-2 別人的網址'], ['https://liff.line.me/1234567890-Other/schedule.html', '9-3 別的 LIFF'], ['https://waynelin-yuzhi.github.io/yuzhi-liff/pdf-view.html?src=' + encodeURIComponent('https://evil.example.com/x'), '9-4 本站的預覽頁'], ['https://waynelin-yuzhi.github.io/yuzhi-liff/staff/schedule.html?next=' + encodeURIComponent('https://evil.example.com/'), '9-5 排班頁參數包外部網址']]) {
+      ({ ctx, page, st } = await open(browser, { item: rv(u) }));
+      const host = new URL(u).host;
+      ok(!st.reqs.some((x) => new URL(x).host === host && x.indexOf('evil') >= 0) && page.url().indexOf(PAGE) === 0, m + '：沒有跳轉');
+      ok((await page.$eval('#reviewBlocked', (e) => e.innerText).catch(() => '')).indexOf('不是公司的排班頁，已經擋下') >= 0, m + '：白話說明');
+      await ctx.close();
+    }
+    ({ ctx, page, st } = await open(browser, { item: rv('https://waynelin-yuzhi.github.io/yuzhi-liff/staff/schedule.html?ym=2026-12&emp=E1') }));
+    ok(st.reqs.some((x) => x.indexOf('https://waynelin-yuzhi.github.io/yuzhi-liff/staff/schedule.html?ym=2026-12') === 0), '9-6 本站的排班頁照舊自動跳轉');
+    await ctx.close();
+    ({ ctx, page, st } = await open(browser, { item: rv('https://liff.line.me/2010719321-ArHcF3Kx/schedule.html?ym=2026-12&emp=E1') }));
+    ok(await page.$eval('a.btn-home', (a) => a.getAttribute('href')).catch(() => '') === 'https://liff.line.me/2010719321-ArHcF3Kx/schedule.html?ym=2026-12&emp=E1', '9-7 員工 LIFF 的排班頁照舊給按鈕');
+    ok(!(await page.$('#reviewBlocked')), '9-8 不寫擋下');
     await ctx.close();
   } finally { await browser.close(); }
   console.log((fail ? 'FAIL' : 'OK') + '  pass=' + pass + ' fail=' + fail);
