@@ -210,6 +210,30 @@ const hrefs = (pg, id) => pg.evaluate((i) => Array.prototype.map.call(document.q
     // 13 工具連結白名單：核可頁與清單用同一段
     const blk = (f) => { const t = fs.readFileSync(path.join(ROOT, f), 'utf8'); const a = t.indexOf('  /* 工具連結白名單'), b = t.indexOf('    return u.href;\n  }\n', a); return a >= 0 && b > a ? t.slice(a, b) : 'missing:' + f; };
     ok(blk('admin/approvals/index.html') === blk('approve/index.html'), '13-1 兩頁的白名單一字不差');
+
+    // 14 白名單規則本身（直接跑共用那一段）：參數裡包網址的繞法、預覽頁、liff.state 深度
+    const L = new Function(blk('approve/index.html') + '    return u.href;\n  }\n  return { appLinkOk: appLinkOk, appLinkPlace: appLinkPlace, scheduleUrlOk: scheduleUrlOk, toolLabelOk: toolLabelOk };')();
+    const PG = BASE, LF = 'https://liff.line.me/2010719321-ArHcF3Kx/', EV = encodeURIComponent('https://evil.example.com/x.pdf');
+    const ls = (x) => 'liff.state=' + encodeURIComponent(x);
+    const no = [
+      [PG + 'pdf-view.html?src=' + EV, '14-1 預覽頁 src 指外部'], [PG + 'pdf-view.html?pdf=' + EV, '14-2 預覽頁 pdf 指外部'], [PG + 'pdf-view.html', '14-3 預覽頁本身'],
+      [PG + 'share.html', '14-4 會讀外部網址的分享頁'], [PG + 'x.html', '14-5 沒點名的頁'], [LF + 'pdf-view.html?src=' + EV, '14-6 LIFF 沒點名的頁'],
+      [PG + 'admin/billing/?src=' + EV, '14-7 值是網址'], [PG + 'admin/billing/?src=' + encodeURIComponent('//evil.example.com/x'), '14-8 值是 // 開頭'],
+      [PG + 'admin/billing/?next=' + encodeURIComponent(GI + '?page=approve&h=abc'), '14-9 值是帶通行碼的舊系統網址'],
+      [PG + 'admin/billing/?next=' + encodeURIComponent('x?h=abc'), '14-10 值含巢狀參數'], [PG + 'admin/billing/#src=' + EV, '14-11 # 後面也查'],
+      [LF + '?' + ls('/pdf-view.html?src=x'), '14-12 liff.state 裡層的頁也要點名'], [LF + '?' + ls('/schedule.html?src=' + EV), '14-13 liff.state 裡層值是網址'],
+      [LF + '?' + ls('/schedule.html?' + ls('/schedule.html?src=' + EV)), '14-14 巢狀兩層裡面包外部網址'],
+      [LF + '?' + ls('/schedule.html?' + ls('/schedule.html?' + ls('/schedule.html'))), '14-15 超過深度上限'],
+      [PG + 'admin/billing/?' + ls('/schedule.html?ym=2026-12'), '14-16 不是 LIFF 的網址 liff.state 不算例外'],
+    ];
+    for (const [u, m] of no) ok(L.appLinkOk(u) === '' && L.appLinkPlace(u) === '', m + '：' + u);
+    ok(!!L.appLinkOk(LF + '?' + ls('/schedule.html?' + ls('/schedule.html?ym=2026-12'))), '14-17 巢狀兩層剛好到深度上限照收');
+    ok(L.appLinkOk(PG + 'admin/billing/?ar=AR0012&ym=2026-12') === PG + 'admin/billing/?ar=AR0012&ym=2026-12', '14-18 點名的頁帶一般參數照收');
+    ok(L.appLinkOk(GI + '?page=invoice-work&h=abc') === '' && L.appLinkPlace(GI + '?page=invoice-work&h=abc') === GI + '?page=invoice-work&h=abc', '14-19 帶通行碼的公司頁：不可直連，但認得是公司的頁');
+    ok(L.appLinkPlace(GI + '?page=quote&back=' + EV) === '', '14-20 舊系統網址的參數也查');
+    ok(L.scheduleUrlOk(LF + 'schedule.html?ym=2026-12&emp=E1') !== '' && L.scheduleUrlOk(PG + 'staff/schedule.html?ym=2026-12') !== '', '14-21 排班頁兩種寫法都收');
+    ok(L.scheduleUrlOk(LF + 'admin-schedule.html') === '' && L.scheduleUrlOk(PG + 'staff/schedule.html?next=' + EV) === '', '14-22 排班頁以外或參數包網址不收');
+    ok(L.toolLabelOk('開薪資頁') === '開薪資頁' && L.toolLabelOk('核可不會動到錢') === '', '14-23 按鈕字只用已知清單');
   } finally { await browser.close(); }
   console.log((fail ? 'FAIL' : 'OK') + '  pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);

@@ -735,41 +735,65 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     u.searchParams.set('authuser', em);
     return u.href;
   }
-  /* 工具連結白名單：核可頁與核可中心清單共用同一段（測試會比對兩邊一字不差）。
-     鎖到已知的主系統部署、員工 LIFF、本站 /yuzhi-liff/ 底下，不是只鎖網域；不收帳密與指定埠；
-     通行碼類參數大小寫都擋，# 後面與 liff.state 內層也查。過了才可以補帳號（goFix 會帶信箱）。 */
+  /* 工具連結白名單：核可頁與核可中心清單共用同一段（測試會比對兩邊一字不差）；新平台的工具連結檢查用同樣規則。
+     鎖到已知的主系統部署、員工 LIFF 的點名頁、本站點名的頁，不是只鎖網域（pdf-view、share 這類會載入外部檔案的預覽頁不收）；不收帳密與指定埠。
+     網址參數與 # 後面的值本身是網址、以 // 開頭、或含巢狀參數的一律不收；只有 LIFF 的 liff.state 往裡層照同樣規則查，超過深度上限就不收。
+     appLinkPlace 只看是不是公司的頁（帶通行碼的頁要經舊系統轉場頁開）；appLinkOk 另外擋通行碼類參數，過了才可以直連、補帳號（goFix 會帶信箱）。 */
   var APP_LINK = {
     gas: ['AKfycbynzrz0je8qvKDVPboArvJqvl0M6L9Xr0cZL5t0lyo', 'AKfycbxBqNeM8AKbKVn4VIUcrAe73WRMJzH5x31e2VjhE9uSRdtmcU3i7029tR35K6vKA90B'],
     liff: ['2010719321-ArHcF3Kx'],
-    pages: '/yuzhi-liff/',
+    liffPages: ['', 'schedule.html', 'admin-schedule.html', 'owner-approvals.html'],
+    pagesHost: 'waynelin-yuzhi.github.io',
+    pages: ['/yuzhi-liff/inbox/', '/yuzhi-liff/admin/approvals/', '/yuzhi-liff/admin/billing/', '/yuzhi-liff/admin/care/', '/yuzhi-liff/admin/clients/', '/yuzhi-liff/admin/docs/', '/yuzhi-liff/admin/payroll/', '/yuzhi-liff/admin/proposals/', '/yuzhi-liff/admin/quotes/', '/yuzhi-liff/staff/schedule.html'],
+    schedulePage: '/yuzhi-liff/staff/schedule.html',
+    depth: 2,
+    labels: ['開處理頁', '開薪資頁', '開收款排程頁', '開收款排程總覽', '開合約管理頁', '開報價單', '開押金台帳', '開客戶管理', '開客服卡片中心', '開設備文件庫', '看案件詳情', '調整人數或人選', '開開票清單', '開開票頁', '開繳費頁', '開繳費條碼頁', '開採購頁確認進場日', '開採購頁', '開員工管理', '開收件匣', '開進項發票頁', '開選擇頁', '去排班總覽併入', '看回傳檔', '開收款排程', '開協作板', '開養護報告頁', '開異常中心', '開客戶中心', '開合約紀錄', '開外包月結', '開核可中心', '開報價紀錄', '開排刀台'],
     secret: ['h', 'hash', 't', 'as', 'ap', 'key', 'apikey', 'token', 'tok', 'access_token', 'id_token', 'sig', 'signature', 's', 'code', 'pw', 'pass', 'password', 'secret', 'w', 'auth']
   };
-  function appLinkSecret(qs, depth) {
-    var q = null; try { q = new URLSearchParams(qs); } catch (eQ) { return true; }
-    var bad = false;
+  function appLinkValOk(s) { return !/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[\\/]{2}/.test(s) && !/[?#&%\\]/.test(s); }
+  function appLinkPageOk(p) { return APP_LINK.pages.indexOf(p) >= 0 || (/\/index\.html$/.test(p) && APP_LINK.pages.indexOf(p.slice(0, -'index.html'.length)) >= 0); }
+  function appLinkParamsOk(qs, depth, liff, secretOk) {
+    var q = null; try { q = new URLSearchParams(qs); } catch (eQ) { return false; }
+    var good = true;
     q.forEach(function (v, k) {
-      var kk = String(k).trim().toLowerCase();
-      if (APP_LINK.secret.indexOf(kk) >= 0) bad = true;
-      else if (kk === 'liff.state' && depth < 2) {
-        var inner = String(v || ''), qi = inner.indexOf('?'), hi = inner.indexOf('#');
-        if (qi >= 0 && appLinkSecret(inner.slice(qi + 1, hi > qi ? hi : undefined), depth + 1)) bad = true;
-        if (hi >= 0 && appLinkSecret(inner.slice(hi + 1), depth + 1)) bad = true;
-      }
+      var kk = String(k).trim().toLowerCase(), vv = String(v == null ? '' : v);
+      if (!secretOk && APP_LINK.secret.indexOf(kk) >= 0) good = false;
+      else if (liff && kk === 'liff.state') { if (depth >= APP_LINK.depth || !appLinkLiffStateOk(vv, depth + 1, secretOk)) good = false; }
+      else if (!appLinkValOk(kk) || !appLinkValOk(vv)) good = false;
     });
-    return bad;
+    return good;
   }
-  function appLinkOk(raw) {
+  function appLinkLiffStateOk(s, depth, secretOk) {
+    var m = /^\/?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/.exec(s);
+    if (!m || APP_LINK.liffPages.indexOf(m[1]) < 0) return false;
+    return appLinkParamsOk(m[2] || '', depth, true, secretOk) && appLinkParamsOk(m[3] || '', depth, true, secretOk);
+  }
+  function appLinkUrl(raw, secretOk) {
     var str = String(raw == null ? '' : raw).trim();
-    if (!str || /[\s\\]/.test(str)) return '';
-    var u = null; try { u = new URL(str); } catch (eU) { return ''; }
-    if (u.protocol !== 'https:' || u.username || u.password || u.port) return '';
-    var m;
-    if (u.hostname === 'script.google.com') { m = /^\/(?:a\/macros\/[a-z0-9.-]+|macros)\/s\/([A-Za-z0-9_-]+)\/exec$/.exec(u.pathname); if (!m || APP_LINK.gas.indexOf(m[1]) < 0) return ''; }
-    else if (u.hostname === 'liff.line.me') { m = /^\/([0-9]+-[A-Za-z0-9]+)(?:\/|$)/.exec(u.pathname); if (!m || APP_LINK.liff.indexOf(m[1]) < 0) return ''; }
-    else if (u.hostname === 'waynelin-yuzhi.github.io') { if (u.pathname.indexOf(APP_LINK.pages) !== 0) return ''; }
-    else return '';
-    if (appLinkSecret(u.search.slice(1), 0)) return '';
-    if (u.hash.length > 1 && (appLinkSecret(u.hash.slice(1), 0) || appLinkSecret(u.hash.slice(1).replace(/^[^?]*\?/, ''), 0))) return '';
+    if (!str || /[\s\\]/.test(str)) return null;
+    var u = null; try { u = new URL(str); } catch (eU) { return null; }
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
+    var m, liff = false;
+    if (u.hostname === 'script.google.com') { m = /^\/(?:a\/macros\/[a-z0-9.-]+|macros)\/s\/([A-Za-z0-9_-]+)\/exec$/.exec(u.pathname); if (!m || APP_LINK.gas.indexOf(m[1]) < 0) return null; }
+    else if (u.hostname === 'liff.line.me') { m = /^\/([0-9]+-[A-Za-z0-9]+)(?:\/([^/]*))?$/.exec(u.pathname); if (!m || APP_LINK.liff.indexOf(m[1]) < 0 || APP_LINK.liffPages.indexOf(m[2] || '') < 0) return null; liff = true; }
+    else if (u.hostname === APP_LINK.pagesHost) { if (!appLinkPageOk(u.pathname)) return null; }
+    else return null;
+    if (!appLinkParamsOk(u.search.slice(1), 0, liff, secretOk) || !appLinkParamsOk(u.hash.slice(1), 0, false, secretOk)) return null;
+    return u;
+  }
+  // 排班審核頁：只收員工 LIFF 或本站的排班頁本身，別的 LIFF 的同名頁不收
+  function scheduleUrlOk(raw) {
+    var u = appLinkUrl(raw, false);
+    if (!u) return '';
+    if (u.hostname === 'liff.line.me') return /^\/[0-9]+-[A-Za-z0-9]+\/schedule\.html$/.test(u.pathname) ? u.href : '';
+    return u.hostname === APP_LINK.pagesHost && u.pathname === APP_LINK.schedulePage ? u.href : '';
+  }
+  // 按鈕字只用已知清單裡的字，投稿方寫的其他字一律不用
+  function toolLabelOk(lb) { lb = String(lb == null ? '' : lb).trim(); return APP_LINK.labels.indexOf(lb) >= 0 ? lb : ''; }
+  function appLinkPlace(raw) { var u = appLinkUrl(raw, true); return u ? u.href : ''; }
+  function appLinkOk(raw) {
+    var u = appLinkUrl(raw, false);
+    if (!u) return '';
     return u.href;
   }
   // 工具頁直連：要先過上面的白名單才補上公司網域與帳號；沒過的不給直達連結
