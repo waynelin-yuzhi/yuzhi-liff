@@ -32,15 +32,15 @@ const tag = (ym) => '示範' + ym.slice(5) + '月站';
 
 // 假後端狀態：每個月一班（10 號上午），名字帶月份，畫面上看得出是哪個月
 function server() {
-  const S = { rows: {}, rename: {}, gasDelay: {}, gasFail: {}, engFlag: {}, engDelay: {}, moveDelay: 0, calls: [] };
+  const S = { st: {}, approveDelay: 0, rows: {}, rename: {}, gasDelay: {}, gasFail: {}, engFlag: {}, engDelay: {}, moveDelay: 0, calls: [] };
   S.rowsOf = (ym) => S.rows[ym] || (S.rows[ym] = [{ date: ym + '-10', slot: '上午', order: 1, siteCode: 'S' + ym.slice(5), siteName: tag(ym), shortName: tag(ym), startTime: '', source: '手動', note: '', fixedStart: '', noDays: [], holiday: '' }]);
   S.month = (ym, as) => {
     const rows = S.rowsOf(ym).map((r) => Object.assign({}, r, { shortName: r.shortName + (S.rename[ym] || '') }));
-    const o = { ok: true, ym, thisYm: '2026-12', today: '2026-12-24', mode: ym < '2026-12' ? 'past' : 'plan', status: '草稿', apId: '', rows, holidays: {}, mySites: [{ siteCode: 'S' + ym.slice(5), shortName: tag(ym), freq: '每週', weekday: 4, slot: '', noDays: [], fixedStart: '' }], habits: {}, coverage: [], changes: [], extra: [], stormHold: [], done: {}, evidence: 'punch', punches: {} };
+    const o = { ok: true, ym, thisYm: '2026-12', today: '2026-12-24', mode: ym < '2026-12' ? 'past' : 'plan', status: S.st[ym] || '草稿', apId: '', rows, holidays: {}, mySites: [{ siteCode: 'S' + ym.slice(5), shortName: tag(ym), freq: '每週', weekday: 4, slot: '', noDays: [], fixedStart: '' }], habits: {}, coverage: [], changes: [], extra: [], stormHold: [], done: {}, evidence: 'punch', punches: {} };
     if (as) o.actingFor = { empId: as, name: '示範員工' };
     return o;
   };
-  S.overview = (ym) => ({ ok: true, ym, today: '2026-12-24', emps: { EMP002: '示範員工' }, rows: S.rowsOf(ym).map((r) => Object.assign({ empId: 'EMP002', empName: '示範員工' }, r, { shortName: r.shortName + (S.rename[ym] || '') })), status: [{ empId: 'EMP002', status: '草稿', apId: '' }], holidays: {}, sites: [], changes: [], coverage: {}, notices: [], done: {}, evidence: {} });
+  S.overview = (ym) => ({ ok: true, ym, today: '2026-12-24', emps: { EMP002: '示範員工' }, rows: S.rowsOf(ym).map((r) => Object.assign({ empId: 'EMP002', empName: '示範員工' }, r, { shortName: r.shortName + (S.rename[ym] || '') })), status: [{ empId: 'EMP002', status: S.st[ym] || '草稿', apId: '' }], holidays: {}, sites: [], changes: [], coverage: {}, notices: [], done: {}, evidence: {} });
   S.move = (p) => { const rows = S.rowsOf(p.ym); const r = rows.find((x) => x.siteCode === p.siteCode && x.date === p.date && x.slot === p.slot); if (r) { r.date = p.newDate; r.slot = p.newSlot; } };
   return S;
 }
@@ -62,6 +62,10 @@ async function open(browser, page, query, S, o) {
         const out = action === 'staffSchedMonth' ? S.month(b.ym) : S.overview(b.ym); out.partial = true;
         const f = S.engFlag[b.ym.slice(0, 4)]; if (typeof f === 'boolean') out.holidayYearReady = f;
         return J(out);
+      }
+      if (action === 'staffCall' && b.fn === 'schedApprove') {   // 核可沒回應（連線斷掉）
+        S.calls.push({ where: 'engine', fn: 'schedApprove', ym: b.params.ym });
+        await wait(S.approveDelay); return route.abort('failed');
       }
       if (action === 'staffCall' && b.fn === 'schedMove') {
         const p = b.params; S.calls.push({ where: 'engine', fn: 'schedMove', ym: p.ym, p });
@@ -198,6 +202,19 @@ const AS = '?ym=2026-12&emp=EMP002';
       const { ctx, pg } = await open(browser, 'admin-schedule.html', '?ym=2026-12', S);
       ok(/這頁只給 Wayne 看/.test(await pg.$eval('#app', (e) => e.innerText)), '4c-5 總覽不是老闆：整頁一句話');
       eq(await pg.$$eval('#prev, #next, #sc-retry', (x) => x.length), 0, '4c-6 總覽不是老闆：不留切月與重試');
+      await ctx.close();
+    }
+    // 4d. 核可沒回應、老闆在等確認時切到別的月份：只查按核可的那個月，別月剛好已核可也不可跳出假的「已核可」
+    for (const page of ['admin-schedule.html', 'schedule.html']) {
+      const S = server(); S.st['2026-12'] = '待核可'; S.st['2027-01'] = '已核可'; S.approveDelay = 900;
+      const { ctx, pg } = await open(browser, page, page === 'schedule.html' ? AS : '?ym=2026-12', S);
+      pg.on('dialog', (d) => d.accept());
+      await pg.click(page === 'schedule.html' ? '#b-approve' : '[data-approve]'); await pg.waitForTimeout(50);
+      await pg.click('#next'); await pg.waitForTimeout(1500);
+      eq(await h1(pg), '2027 / 01', '4d-1 ' + page + '：停在切到的 1 月');
+      const after = S.calls.slice(S.calls.findIndex((c) => c.fn === 'schedApprove') + 1).filter((c) => c.where === 'gas' && /^sched(Month|Overview)$/.test(c.fn)).map((c) => c.ym);
+      ok(after.indexOf('2026-12') >= 0, '4d-2 ' + page + '：確認查的是 12 月（got ' + JSON.stringify(after) + '）');
+      ok(!/已核可。客戶通知/.test(await pg.$eval('#msg', (e) => e.textContent).catch(() => '')), '4d-3 ' + page + '：1 月畫面沒有假的「已核可」');
       await ctx.close();
     }
     // 5. 看過的月份：先用記憶立刻畫，背景再更新一次
