@@ -311,7 +311,7 @@
     if (onFail) REFRESH_ONFAIL = onFail;
     if (busySaving() || LOADING) { REFRESH_PENDING = true; return; }   // 正在讀：等那一趟回來或逾時再補一次
     var ym = YM, g = genOf(ym), of = REFRESH_ONFAIL; REFRESH_ONFAIL = null;
-    var failed = function () { if (of && ym === YM && !LOADING) { LOAD_ERR = '重新讀取失敗，畫面可能不是最新，請按重試。'; of(); render(); } };
+    var failed = function () { if (ym === YM && !LOADING) { LOAD_ERR = '重新讀取失敗，畫面可能不是最新，請按重試。'; if (of) of(); render(); } };   // 每次背景重讀失敗都留一行，不擋操作
     api('schedMonth', { ym: ym }).then(function (r) { if (busySaving()) { REFRESH_PENDING = true; if (of && !REFRESH_ONFAIL) REFRESH_ONFAIL = of; return; } if (genOf(ym) !== g) { REFRESH_PENDING = true; if (of && !REFRESH_ONFAIL) REFRESH_ONFAIL = of; kickRefresh(); return; } if (r && r.ok && r.ym === ym) { if (ym === YM && !LOADING) { setData(r); STALE = false; LOAD_ERR = ''; render(); } else CACHE[ym] = r; } else failed(); }).catch(failed);
   }
   function doMove(x, p, force, ui) {   // 移班共用（表單、拖曳、加班、移除）：先擋規則→假日確認→先畫再排隊送出（拖完可以馬上拖下一個）；後端照順序存，最後一筆回來才對帳

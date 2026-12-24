@@ -289,6 +289,18 @@ const AS = '?ym=2026-12&emp=EMP002';
       ok(await pg.$eval('.day[data-d="2026-12-10"]', (e) => /示範12月站/.test(e.innerText)) && !(await pg.$('#sc-err')), '4g-4 重試後是後台的樣子');
       await ctx.close();
     }
+    // 4h. 其他背景重讀失敗（回到前景那次）：也要留一行，不擋操作
+    {
+      const S = server();
+      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      S.gasFail['2026-12'] = 'err';
+      await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await pg.waitForTimeout(700);
+      ok(/重新讀取失敗，畫面可能不是最新/.test(await pg.$eval('#sc-err', (e) => e.innerText).catch(() => '')), '4h-1 背景重讀失敗有一行提示');
+      ok(/示範12月站/.test(await bodyText(pg)) && !(await isStale(pg)) && !(await pg.$eval('#sc-body', (e) => e.classList.contains('partial'))), '4h-2 下面照樣可以操作');
+      delete S.gasFail['2026-12']; await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await pg.waitForTimeout(700);
+      eq(await pg.$$eval('#sc-err', (x) => x.length), 0, '4h-3 下一次讀到就收掉');
+      await ctx.close();
+    }
     // 5. 看過的月份：先用記憶立刻畫，背景再更新一次
     {
       const S = server();
