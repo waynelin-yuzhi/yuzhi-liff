@@ -653,6 +653,9 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
       var noRecip = !isPub && !DK && type === 'generic' && !pl.lineReplyTo;
       var sysCard = noRecip && !!(pl.toolUrl || pl.execAction);   // 系統通知卡（薪資、對帳這類有工具頁或核可即執行的）才攤開不給編輯；其他沒收件人的稿照舊給文字框
       var toolHref = sysCard ? toolDirect(pl.toolUrl) : '';
+      var toolViaGas = !toolHref && !!pl.toolUrl && !!appLinkPlace(pl.toolUrl);   // 公司的頁但帶通行碼（開票、進項發票這類）：經舊系統轉場頁開，舊系統轉址前會再驗一次
+      var toolBlocked = !!pl.toolUrl && !toolHref && !toolViaGas;   // 不是公司的頁：不畫工具鈕
+      var toolLbl = toolLabelOk(pl.toolLabel) || (pl.toolLabel || sysCard ? '開處理頁' : '開排刀台');
       var meansTxt = approveMeans(pl, toolHref, sysCard, noRecip);
       MEANS = { viewOnly: !!(meansTxt && sysCard), confirm: '' };
       var confirmMsg = isPub ? '確定核可並發佈？（照頁面上的文案與排程時間）' : (pl.lineReplyTo ? '確定核可？定案文字會自動回覆給客戶。' : (meansTxt ? '確定核可？' + meansTxt : '確定核可？'));
@@ -681,8 +684,9 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
         ? '<button class="btn-tune" type="submit" name="decision" value="skip" data-confirm="確認你已自己回覆過這位客戶？此件將不發送、收件匣標為已處理。">已自行回覆、略過此件<span>系統擬稿前你已在 LINE 回過的情況用；客戶有新訊息會再進巡邏</span></button>'
         : '<button class="btn-tune" type="submit" name="decision" value="skip" data-confirm="確認你已自己處理過這件？此件將不發送、直接歸檔。">已自行處理、歸檔此件<span>你已在 OA 自己發過／處理過的情況用；投稿方會收到通知</span></button>';
       if (type === 'reels') html += '<button class="btn-tune" type="submit" name="decision" value="tune">儲存修改並開工作台<span>四步調整：分鏡／字幕／風格／發佈</span></button>';
-      if (toolHref) html += '<a class="btn-tune" href="' + esc(toolHref) + '" target="_blank" rel="noopener">' + esc(pl.toolLabel || '開處理頁') + '<span>' + esc(pl.toolSubLabel || '另開新分頁，這張卡留著') + '</span></a>';   // 系統通知卡沒有要存的修改：直接開工具頁，不繞舊系統轉場頁（手機多帳號時轉場頁常是白畫面）
-      else if (pl.toolUrl) html += '<button class="btn-tune" type="submit" name="decision" value="tool">' + esc(pl.toolLabel || '開排刀台') + '<span>' + esc(pl.toolSubLabel || '調剪輯順序與每刀長度（調完送出、原件自動退回重出）') + '</span></button>';
+      if (toolHref) html += '<a class="btn-tune" href="' + esc(toolHref) + '" target="_blank" rel="noopener">' + esc(toolLbl) + '<span>' + esc(pl.toolSubLabel || '另開新分頁，這張卡留著') + '</span></a>';   // 系統通知卡沒有要存的修改：直接開工具頁，不繞舊系統轉場頁（手機多帳號時轉場頁常是白畫面）
+      else if (toolViaGas) html += '<button class="btn-tune" type="submit" name="decision" value="tool">' + esc(toolLbl) + '<span>' + esc(pl.toolSubLabel || (sysCard ? '另開工具頁，這張卡留著' : '調剪輯順序與每刀長度（調完送出、原件自動退回重出）')) + '</span></button>';
+      else if (toolBlocked) html += '<div class="note" id="toolBlocked">這張卡附的連結不是公司的頁面，已經擋下。</div>';
       html += '<details><summary>需要調整？退回給 ' + esc(from) + '</summary><select name="reasonKind"><option value="">退回類型</option><option>語氣</option><option>事實錯</option><option>不該回</option><option>金額</option></select><textarea name="reason" placeholder="退回原因（會回到協作板通知投稿方）"></textarea><button class="btn-ghost" type="submit" name="decision" value="reject" data-confirm="確定退回？">退回</button></details></form>';
     } else if (status === '已排程') {
       html += '<div class="note">已排程：<b>' + esc(it.publishAt || '') + '</b> 自動發佈（時間到系統自己跑、完成後 LINE 通知你）。</div>';
@@ -815,7 +819,7 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
     if (!noRecip || pl.execAction || pl.onApprove) return '';
     if (sysCard) {
       if (!toolHref || !viewOnlyPayload(pl)) return '';
-      return '這張卡沒有設定核可後要自動做的事，按核可代表你看過了，卡片就會收掉，不會動到錢或資料。要實際處理請按下面的「' + String(pl.toolLabel || '開處理頁') + '」。';
+      return '這張卡沒有設定核可後要自動做的事，按核可代表你看過了，卡片就會收掉，不會動到錢或資料。要實際處理請按下面的「' + (toolLabelOk(pl.toolLabel) || '開處理頁') + '」。';
     }
     return '核可後會通知投稿方照這個版本去做後續（例如發佈、寄出或歸檔）。';
   }

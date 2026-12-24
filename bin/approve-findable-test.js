@@ -113,9 +113,36 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
     ok(tq > t1 && new URL(href).searchParams.get('cid') === LINE_U, '4-3 收件匣連結的時間是按下去那一刻：' + href);
     await ctx.close();
 
-    // 5 剪片卡的工具鈕照舊走表單（要先存修改）
-    ({ ctx, page, st } = await open(browser, { item: item({ type: 'reels', payload: { caption: 'x', toolUrl: 'https://waynelin-yuzhi.github.io/yuzhi-liff/x.html', toolLabel: '開排刀台' } }) }));
+    // 5 剪片卡的工具鈕照舊走表單（要先存修改），但連結要是公司的頁
+    ({ ctx, page, st } = await open(browser, { item: item({ type: 'reels', payload: { caption: 'x', toolUrl: 'https://waynelin-yuzhi.github.io/yuzhi-liff/admin/proposals/', toolLabel: '開排刀台' } }) }));
     ok(!!(await page.$('button[name=decision][value=tool]')), '5-1 剪片卡工具鈕照舊');
+    await ctx.close();
+    ({ ctx, page, st } = await open(browser, { item: item({ type: 'reels', payload: { caption: 'x', toolUrl: 'https://waynelin-yuzhi.github.io/yuzhi-liff/previews/cover-studio.html?v=' + encodeURIComponent('https://evil.example.com/v.mp4') } }) }));
+    ok(!(await page.$('button[name=decision][value=tool]')), '5-2 剪片卡的連結是會載入外部檔案的預覽頁：不畫工具鈕');
+    ok((await page.$eval('#toolBlocked', (e) => e.innerText).catch(() => '')).indexOf('不是公司的頁面，已經擋下') >= 0, '5-3 改寫一句白話');
+    await ctx.close();
+
+    // 8 系統卡的工具連結沒過白名單：不畫任何工具鈕（舊系統會把通行碼接在後面轉過去），改寫一句白話
+    ({ ctx, page, st } = await open(browser, { session: true, item: item({ payload: { text: 'x', toolUrl: 'https://evil.example.com/', toolLabel: '開薪資頁', execAction: 'demoAction' } }) }));
+    ok(!(await page.$('button[name=decision][value=tool]')) && !(await page.$('a.btn-tune[target=_blank]')), '8-1 別人的網址：不畫工具鈕');
+    ok((await page.$eval('#toolBlocked', (e) => e.innerText).catch(() => '')) === '這張卡附的連結不是公司的頁面，已經擋下。', '8-2 白話說明');
+    ok(!(await page.evaluate(() => document.body.innerText.indexOf('開薪資頁') >= 0)), '8-3 投稿方寫的按鈕字不出現');
+    await ctx.close();
+    for (const [u, m] of [['https://waynelin-yuzhi.github.io/yuzhi-liff/pdf-view.html?pdf=' + encodeURIComponent('https://evil.example.com/x.pdf'), '8-4 預覽頁指外部'], [GI + '?page=approve&next=' + encodeURIComponent('https://evil.example.com/'), '8-5 公司網址參數裡包外部網址'], ['https://script.google.com/macros/s/OTHER/exec?page=payroll&h=abc', '8-6 別人的部署帶通行碼']]) {
+      ({ ctx, page, st } = await open(browser, { session: true, item: item({ payload: { text: 'x', toolUrl: u } }) }));
+      ok(!(await page.$('button[name=decision][value=tool]')) && !(await page.$('a.btn-tune[target=_blank]')) && !!(await page.$('#toolBlocked')), m + '：不畫工具鈕、寫白話說明');
+      await ctx.close();
+    }
+    // 公司的頁但帶通行碼（開票清單這類）：照舊經舊系統轉場頁開，按鈕字只用已知清單
+    ({ ctx, page, st } = await open(browser, { session: true, item: item({ from: '開票工作日', payload: { text: 'x', toolUrl: 'https://script.google.com/macros/s/AKfycbxBqNeM8AKbKVn4VIUcrAe73WRMJzH5x31e2VjhE9uSRdtmcU3i7029tR35K6vKA90B/exec?page=invoice-work&h=abc', toolLabel: '開開票清單' } }) }));
+    ok(/^開開票清單/.test(await page.$eval('button[name=decision][value=tool]', (b) => b.innerText).catch(() => '')), '8-7 帶通行碼的公司頁照舊經轉場頁開');
+    ok(!(await page.$('#toolBlocked')), '8-8 不寫擋下');
+    await ctx.close();
+    ({ ctx, page, st } = await open(browser, { session: true, item: item({ payload: { text: 'x', toolUrl: GI + '?page=payroll&h=abc', toolLabel: '按這裡核可不會動到錢' } }) }));
+    ok(/^開處理頁/.test(await page.$eval('button[name=decision][value=tool]', (b) => b.innerText).catch(() => '')), '8-9 不在已知清單的按鈕字改用「開處理頁」');
+    await ctx.close();
+    ({ ctx, page, st } = await open(browser, { session: true, item: item({ payload: { text: 'x', toolUrl: GI + '?page=payroll', toolLabel: '按這裡核可不會動到錢' } }) }));
+    ok(/^開處理頁/.test(await page.$eval('a.btn-tune[target=_blank]', (b) => b.innerText).catch(() => '')), '8-10 直連的工具鈕也一樣');
     await ctx.close();
 
     // 6 下一張待核可：跳過打不開的卡與測試件
