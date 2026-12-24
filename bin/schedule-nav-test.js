@@ -79,7 +79,7 @@ async function open(browser, page, query, S, o) {
         const snap = fn === 'schedMonth' ? S.month(ym, q.get('asEmp')) : S.overview(ym);   // 照真的後台：讀的是送出當下的資料，晚回來也是舊的
         if (S.gasDelay[ym]) await wait(S.gasDelay[ym]);
         if (S.gasFail[ym] === 'abort') return route.abort('failed');
-        if (S.gasFail[ym]) return J({ ok: false, error: 'exception' });
+        if (S.gasFail[ym]) return J({ ok: false, error: S.gasFail[ym] === 'err' ? 'exception' : S.gasFail[ym] });
         return J(snap);
       }
       return J({ ok: false, error: 'unknown' });
@@ -179,6 +179,25 @@ const AS = '?ym=2026-12&emp=EMP002';
       if (page === 'schedule.html') eq(loads(S, fn).filter((y) => y === '2027-01').length, 2, '4b-4 卡住時被擋的背景更新，逾時後補跑');
       await pg.waitForTimeout(1800);
       ok(/示範01月站/.test(await bodyText(pg)) && !(await pg.$('#sc-err')), '4b-5 ' + page + '：晚到的回應畫上、錯誤收掉');
+      await ctx.close();
+    }
+    // 4c. 按重試也不會好的錯（沒綁員工、沒權限）：不給重試鈕，原地寫白話原因
+    {
+      const S = server(); S.gasFail['2027-01'] = 'not_staff';
+      const { ctx, pg } = await open(browser, 'schedule.html', AS, S);
+      await pg.click('#next'); await pg.waitForTimeout(700);
+      eq(await pg.$$eval('#sc-retry', (x) => x.length), 0, '4c-1 沒綁員工：沒有重試鈕');
+      ok(/還沒綁定員工/.test(await bodyText(pg)) && !/按上面的「重試」/.test(await bodyText(pg)), '4c-2 下面寫白話原因，不叫人按重試');
+      eq(await navBtns(pg), ['‹ 上個月', '下個月 ›'], '4c-3 按鈕列還在');
+      S.gasFail['2027-02'] = 'err'; await pg.click('#next'); await pg.waitForTimeout(700);
+      eq(await pg.$$eval('#sc-retry', (x) => x.length), 1, '4c-4 一般錯誤照樣給重試');
+      await ctx.close();
+    }
+    {
+      const S = server(); S.gasFail['2026-12'] = 'forbidden';
+      const { ctx, pg } = await open(browser, 'admin-schedule.html', '?ym=2026-12', S);
+      ok(/這頁只給 Wayne 看/.test(await pg.$eval('#app', (e) => e.innerText)), '4c-5 總覽不是老闆：整頁一句話');
+      eq(await pg.$$eval('#prev, #next, #sc-retry', (x) => x.length), 0, '4c-6 總覽不是老闆：不留切月與重試');
       await ctx.close();
     }
     // 5. 看過的月份：先用記憶立刻畫，背景再更新一次

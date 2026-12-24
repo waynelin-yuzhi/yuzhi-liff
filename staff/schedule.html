@@ -92,7 +92,8 @@
   var ENGINE_SCHED = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api?action=staffSchedMonth';
   // 切月不清畫面：按鈕列固定在上面，下面先留舊的變淡；看過的月份先用記憶畫、背景再更新；連按只載最後一個月（SEQ 擋掉較早的回應）
   var LOAD_TIMEOUT = Number(window.SCHED_LOAD_TIMEOUT_MS) || 22000;   // 舊系統卡住沒回應：時間到就講白、給重試，不讓小圈一直轉
-  var CACHE = {}, SEQ = 0, STALE = true, LOADING = false, LOAD_ERR = '', LOAD_TIMER = null;
+  var NO_RETRY = ['forbidden', 'not_staff', 'token_invalid', 'not_configured', 'dev_token_invalid'];   // 按重試也不會好的：要找人綁定或重新開啟
+  var CACHE = {}, SEQ = 0, STALE = true, LOADING = false, LOAD_ERR = '', LOAD_FATAL = false, LOAD_TIMER = null;
   var HOLY_KEY = 'sched_holyear', HOLY_TTL = 12 * 3600000, HOLY = {};
   try { HOLY = JSON.parse(localStorage.getItem(HOLY_KEY) || '{}') || {}; } catch (eH) { HOLY = {}; }
   function holYearNote(r) {   // 只有新平台的回應帶這個欄位；舊系統回應沒有就不動。記在手機上，同一年的其他月份與老闆代看也看得到
@@ -113,7 +114,7 @@
   function live() { return !STALE && !!DATA && DATA.ym === YM; }
   function shell() { if (!$('sc-nav')) $('app').innerHTML = '<div id="sc-nav"></div><div id="sc-body"><div class="card"><div class="note">載入中…</div></div></div>'; }
   function load(ym, keep, gasOnly, nav) {   // gasOnly＝動作後的重載：鏡像最長落後 5 分，別先畫出動作前的狀態；nav＝按上下月／週，停 0.25 秒沒再按才真的去載
-    if (!keep) MSG = ''; YM = ym; LOAD_ERR = ''; shell();
+    if (!keep) MSG = ''; YM = ym; LOAD_ERR = ''; LOAD_FATAL = false; shell();
     var seq = ++SEQ, gasBack = false, hit = !gasOnly && CACHE[ym];
     clearTimeout(LOAD_TIMER); LOADING = true;
     if (hit) { DATA = hit; STALE = false; } else STALE = true;
@@ -136,7 +137,7 @@
       setTimeout(function () { if (seq !== SEQ || gasBack) return; LOADING = false; LOAD_ERR = '讀取太久沒回應，請按重試。'; render(); kickRefresh(); }, LOAD_TIMEOUT);
       api('schedMonth', { ym: ym }).then(function (r) {
         gasBack = true; if (seq !== SEQ) return; LOADING = false;
-        if (!r || !r.ok) { LOAD_ERR = T.errText(r); render(); kickRefresh(); return; }
+        if (!r || !r.ok) { LOAD_FATAL = !!r && NO_RETRY.indexOf(r.error) >= 0; LOAD_ERR = r && r.error === 'forbidden' ? '這頁只給 Wayne 看。' : T.errText(r); render(); kickRefresh(); return; }
         if (live() && (pendingFor(ym) || genOf(ym) !== gen0)) { REFRESH_PENDING = true; render(); kickRefresh(); return; }   // 這個月有改動還在存、或讀取送出後才改過：別用存好前的資料蓋掉，再讀一次
         LOAD_ERR = ''; setData(r); STALE = false; render(); kickRefresh();
       }).catch(function () { gasBack = true; if (seq !== SEQ) return; LOADING = false; LOAD_ERR = '載入失敗，可能是網路不穩，請按重試。'; render(); kickRefresh(); });
@@ -151,7 +152,7 @@
     var h = '<div class="hd"><div><h1>' + esc(YM.replace('-', ' / ')) + '<span id="sc-st">' + (LOADING ? '<span class="spin"></span>' : '') + '</span></h1><div class="sub">' + who + (past ? '過去月份：顯示實際打卡' : (known ? stChip(known.status) + (known.apId ? '　' + esc(known.apId) : '') : (LOADING ? '<span class="muted">讀取中</span>' : ''))) + '</div></div>'
       + (!AS && isCur ? '<button class="btn sm" id="go-next">排 ' + Number(nextYm.slice(5)) + ' 月 ›</button>' : (!AS && YM === nextYm ? '<button class="btn secondary sm" id="go-cur">‹ 回本週</button>' : '')) + '</div>';
     h += '<div class="two" style="margin-bottom:10px">' + (weekMode ? '<button class="btn secondary sm" id="prev">‹ 上週</button><button class="btn secondary sm" id="next">下週 ›</button>' : '<button class="btn secondary sm" id="prev">‹ 上個月</button><button class="btn secondary sm" id="next">下個月 ›</button>') + '</div>';
-    if (LOAD_ERR) h += '<div class="note" id="sc-err" style="color:#8C3B25;background:#FFE9DC;margin:-4px 0 10px;padding:6px 6px 6px 10px;border-radius:8px;display:flex;align-items:center;gap:8px"><span style="flex:1">' + esc(LOAD_ERR) + '</span><button class="btn secondary sm" id="sc-retry">重試</button></div>';
+    if (LOAD_ERR) h += '<div class="note" id="sc-err" style="color:#8C3B25;background:#FFE9DC;margin:-4px 0 10px;padding:6px 6px 6px 10px;border-radius:8px;display:flex;align-items:center;gap:8px"><span style="flex:1">' + esc(LOAD_ERR) + '</span>' + (LOAD_FATAL ? '' : '<button class="btn secondary sm" id="sc-retry">重試</button>') + '</div>';
     if (NOTICE) h += '<div class="note" id="sc-notice" style="color:#8C3B25;background:#FFE9DC;margin:-4px 0 10px;padding:6px 6px 6px 10px;border-radius:8px;display:flex;align-items:center;gap:8px"><span style="flex:1">' + esc(NOTICE) + '</span><button class="btn secondary sm" id="sc-notice-ok">知道了</button></div>';
     if (!past) h += '<div class="seg"><button data-view="month"' + (weekMode ? '' : ' class="on"') + '>月檢視</button><button data-view="week"' + (weekMode ? ' class="on"' : '') + '>週檢視</button></div>';
     $('sc-nav').innerHTML = h;
@@ -167,7 +168,7 @@
     shell(); renderNav();
     var b = $('sc-body'), on = live();
     if (on) renderBody();
-    else if (LOAD_ERR) { b.classList.remove('partial'); b.innerHTML = '<div class="card"><div class="note">' + esc(Number(YM.slice(5)) + ' 月') + '的班表還沒載到，按上面的「重試」再載一次。</div></div>'; }
+    else if (LOAD_ERR) { b.classList.remove('partial'); b.innerHTML = '<div class="card"><div class="note">' + (LOAD_FATAL ? esc(LOAD_ERR) : esc(Number(YM.slice(5)) + ' 月') + '的班表還沒載到，按上面的「重試」再載一次。') + '</div></div>'; }
     b.classList.toggle('stale', !on && !LOAD_ERR);
   }
   function renderBody() {
