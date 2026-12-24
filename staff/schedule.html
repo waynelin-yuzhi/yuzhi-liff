@@ -94,6 +94,7 @@
   var LOAD_TIMEOUT = Number(window.SCHED_LOAD_TIMEOUT_MS) || 22000;   // 舊系統卡住沒回應：時間到就講白、給重試，不讓小圈一直轉
   var NO_RETRY = ['forbidden', 'not_staff', 'token_invalid', 'not_configured', 'dev_token_invalid'];   // 按重試也不會好的：要找人綁定或重新開啟
   var CACHE = {}, SEQ = 0, STALE = true, LOADING = false, LOAD_ERR = '', LOAD_FATAL = false, LOAD_TIMER = null;
+  var ENG_FAIL = false, FRESH = false;   // ENG_FAIL＝新平台這次回讀失敗；FRESH＝畫面上的資料是這次讀到的（不是記憶裡上一次的）
   var HOLY_KEY = 'sched_holyear', HOLY_TTL = 12 * 3600000, HOLY = {};
   try { HOLY = JSON.parse(localStorage.getItem(HOLY_KEY) || '{}') || {}; } catch (eH) { HOLY = {}; }
   function holYearNote(r) {   // 只有新平台的回應帶這個欄位；舊系統回應沒有就不動。記在手機上，同一年的其他月份與老闆代看也看得到
@@ -117,9 +118,15 @@
   function kickRefresh() { if (REFRESH_PENDING && !busySaving() && !LOADING) { REFRESH_PENDING = false; refresh(); } }
   function pendingFor(ym) { return !!((INFLIGHT_JOB && INFLIGHT_JOB.p.ym === ym) || QUEUE.some(function (j) { return j.p.ym === ym; })); }
   function live() { return !STALE && !!DATA && DATA.ym === YM; }
+  function loadErrText() {   // 上面那一行：講清楚下面畫的是什麼，不讓人把讀失敗看成沒排班
+    if (!LOAD_ERR || LOAD_FATAL) return LOAD_ERR;
+    var base = ENG_FAIL && !(live() && FRESH) ? '班表這次沒讀到，請按重試。' : LOAD_ERR;
+    if (live() && !FRESH) return base + '下面是上一次讀到的班表，不是最新。';
+    return base;
+  }
   function shell() { if (!$('sc-nav')) $('app').innerHTML = '<div id="sc-nav"></div><div id="sc-body"><div class="card"><div class="note">載入中…</div></div></div>'; }
   function load(ym, keep, gasOnly, nav) {   // gasOnly＝動作後的重載：鏡像最長落後 5 分，別先畫出動作前的狀態；nav＝按上下月／週，停 0.25 秒沒再按才真的去載
-    if (!keep) MSG = ''; YM = ym; LOAD_ERR = ''; LOAD_FATAL = false; shell();
+    if (!keep) MSG = ''; YM = ym; LOAD_ERR = ''; LOAD_FATAL = false; ENG_FAIL = false; FRESH = false; shell();
     var seq = ++SEQ, gasBack = false, hit = !gasOnly && CACHE[ym];
     clearTimeout(LOAD_TIMER); LOADING = true;
     if (hit) { DATA = hit; STALE = false; } else STALE = true;
@@ -132,11 +139,11 @@
         fetch(ENGINE_SCHED, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: S0.idToken, ym: ym }), cache: 'no-store' })
           .then(function (res) { return res.json(); })
           .then(function (r) {
-            if (!r || !r.ok || r.ym !== ym) return;
+            if (!r || !r.ok || r.ym !== ym) { if (r && r.ok === false && seq === SEQ && !gasBack) { ENG_FAIL = true; if (LOAD_ERR) render(); } return; }   // 新平台讀失敗：等舊系統；舊系統也沒回來時講白這次沒讀到
             var had = holYearMissing(ym); holYearNote(r);   // 假日表有沒有建好：就算舊系統先回來也要記下
             if (seq !== SEQ) return;
             if (gasBack || (live() && (!DATA.partial || pendingFor(ym) || genOf(ym) !== gen0))) { if (live() && holYearMissing(ym) !== had) render(); return; }   // 已有完整資料（或有改動還在存）：只補假日提示
-            setData(r); STALE = false; render();
+            setData(r); FRESH = true; STALE = false; render();
           }).catch(function () {});
       }
       setTimeout(function () { if (seq !== SEQ || gasBack) return; LOADING = false; LOAD_ERR = '讀取太久沒回應，請按重試。'; render(); kickRefresh(); }, LOAD_TIMEOUT);
@@ -144,7 +151,7 @@
         gasBack = true; if (seq !== SEQ) return; LOADING = false;
         if (!r || !r.ok) { LOAD_FATAL = !!r && NO_RETRY.indexOf(r.error) >= 0; LOAD_ERR = r && r.error === 'forbidden' ? '這頁只給 Wayne 看。' : T.errText(r); render(); kickRefresh(); return; }
         if (live() && (pendingFor(ym) || genOf(ym) !== gen0)) { REFRESH_PENDING = true; render(); kickRefresh(); return; }   // 這個月有改動還在存、或讀取送出後才改過：別用存好前的資料蓋掉，再讀一次
-        LOAD_ERR = ''; setData(r); STALE = false; render(); kickRefresh();
+        LOAD_ERR = ''; setData(r); FRESH = true; STALE = false; render(); kickRefresh();
       }).catch(function () { gasBack = true; if (seq !== SEQ) return; LOADING = false; LOAD_ERR = '載入失敗，可能是網路不穩，請按重試。'; render(); kickRefresh(); });
     };
     if (nav) LOAD_TIMER = setTimeout(go, 250); else go();
@@ -157,7 +164,7 @@
     var h = '<div class="hd"><div><h1>' + esc(YM.replace('-', ' / ')) + '<span id="sc-st">' + (LOADING ? '<span class="spin"></span>' : '') + '</span></h1><div class="sub">' + who + (past ? '過去月份：顯示實際打卡' : (known ? stChip(known.status) + (known.apId ? '　' + esc(known.apId) : '') : (LOADING ? '<span class="muted">讀取中</span>' : ''))) + '</div></div>'
       + (!AS && isCur ? '<button class="btn sm" id="go-next">排 ' + Number(nextYm.slice(5)) + ' 月 ›</button>' : (!AS && YM === nextYm ? '<button class="btn secondary sm" id="go-cur">‹ 回本週</button>' : '')) + '</div>';
     h += '<div class="two" style="margin-bottom:10px">' + (weekMode ? '<button class="btn secondary sm" id="prev">‹ 上週</button><button class="btn secondary sm" id="next">下週 ›</button>' : '<button class="btn secondary sm" id="prev">‹ 上個月</button><button class="btn secondary sm" id="next">下個月 ›</button>') + '</div>';
-    if (LOAD_ERR) h += '<div class="note" id="sc-err" style="color:#8C3B25;background:#FFE9DC;margin:-4px 0 10px;padding:6px 6px 6px 10px;border-radius:8px;display:flex;align-items:center;gap:8px"><span style="flex:1">' + esc(LOAD_ERR) + '</span>' + (LOAD_FATAL ? '' : '<button class="btn secondary sm" id="sc-retry">重試</button>') + '</div>';
+    if (LOAD_ERR) h += '<div class="note" id="sc-err" style="color:#8C3B25;background:#FFE9DC;margin:-4px 0 10px;padding:6px 6px 6px 10px;border-radius:8px;display:flex;align-items:center;gap:8px"><span style="flex:1">' + esc(loadErrText()) + '</span>' + (LOAD_FATAL ? '' : '<button class="btn secondary sm" id="sc-retry">重試</button>') + '</div>';
     if (NOTICE) h += '<div class="note" id="sc-notice" style="color:#8C3B25;background:#FFE9DC;margin:-4px 0 10px;padding:6px 6px 6px 10px;border-radius:8px;display:flex;align-items:center;gap:8px"><span style="flex:1;white-space:pre-line">' + esc(NOTICE) + '</span><button class="btn secondary sm" id="sc-notice-ok">知道了</button></div>';
     if (!past) h += '<div class="seg"><button data-view="month"' + (weekMode ? '' : ' class="on"') + '>月檢視</button><button data-view="week"' + (weekMode ? ' class="on"' : '') + '>週檢視</button></div>';
     $('sc-nav').innerHTML = h;
@@ -313,7 +320,7 @@
     if (busySaving() || LOADING) { REFRESH_PENDING = true; return; }   // 正在讀：等那一趟回來或逾時再補一次
     var ym = YM, g = genOf(ym), of = REFRESH_ONFAIL; REFRESH_ONFAIL = null;
     var failed = function () { if (ym === YM && !LOADING) { LOAD_ERR = '重新讀取失敗，畫面可能不是最新，請按重試。'; if (of) of(); render(); } };   // 每次背景重讀失敗都留一行，不擋操作
-    api('schedMonth', { ym: ym }).then(function (r) { if (busySaving()) { REFRESH_PENDING = true; if (of && !REFRESH_ONFAIL) REFRESH_ONFAIL = of; return; } if (genOf(ym) !== g) { REFRESH_PENDING = true; if (of && !REFRESH_ONFAIL) REFRESH_ONFAIL = of; kickRefresh(); return; } if (r && r.ok && r.ym === ym) { if (ym === YM && !LOADING) { setData(r); STALE = false; LOAD_ERR = ''; render(); } else CACHE[ym] = r; } else failed(); }).catch(failed);
+    api('schedMonth', { ym: ym }).then(function (r) { if (busySaving()) { REFRESH_PENDING = true; if (of && !REFRESH_ONFAIL) REFRESH_ONFAIL = of; return; } if (genOf(ym) !== g) { REFRESH_PENDING = true; if (of && !REFRESH_ONFAIL) REFRESH_ONFAIL = of; kickRefresh(); return; } if (r && r.ok && r.ym === ym) { if (ym === YM && !LOADING) { setData(r); FRESH = true; STALE = false; LOAD_ERR = ''; render(); } else CACHE[ym] = r; } else failed(); }).catch(failed);
   }
   function doMove(x, p, force, ui) {   // 移班共用（表單、拖曳、加班、移除）：先擋規則→假日確認→先畫再排隊送出（拖完可以馬上拖下一個）；後端照順序存，最後一筆回來才對帳
     ui = ui || {}; if (!live() || p.ym !== DATA.ym) { if (ui.err) ui.err('畫面還在更新，等一下再按一次'); else msg('畫面還在更新，等一下再按一次'); return; }   // 只改畫面上這個月：別把舊月份的改動套到新月份

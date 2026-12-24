@@ -32,7 +32,7 @@ const tag = (ym) => '示範' + ym.slice(5) + '月站';
 
 // 假後端狀態：每個月一班（10 號上午），名字帶月份，畫面上看得出是哪個月
 function server() {
-  const S = { st: {}, approveDelay: 0, rows: {}, rename: {}, gasDelay: {}, gasFail: {}, engFlag: {}, engHolErr: {}, engDelay: {}, moveDelay: 0, calls: [], acts: {} };
+  const S = { st: {}, approveDelay: 0, rows: {}, rename: {}, gasDelay: {}, gasFail: {}, engFlag: {}, engHolErr: {}, engFail: {}, engDelay: {}, moveDelay: 0, calls: [], acts: {} };
   S.rowsOf = (ym) => S.rows[ym] || (S.rows[ym] = [{ date: ym + '-10', slot: '上午', order: 1, siteCode: 'S' + ym.slice(5), siteName: tag(ym), shortName: tag(ym), startTime: '', source: '手動', note: '', fixedStart: '', noDays: [], holiday: '' }]);
   S.month = (ym, as) => {
     const rows = S.rowsOf(ym).map((r) => Object.assign({}, r, { shortName: r.shortName + (S.rename[ym] || '') }));
@@ -59,6 +59,7 @@ async function open(browser, page, query, S, o) {
       if (action === 'staffSchedMonth' || action === 'staffSchedOverview') {
         S.calls.push({ where: 'engine', fn: action, ym: b.ym });
         if (S.engDelay[b.ym]) await wait(S.engDelay[b.ym]);
+        if (S.engFail[b.ym]) return J({ ok: false, error: 'db_error', detail: S.engFail[b.ym] });   // 新平台讀班表或班表狀態失敗（內容不顯示）
         const out = action === 'staffSchedMonth' ? S.month(b.ym) : S.overview(b.ym); out.partial = true;
         const f = S.engFlag[b.ym.slice(0, 4)]; if (typeof f === 'boolean') { out.holidayYearReady = f; out.holidaysState = f ? 'ok' : 'year_missing'; }
         if (S.engHolErr[b.ym]) { delete out.holidayYearReady; out.holidaysState = 'error'; }   // 新平台當月假日讀失敗
@@ -326,6 +327,32 @@ const AS = '?ym=2026-12&emp=EMP002';
       const note = await pg.$eval('#sc-notice', (e) => e.innerText).catch(() => '');
       ok(/12 月的送出前檢查/.test(note) && /請回到 12 月再按一次送出/.test(note), tagT + '通知列寫出 12 月（got ' + JSON.stringify(note) + '）');
       ok(!/還不能送/.test(await pg.$eval('#msg', (e) => e.textContent).catch(() => '')), tagT + '1 月的訊息列沒有 12 月的結果');
+      await ctx.close();
+    }
+    // 4k. 新平台讀班表失敗、舊系統也太久沒回應：講白「班表這次沒讀到」，不可畫成沒排班或未建立；舊系統晚到照樣畫上
+    for (const page of ['schedule.html', 'admin-schedule.html']) {
+      const S = server(); S.engFail['2026-12'] = 'read failed'; S.gasDelay['2026-12'] = 2500;
+      const { ctx, pg } = await open(browser, page, page === 'schedule.html' ? '' : '?ym=2026-12', S, { init: 'window.SCHED_LOAD_TIMEOUT_MS = 800;', wait: 1300 });
+      const e4k = await pg.$eval('#sc-err', (e) => e.innerText).catch(() => '');
+      ok(/班表這次沒讀到，請按重試/.test(e4k), '4k-1 ' + page + '：講白班表這次沒讀到（got ' + JSON.stringify(e4k) + '）');
+      const b4k = await bodyText(pg);
+      ok(/還沒載到/.test(b4k) && !/未建立|還沒有人排班|示範12月站/.test(b4k + (await pg.$eval('#sc-nav', (e) => e.innerText))), '4k-2 ' + page + '：不畫成沒排班或未建立');
+      ok(!!(await pg.$('#sc-retry')), '4k-3 ' + page + '：有重試鈕');
+      await pg.waitForTimeout(3000);
+      { const bt = await bodyText(pg), et = await pg.$eval('#sc-err', (e) => e.innerText).catch(() => ''); ok(!et && !/還沒載到/.test(bt) && (page === 'schedule.html' ? /送出核可/.test(bt) : /示範12月站/.test(bt)), '4k-4 ' + page + '：舊系統晚到照樣畫上、提示收掉（got ' + JSON.stringify(et) + '）'); }
+      await ctx.close();
+    }
+    // 4l. 看過的月份切回來，這次新平台讀失敗、舊系統也太久沒回應：保留上一次讀到的班表，並標明不是最新
+    for (const page of ['schedule.html', 'admin-schedule.html']) {
+      const S = server();
+      const { ctx, pg } = await open(browser, page, page === 'schedule.html' ? '?ym=2026-12' : '?ym=2026-12', S, { init: 'window.SCHED_LOAD_TIMEOUT_MS = 800;' });
+      if (page === 'schedule.html') await pg.evaluate(() => { const b = document.querySelector('[data-view="month"]'); if (b) b.click(); });
+      await pg.click('#next'); await pg.waitForTimeout(900);
+      S.engFail['2026-12'] = 'status read failed'; S.gasDelay['2026-12'] = 2500;
+      await pg.click('#prev'); await pg.waitForTimeout(1300);
+      const e4l = await pg.$eval('#sc-err', (e) => e.innerText).catch(() => '');
+      ok(/班表這次沒讀到/.test(e4l) && /下面是上一次讀到的班表，不是最新/.test(e4l), '4l-1 ' + page + '：講白不是最新（got ' + JSON.stringify(e4l) + '）');
+      ok(/示範12月站/.test(await bodyText(pg)), '4l-2 ' + page + '：上一次讀到的班表還在');
       await ctx.close();
     }
     // 5. 看過的月份：先用記憶立刻畫，背景再更新一次
