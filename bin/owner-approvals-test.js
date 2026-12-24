@@ -319,6 +319,27 @@ const ownerEngine = (link) => (action, b) => {
       const src = fs.readFileSync(path.join(ROOT, 'approve/index.html'), 'utf8');
       ok(src.includes("var LIST = FROM_OWNER ? 'https://liff.line.me/2010719321-ArHcF3Kx/owner-approvals.html'") && src.includes('回清單看下一張'), '13-1 核可頁 from=owner 回 LINE 清單');
     }
+    // 20. 每張卡的處境（2026-12-24）：打不開的卡不給開核可頁、不算件數、排最後；掛太久與測試件講清楚
+    {
+      const HF = JSON.parse(JSON.stringify(FAKE));
+      HF.pending = [
+        { id: 'AP-9120', ts: '2026-12-08 15:58', from: '客服站', type: '文字稿', title: '示範主動聯繫稿', status: '待核可', open: 'page', hasRecipient: true, health: { kind: 'ghost', ageH: 380 } },
+        { id: 'AP-9121', ts: '2026-12-21 10:00', from: '對帳', type: '一般', title: '示範對帳', status: '待核可', open: 'page', health: { kind: 'stale', ageH: 70 } },
+        { id: 'AP-9122', ts: '2026-12-24 08:00', from: '投稿方', type: '一般', title: '[測試] 示範', status: '待核可', open: 'page', health: { kind: 'test', ageH: 1 } },
+        { id: 'AP-9123', ts: '2026-12-24 06:00', from: '薪資', type: '一般', title: '示範薪資', status: '待核可', open: 'page', health: { kind: 'wait', ageH: 30, expireAt: '2026-12-25 10:00' } },
+      ];
+      const { ctx, pg } = await open(browser, 'owner-approvals.html', { engine: (a, b) => a === 'ownerApprovals' ? HF : ownerEngine()(a, b) });
+      const t = await textOf(pg);
+      ok(/待核可 2 件/.test(t), '20-1 打不開與測試件不算件數');
+      const ids = await pg.$$eval('.it', (x) => x.map((e) => e.getAttribute('data-id')));
+      eq(ids.slice(0, 4), ['AP-9123', 'AP-9121', 'AP-9122', 'AP-9120'], '20-2 正常的在前、掛太久、測試、打不開排最後');
+      ok(!(await pg.$('.it[data-id="AP-9120"] [data-act=page]')), '20-3 打不開的卡不給開核可頁');
+      const gt = await pg.$eval('.it[data-id="AP-9120"]', (e) => e.innerText);
+      ok(/沒建完，打不開，也不用你處理/.test(gt) && /已掛 15 天 20 小時/.test(gt), '20-4 打不開的卡寫明原因與掛多久');
+      ok(/可能不用處理了/.test(await pg.$eval('.it[data-id="AP-9121"]', (e) => e.innerText)), '20-5 掛太久的卡講清楚');
+      ok(/已掛 1 天 6 小時，沒處理的話大約 12\/25 10:00 自動收掉/.test(await pg.$eval('.it[data-id="AP-9123"]', (e) => e.innerText)), '20-6 正常卡寫掛多久與何時自動收');
+      await shot(pg, '20-health'); await ctx.close();
+    }
   } finally { await browser.close(); }
 
   // 14. 結構與靜態檢查（不含內部名稱的部分留在 repo；內部名稱從 repo 外的禁字清單讀）

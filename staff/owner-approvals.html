@@ -69,20 +69,34 @@ input[type=search]{width:100%;padding:10px 12px;border:1px solid var(--line);bor
     if (it.suggestAt) h += '<div class="r">投稿方建議時間：' + esc(it.suggestAt) + '（只供參考）</div>';
     if (it.execLabel) h += '<div class="r">核可後會：' + esc(it.execLabel) + '</div>';
     if (it.preview) h += '<div class="pv"><span class="pvh">內文預覽（前 ' + esc(it.previewMax || 200) + ' 字，完整內容請開核可頁）</span>' + esc(it.preview) + '</div>';
+    var hk = it.health && it.health.kind;
+    if (it.health && typeof it.health.ageH === 'number') h += '<div class="r">' + esc(ageLine(it.health)) + '</div>';
+    if (hk === 'ghost') return h + '<div class="why">這張當初沒建完，打不開，也不用你處理；後台核可中心可以收掉。</div></div>';
+    if (hk === 'stale') h += '<div class="why">已經過了自動收掉的時間還在，可能不用處理了；打開看一下，不用了就退回。</div>';
+    if (hk === 'test') h += '<div class="why">這是測試件，不用理它。</div>';
     if (it.open === 'schedule') { var su = scheduleUrlOk(it.reviewUrl); h += su ? '<div class="acts"><a class="btn sm" href="' + esc(su) + '">開排班審核頁</a></div>' : '<div class="why">排班審核頁請從聊天室那張卡開。</div>'; }
     else if (T.S && T.S.dev) h += '<div class="acts"><button class="btn sm" disabled>開核可頁</button></div><div class="why">測試身分不能開核可頁</div>';   // 核可頁連結等同通行碼，測試身分拿不到（後端也會擋）
     else h += '<div class="acts"><button class="btn sm" data-act="page">開核可頁</button></div><div class="pmsg"></div>';
     return h + '</div>';
   }
+  function ageLine(hl) {
+    var d = Math.floor(hl.ageH / 24), hr = hl.ageH % 24;
+    var t = '已掛 ' + (d ? d + ' 天' + (hr ? ' ' + hr + ' 小時' : '') : (hl.ageH ? hl.ageH + ' 小時' : '不到 1 小時'));
+    if (hl.noExpire) return t + '，不會自動過期，要你決定';
+    if (hl.expireAt && hl.kind === 'wait') return t + '，沒處理的話大約 ' + String(hl.expireAt).slice(5, 16).replace('-', '/') + ' 自動收掉';
+    return t;
+  }
   function render() {
     if (!D || G.isCleared() || LIST_FAILED) return;
     var p = (D.pending || []).filter(function (it) { return !Q || hay(it).indexOf(Q) >= 0; });
     var r = (D.recent || []).filter(function (it) { return !Q || hay(it).indexOf(Q) >= 0; });
-    var waitN = (D.pending || []).filter(function (it) { return it.status === '待核可'; }).length;
+    var waitN = (D.pending || []).filter(function (it) { var k = it.health && it.health.kind; return it.status === '待核可' && k !== 'ghost' && k !== 'test'; }).length;   // 打不開的卡與測試件不算在要你處理的件數
     var h = '<div class="hd"><div><h1>核可</h1><div class="sub">待核可 ' + waitN + ' 件・最近結果 ' + (D.recent || []).length + ' 件</div></div><button class="btn secondary sm" id="rl">重新整理</button></div>'
       + (D.recipientLookupFailed ? '<div class="banner">收件對象暫時查不到，送給誰請在完整核可頁確認。</div>' : '')
       + '<input type="search" id="q" placeholder="搜尋標題、件號、來源" value="' + esc(Q) + '">'
       + '<div class="flt">' + FILTERS.map(function (f) { return '<button data-v="' + f[0] + '" class="' + (VIEW === f[0] ? 'on' : '') + '">' + esc(f[1]) + '</button>'; }).join('') + '</div>';
+    var rank = function (it) { var k = it.health && it.health.kind; return k === 'ghost' ? 3 : k === 'test' ? 2 : k === 'stale' ? 1 : 0; };
+    p = p.map(function (it, i) { return [it, i]; }).sort(function (a, b) { return rank(a[0]) - rank(b[0]) || a[1] - b[1]; }).map(function (x) { return x[0]; });   // 打不開、測試、掛太久的排到最後
     if (VIEW === 'pending') h += '<div class="card">' + (p.length ? p.map(function (it) { return row(it, true); }).join('') : '<div class="note">' + ((D.pending || []).length ? '沒有符合的件' : '目前沒有待處理的件') + '</div>') + '</div>';
     else h += '<div class="card">' + (r.length ? r.map(function (it) { return row(it, false); }).join('') : '<div class="note">沒有符合的件</div>') + '</div>';
     $('app').innerHTML = h;
