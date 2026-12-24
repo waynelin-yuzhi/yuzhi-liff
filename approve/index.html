@@ -650,9 +650,10 @@ details.rawtxt{margin:4px 0 10px;}details.rawtxt .textbox{font-size:13px;margin-
       else if (pl.text) html += '<div class="textbox">' + linkify(esc(pl.text)) + '</div>';
     }
     if (status === '待核可') {
-      var sysCard = !isPub && !DK && type === 'generic' && !pl.lineReplyTo;
+      var noRecip = !isPub && !DK && type === 'generic' && !pl.lineReplyTo;
+      var sysCard = noRecip && !!(pl.toolUrl || pl.execAction);   // 系統通知卡（薪資、對帳這類有工具頁或核可即執行的）才攤開不給編輯；其他沒收件人的稿照舊給文字框
       var toolHref = sysCard ? toolDirect(pl.toolUrl) : '';
-      var meansTxt = sysCard ? approveMeans(pl, toolHref) : '';
+      var meansTxt = noRecip ? approveMeans(pl, toolHref) : '';
       var confirmMsg = isPub ? '確定核可並發佈？（照頁面上的文案與排程時間）' : (pl.lineReplyTo ? '確定核可？定案文字會自動回覆給客戶。' : (meansTxt ? '確定核可？' + meansTxt : '確定核可？'));
       if (DK) html += detailSlot(pl);   // 放在核可表單外面：更正欄位按 Enter 不會變成按核可
       html += formHead();

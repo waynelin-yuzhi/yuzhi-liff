@@ -84,6 +84,18 @@ async function shot(page, name) { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: 
     ok(!!(await page.$('#chbox')), '3-2 對帳選項照舊');
     await ctx.close();
 
+    // 3b 沒收件人、也沒工具頁或執行動作的一般稿：照舊給文字框（不是系統通知卡）
+    ({ ctx, page, st } = await open(browser, { item: item({ from: '投稿方', payload: { text: '一般內部稿\n第二行' } }) }));
+    ok(!!(await page.$('textarea[name=text]')), '3b-1 一般稿照舊可改：投稿方送來沒收件人的稿不可被當成系統通知卡');
+    ok(await page.$eval('textarea[name=text]', (t) => t.value) === '一般內部稿\n第二行', '3b-2 文字框帶原文');
+    ok(!(await page.$('input[type=hidden][name=text]')), '3b-3 不是用隱藏欄位送原文');
+    ok(((await page.$eval('.means', (e) => e.innerText).catch(() => '')) || '').indexOf('按核可代表你看過了') >= 0, '3b-4 仍寫明按核可代表什麼');
+    await ctx.close();
+    // 3c 只有執行動作、沒有工具頁的系統卡：攤開不給編輯
+    ({ ctx, page, st } = await open(browser, { item: item({ payload: { text: '本輪入帳 1 筆', execAction: 'bankSettle', execArgs: { choices: [] } } }) }));
+    ok(!(await page.$('textarea[name=text]')) && !!(await page.$('input[type=hidden][name=text]')), '3c-1 有執行動作的系統卡攤開、不給編輯框');
+    await ctx.close();
+
     // 4 客服稿：照舊可編輯；收件匣連結在按的當下才算時間
     const LINE_U = 'U' + 'ab12'.repeat(8);
     ({ ctx, page, st } = await open(browser, { item: item({ type: 'copy', payload: { text: '您好', lineReplyTo: LINE_U } }) }));
