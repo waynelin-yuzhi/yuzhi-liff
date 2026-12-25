@@ -4428,11 +4428,20 @@ var yzOc = (function () {
   function money(twd, usd) { return '約 NT$' + Math.round(Number(twd) || 0) + '（US$' + (Math.round((Number(usd) || 0) * 100) / 100) + '）'; }
   function costOk(a) { return !!(a && typeof a === 'object' && Number(a.thresholdUsd) > 0); }
 
-  function call(app) {
+  function rawCall(app, w) {   /* 我的習慣頁直接用這支（不看登入序號）；w＝AI 討論送出時的登入序號，序號變了就不收入口 */
     return api({ app: app }, true).then(function (d) {
+      if (w !== undefined && S.who !== w) return STALE;
       d = (d && typeof d === 'object') ? d : {};
       if (d.ok === false && d.error === 'owner_only') lostOwner();
       return d;
+    });
+  }
+  var STALE = new Promise(function () {});   // 換過登入才回來的回應：永遠不往下處理
+  function call(app, keepAuth) {   /* keepAuth＝送出用：這個請求自己登入失效造成的那一次登出，錯誤照常交回 */
+    var w = S.who;
+    return rawCall(app, w).then(null, function (e) {
+      if (S.who !== w && !(keepAuth && isAuthErr(e) && S.who === w + 1 && S.outNow)) return STALE;
+      throw e;
     });
   }
   function isAuthErr(e) { return /請先進入|連線已失效/.test(String((e && e.message) || '')); }
@@ -4979,7 +4988,7 @@ var yzOc = (function () {
     };
     var notBack = false, LOST_NOTE = '　剛才那句沒有送出，也沒有放回輸入框（你已經在打新的內容或掛了新的引用），需要的話請重新輸入。';
     var closedNote = function (t) { S.answering = null; S.ansNote = { text: notBack ? origNote(t, p) : t, plain: !notBack }; renderAnswering(); };
-    call(Object.assign({ op: 'ownerChatSend', text: p.text, tier: p.tier }, p.askId ? { askId: p.askId } : {}, p.noAsk ? { noAsk: true } : {}, p.mentions.length ? { mentions: p.mentions.map(function (m) { return m.contactId; }) } : {}, p.quotes.length ? { quotes: p.quotes.map(qApi) } : {})).then(function (d) {
+    call(Object.assign({ op: 'ownerChatSend', text: p.text, tier: p.tier }, p.askId ? { askId: p.askId } : {}, p.noAsk ? { noAsk: true } : {}, p.mentions.length ? { mentions: p.mentions.map(function (m) { return m.contactId; }) } : {}, p.quotes.length ? { quotes: p.quotes.map(qApi) } : {}), true).then(function (d) {
       if (my !== S.seq) return; done();
       if (d.ok === true && d.ask && d.ask.closed === true) { putBack(); render(); closedNote(String(d.reply || '這件已經處理了') + '（這句還沒算成回答）'); return; }   // 收了這句但搶不到那件＝沒回答成功
       if (d.ok === true) {
@@ -4988,12 +4997,9 @@ var yzOc = (function () {
         var m = normMsg({ id: d.messageId, role: 'assistant', ask: d.ask, learnOffer: d.learnOffer, text: d.reply, at: new Date().toISOString(), actions: d.actions, actionItems: d.actionItems, proposals: d.proposals, known: d.known, pendingActions: d.pendingActions, pendingActionItems: d.pendingActionItems, calendarOffers: d.calendarOffers, timedOut: d.timedOut, tier: d.tier });
         if (m.timedOut && !didSome(m)) { m.retry = true; m.payload = p; }
         if (d.saved === false) m.unsaved = true;
-        S.msgs.push(m); progAdd(m, true); loadAsks();
+        S.msgs.push(m); progAdd(m, true);
         if (costOk(d.costAlert)) S.cost = d.costAlert;
-        render();
-        var did = m.actions.length || m.pendingActions.length || m.pendingActionItems.length || m.actionItems.some(function (x) { return x.ok === true; });
-        if (did) { try { refreshAll(true); } catch (e) {} }   /* 做了事：收件匣跟著刷新 */
-        if (m.pendingActions.length || m.pendingActionItems.length) lateWatch();
+        render(); afterReply(m);
         return;
       }
       var qb = putBack(); render();
@@ -5006,6 +5012,12 @@ var yzOc = (function () {
       if (isAuthErr(e)) { putBack(); render(); say(errText(e) + (notBack ? LOST_NOTE : ''), 'err'); return; }
       chkStart(mine, snap); render();
     });
+  }
+  function afterReply(m) {   /* 收到這一句的回覆之後（正常送出成功、斷線後自動確認認到）：m＝normMsg 過的那則回覆 */
+    loadAsks();
+    var did = m.actions.length || m.pendingActions.length || m.pendingActionItems.length || m.actionItems.some(function (x) { return x.ok === true; });
+    if (did) { try { refreshAll(true); } catch (e) {} }   /* 做了事：收件匣跟著刷新 */
+    if (m.pendingActions.length || m.pendingActionItems.length) lateWatch();
   }
   function lateWatch() {   /* 有動作還在跑：過幾秒重讀，等後端補上 late 那一則 */
     S.late.forEach(clearTimeout); S.late = [6000, 15000, 30000].map(function (ms) { return setTimeout(function () { if (S.busy) return; load(true); }, ms); });
@@ -5025,31 +5037,31 @@ var yzOc = (function () {
     var seq = S.seq, who = S.who, at = Date.now(), last = !extra && C.n >= CHK_WAIT.length;
     call({ op: 'ownerChatLoad', limit: 30 }).then(null, function () { return null; }).then(function (d) {
       if (S.chk !== C || S.seq !== seq || S.who !== who) return;
-      var r = d && d.ok === true && Array.isArray(d.messages) ? chkJudge(d, C.snap) : '';
-      if (r === 'got') { chkFin(C, d); return; }
+      var o = {}, r = d && d.ok === true && Array.isArray(d.messages) ? chkJudge(d, C.snap, o) : '';
+      if (r === 'got') { chkFin(C, d, o.reply); return; }
       if (extra) return;
       if (r && at >= C.lastAt) { C.last = r; C.lastAt = at; }
       if (last) chkFin(C, null);
     });
   }
-  function chkJudge(d, s) {   /* 不碰畫面：d＝最新一段，s＝送出前的快照；回 got／wait／none／ambig */
+  function chkJudge(d, s, out) {   /* 不碰畫面：d＝最新一段，s＝送出前的快照；回 got／wait／none／ambig；got 時 out.reply＝認到的那則回覆 */
     if (s.cold) return 'ambig';
     var L = objs(d.messages), hit = [], key = function (m) { var x = String(m.id == null ? '' : m.id); return /^\d{1,18}$/.test(x) ? (CHK_PAD + x).slice(-18) : ''; };
     L.forEach(function (m, i) { var k = key(m); if (m.role === 'user' && k && !s.ids[k] && k > s.max && String(m.text == null ? '' : m.text).trim() === s.text) hit.push(Date.parse(m.at || '') >= s.at - 120000 ? i : -1); });
     if (hit.length > 1 || hit[0] < 0) return 'ambig';   // 時間對不上可能只是手機時鐘不準：不當成沒有這一句
     if (!hit.length) return s.max && !L.some(function (m) { var k = key(m); return k && k <= s.max; }) ? 'ambig' : 'none';   // 看不到送出前就有的訊息：不確定這一段涵蓋到送出時間
     var nx = L[hit[0] + 1];   // 回答提問那條路的回覆不帶 tier：只認緊接在後、交出重擬的那一則（排隊件的系統補記也帶重擬項目，但沒有 actions）
-    if (L[hit[0]].askAnswer) return nx && nx.role === 'assistant' && !nx.late && !nx.tier && !nx.ask && arr(nx.actions).some(function (x) { return /^redraft:/.test(String(x)); }) ? 'got' : 'wait';
+    if (L[hit[0]].askAnswer) { if (nx && nx.role === 'assistant' && !nx.late && !nx.tier && !nx.ask && arr(nx.actions).some(function (x) { return /^redraft:/.test(String(x)); })) { if (out) out.reply = nx; return 'got'; } return 'wait'; }
     for (var j = hit[0] + 1; j < L.length && L[j].role !== 'user'; j++) {
       var a = L[j], ak = a.ask && typeof a.ask === 'object' ? a.ask : null;
       if (a.role !== 'assistant' || a.late) continue;
-      if (a.tier || (ak && ak.needPick)) return 'got';   // 提問通知帶 ask，系統補記與 late 補記不帶 tier
+      if (a.tier || (ak && ak.needPick)) { if (out) out.reply = a; return 'got'; }   // 提問通知帶 ask，系統補記與 late 補記不帶 tier
     }
     return 'wait';
   }
-  function chkFin(C, d) {   /* d＝認到回覆的那一段；null＝次數用完 */
+  function chkFin(C, d, reply) {   /* d＝認到回覆的那一段；null＝次數用完；reply＝認到的那則回覆 */
     clearTimeout(C.t); S.chk = null; var m = C.mine; m.checking = false; m.unsure = true;
-    if (d) { setOwner(true); applyLoad(d, false); if (S.open) { render(); renderTier(); } return; }
+    if (d) { setOwner(true); applyLoad(d, false); if (S.open) { render(); renderTier(); } if (reply) afterReply(normMsg(reply)); return; }
     if (C.last === 'wait') { m.noRetry = true; m.failed = 'AI 有收到這一句，但還沒看到回覆。先不要再送一次，免得同一件事做兩次；等一下再按「看看有沒有回覆」。'; }
     else if (C.last === 'none' && C.lastAt >= C.snap.at + CHK_FLOOR) m.failed = '確認過了，對話紀錄裡沒有這一句，AI 應該沒有收到，可以再送一次。';
     else m.failed = CHK_OLD;
@@ -5057,7 +5069,7 @@ var yzOc = (function () {
   }
   function chkSeen(d) {   /* 他自己讀了一段（d＝最新一段；往上翻或跳去舊提問時是 null） */
     var C = S.chk; if (!C) return;
-    if (d && chkJudge(d, C.snap) === 'got') { clearTimeout(C.t); S.chk = null; return; }
+    var o = {}; if (d && chkJudge(d, C.snap, o) === 'got') { clearTimeout(C.t); S.chk = null; if (o.reply) afterReply(normMsg(o.reply)); return; }
     if (S.msgs.indexOf(C.mine) < 0) S.msgs.push(C.mine);
   }
 
@@ -5181,13 +5193,25 @@ var yzOc = (function () {
       if (t.id === 'ocMore') { var first = S.msgs.filter(function (x) { return x.at && !x.local; })[0]; if (first) load(false, first.at); }
     };
   }
+  function resetView(dropCache) {   /* 登出與登入都走這裡：前一次登入留下的對話、輸入、引用、點名、確認中的那一句一律清掉 */
+    S.seq++; clearTimeout(S.busyT); S.busy = false; S.late.forEach(clearTimeout); S.late = [];
+    if (S.chk) clearTimeout(S.chk.t); S.chk = null;
+    if (S.open) hide(); if (window.yzHb && yzHb.isOpen()) yzHb.hide();
+    S.loaded = false; S.msgs = []; S.hasMore = false; S.lookupErr = false; S.prog = {}; S.progOff = false; S.progSeen = false; clearInterval(S.progT); S.progT = 0;
+    S.mentions = []; renderChips(); S.quotes = []; renderQuotes();
+    var ta = $('ocText'); if (ta) { ta.value = ''; ta.style.height = ''; }
+    say(''); S.usage = null; S.cost = null; S.owner = false; S.canAdd = false;
+    S.asks = []; S.asksLoaded = false; S.askErr = false; S.asksAt = 0; S.askP = null; S.probeP = null; S.answering = null; S.ansNote = null; S.askOff = false; S.jump = null; renderAsks(); renderAnswering();
+    document.documentElement.classList.remove('oc-owner');
+    if (dropCache) { try { localStorage.removeItem('yz_oc_owner'); } catch (e) {} }
+  }
   /* 登入後才問身分；登入失效或登出時把入口與畫面收掉。看 #app 顯示與否（showApp／showGate 切換的那個），不去包主程式的 boot */
   try {
-    var appEl = $('app'), authSeen = false;
+    var appEl = $('app'), authSeen = false, authN = 0;
     var authView = function () {
       var on = !!(appEl && appEl.style.display !== 'none' && !gateOn());
-      if (on && !authSeen) { authSeen = true; S.who++; probe(); }
-      else if (!on && authSeen) { authSeen = false; S.who++; S.seq++; clearTimeout(S.busyT); S.busy = false; S.late.forEach(clearTimeout); S.late = []; if (S.chk) clearTimeout(S.chk.t); S.chk = null; if (S.open) hide(); if (window.yzHb && yzHb.isOpen()) yzHb.hide(); S.loaded = false; S.msgs = []; S.prog = {}; S.progOff = false; S.quotes = []; renderQuotes(); S.usage = null; S.cost = null; S.owner = false; S.canAdd = false; S.asks = []; S.answering = null; S.askOff = false; S.jump = null; document.documentElement.classList.remove('oc-owner'); }
+      if (on && !authSeen) { authSeen = true; S.who++; S.outNow = false; resetView(authN++ > 0); probe(); }   // 開 App 第一次登入留著身分快取（入口馬上出現）；之後的每一次登入都先清掉
+      else if (!on && authSeen) { authSeen = false; S.who++; S.outNow = true; setTimeout(function () { S.outNow = false; }, 0); resetView(true); }   // outNow：同一輪裡因為登入失效而登出，送出那條路才把字放回
     };
     if (appEl && window.MutationObserver) new MutationObserver(authView).observe(appEl, { attributes: true, attributeFilter: ['style'] });
     authView();
@@ -5195,7 +5219,7 @@ var yzOc = (function () {
   function openAsk(askId, messageId, cid) {   // 首頁、稿、通知進來：等身分確認完；不是核可人就退回開那位對話
     return (S.probeP || Promise.resolve()).then(function () { if (S.owner) open({ askId: askId, messageId: messageId }); else if (cid) openThread(cid); });
   }
-  return { openAsk: openAsk, asks: function () { return asksOpen(); }, askFor: function (cid) { return asksOpen().filter(function (x) { return x.contactId === cid; }).length; }, loadAsks: loadAsks, open: open, close: close, back: back, isOpen: function () { return S.open; }, usageInto: usageInto, call: call, errText: errText, goneText: goneText, cats: function () { return S.cats.slice(); }, setCats: function (c) { if (Array.isArray(c) && c.length) S.cats = c.map(String); }, isOwner: function () { return S.owner; }, scopeText: scopeText, catOptions: catOptions, ERR: ERR };
+  return { openAsk: openAsk, asks: function () { return asksOpen(); }, askFor: function (cid) { return asksOpen().filter(function (x) { return x.contactId === cid; }).length; }, loadAsks: loadAsks, open: open, close: close, back: back, isOpen: function () { return S.open; }, usageInto: usageInto, call: function (app) { return rawCall(app); }, errText: errText, goneText: goneText, cats: function () { return S.cats.slice(); }, setCats: function (c) { if (Array.isArray(c) && c.length) S.cats = c.map(String); }, isOwner: function () { return S.owner; }, scopeText: scopeText, catOptions: catOptions, ERR: ERR };
 })();
 
 /* 我的習慣：AI 記下的規矩，依分類分組；已確認、待確認、已停用都列。可改內容、分類與適用對象，停用、啟用、刪除（刪除要確認）；待確認的可記下、不用、改一下再記；後端說可以（canAdd）時可以自己新增一筆。 */
