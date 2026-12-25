@@ -171,5 +171,53 @@ const wide = (pg) => pg.evaluate(() => document.documentElement.scrollWidth > wi
 
   r = await open(browser, { detail: () => ({ body: detail(Object.assign(ITEMS()[7], { sendCount: 1 })) }) }); await go(r.pg, 8); await act(r.pg, 'restore'); ok(/會照目前內容回到該有的狀態，不會自動再送/.test(await text(r.pg, '#dlg')), '拉回說明'); await r.ctx.close();
 
+  // 不明動作的提醒：別人的、沒有案場的、關分頁、登出、找誰
+  const KEEP = 'care-publish-pending', kept = (pg) => pg.evaluate((k) => !!sessionStorage.getItem(k), KEEP), ME = 'boss@example.com', OTHER = 'other@example.com', PAUSED_AT = '2026-12-24T01:00:00Z';
+  const old = (o) => ({ by: OTHER, issueId: id(3), p: { op: 'reissue', issueId: id(3), requestId: id(777) }, at: Date.parse('2026-12-24T03:00:00Z'), act: 'reissue', title: '重新產檔', name: '示範客戶3', site: 'T003', ym: YM, unknown: true, ...o });
+  const UNP = { issueId: '', p: { op: 'unpause', pausedAt: PAUSED_AT, requestId: id(778) }, act: 'unpause', title: '解除暫停', name: '', site: '' };
+  const put = (x) => 'if(!sessionStorage.getItem("__put")){sessionStorage.setItem("__put","1");sessionStorage.setItem("' + KEEP + '",' + JSON.stringify(JSON.stringify(x)) + ')}';
+  const PAUSE = (at) => ({ body: over({ engine: ENG({ pause: at ? { reasonText: 'LINE 限流', pausedAt: at, until: null, expired: false } : null }) }) });
+  const pendBtn = async (pg, name) => { await pg.click('#pend .btn:text-is("' + name + '")', { timeout: 3000 }).catch(() => ok(false, '提醒裡沒有按鈕：' + name)); await wait(pg); };
+  const has = (pg, name) => pg.locator('#pend .btn:text-is("' + name + '")').count();
+
+  r = await open(browser, { init: put(old()) }); ok(!await has(r.pg, '收掉這則提醒') && !await has(r.pg, '再確認一次'), '別人的：還沒看過狀態，不能收也不能替他確認');
+  await pendBtn(r.pg, '看現在的狀態'); ok(await r.pg.isVisible('#pend') && await kept(r.pg) && /提醒先留著/.test(await text(r.pg, '#pend')), '別人的：讀到狀態不會自己收掉'); ok(await r.pg.isDisabled('[data-act=skip]'), '別人的：其他動作還是鎖著'); await shot(r.pg, 'publish-other-seen-m');
+  await pendBtn(r.pg, '收掉這則提醒'); ok(await r.pg.locator('#dlg .go').isDisabled().catch(() => false) && /請先問過 other@example\.com/.test(await text(r.pg, '#dlg')), '別人的：收掉前要勾選'); await shot(r.pg, 'publish-dismiss-m', false);
+  if (await r.pg.locator('#dlg input').count()) { await press(r.pg, '先不要'); ok(await kept(r.pg), '別人的：按先不要就留著'); await pendBtn(r.pg, '收掉這則提醒'); await r.pg.click('#dlg input'); await press(r.pg, '收掉這則提醒'); }
+  ok(!await r.pg.isVisible('#pend') && !await kept(r.pg) && !await r.pg.isDisabled('[data-act=skip]') && !r.st.writes.length, '別人的：人按了才收掉，沒有送出任何動作'); await r.ctx.close();
+  r = await open(browser, { init: put(old()), detail: () => ({ http: 500, body: {} }) }); await pendBtn(r.pg, '看現在的狀態'); t = await text(r.pg, '#pend'); ok(await kept(r.pg) && !await has(r.pg, '收掉這則提醒') && /沒有讀到現在的狀態/.test(t) && /請告訴系統管理員[\s\S]*編號 00000000/.test(t), '別人的：讀不到就不能收，寫明找誰 ' + t); ok(/請告訴系統管理員/.test(await text(r.pg, '#one')), '讀取失敗的畫面也寫找誰'); await shot(r.pg, 'publish-look-fail-m'); await r.ctx.close();
+  r = await open(browser, { init: put(old({ reused: true })) }); await pendBtn(r.pg, '看現在的狀態'); ok(!await kept(r.pg), '別人的但已有處理紀錄：讀到就收掉'); await r.ctx.close();
+  r = await open(browser, { init: put(old({ by: ME })) }); ok(await has(r.pg, '再確認一次') === 1 && !await has(r.pg, '看現在的狀態') && /請告訴系統管理員/.test(await text(r.pg, '#pend')), '自己的：照舊用同一個編號再確認'); await r.ctx.close();
+
+  // 沒有案場的動作：開著明細時先回總覽
+  for (const [n, x, at, gone] of [['別人的、暫停已經沒了', old(UNP), '', false], ['別人的、還在暫停', old(UNP), PAUSED_AT, false], ['有處理紀錄、暫停已經沒了', old({ ...UNP, by: ME, reused: true }), '', true], ['有處理紀錄、又停了另一次', old({ ...UNP, by: ME, reused: true }), '2026-12-24T09:00:00Z', true], ['有處理紀錄、還是同一次暫停', old({ ...UNP, by: ME, reused: true }), PAUSED_AT, false]]) {
+    r = await open(browser, { init: put(x), over: () => PAUSE(at) }); await go(r.pg, 3); await pendBtn(r.pg, '看現在的狀態');
+    ok(await r.pg.isVisible('#engine') && !await r.pg.isVisible('#one'), '解除暫停（' + n + '）：看得到總覽'); ok(await kept(r.pg) === !gone, '解除暫停（' + n + '）：' + (gone ? '收掉' : '留著')); if (!gone) ok(await has(r.pg, '收掉這則提醒') === 1, '解除暫停（' + n + '）：另給按鈕'); if (n === '別人的、還在暫停') await shot(r.pg, 'publish-unpause-seen-m'); await r.ctx.close();
+  }
+  { let n = 0; r = await open(browser, { init: put(old({ ...UNP, by: ME, reused: true })), over: () => ++n === 1 ? PAUSE('') : { http: 500, body: {} } }); await go(r.pg, 3); await pendBtn(r.pg, '看現在的狀態'); ok(await kept(r.pg) && await r.pg.isVisible('#over') && /讀取失敗/.test(await text(r.pg, '#over')), '解除暫停：總覽讀不到就留著'); await r.ctx.close(); }
+
+  // 關分頁
+  const closing = (pg) => pg.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+  r = await open(browser, { write: (b, k) => k === 1 ? { abort: true } : did(b) }); ok(!await closing(r.pg), '沒有不明動作：關分頁不攔'); await go(r.pg, 3); await act(r.pg, 'reissue'); await press(r.pg, '確定'); ok(await closing(r.pg) && /不要關掉這個分頁/.test(await text(r.pg, '#dlg')) && /請告訴系統管理員/.test(await text(r.pg, '#dlg')), '結果不明：關分頁要攔，視窗寫明後果與找誰');
+  { const seen = []; r.pg.on('dialog', (d) => { seen.push(d.type()); d.dismiss().catch(() => {}); }); await r.pg.close({ runBeforeUnload: true }); await new Promise((y) => setTimeout(y, 600)); ok(seen.join() === 'beforeunload' && !r.pg.isClosed(), '真的關分頁：瀏覽器會問，選留下就不關 ' + seen); if (!r.pg.isClosed()) { await press(r.pg, '再確認一次'); ok(!await closing(r.pg), '確認好了就不再攔'); } await r.ctx.close(); }
+  r = await open(browser, { write: () => ({ hang: true }) }); await go(r.pg, 3); await act(r.pg, 'reissue'); await press(r.pg, '確定'); ok(await closing(r.pg), '處理中：關分頁也攔'); await r.ctx.close();
+  r = await open(browser, { login: false, init: put(old()) }); ok(await closing(r.pg) && !await r.pg.isVisible('#pend'), '還沒登入但有存下來的紀錄：關分頁也攔'); await r.ctx.close();
+
+  // 登出
+  const OUT = "(function(){var o=window.supabase.createClient;window.supabase.createClient=function(){var c=o(),s=c.auth.signOut;c.auth.signOut=function(a){window.__outs=(window.__outs||0)+1;if(window.__out==='hang')return new Promise(function(){});if(window.__out==='err')return Promise.resolve({error:{message:'zz'}});if(window.__out==='throw')return Promise.reject(new Error('zz'));return s(a)};return c}})();";
+  for (const m of ['hang', 'err', 'throw']) {
+    r = await open(browser, { clock: 1, sbExtra: OUT }); await r.pg.evaluate((v) => { window.__out = v; window.__same = 1; }, m); await r.pg.click('#leave'); await wait(r.pg, 100);
+    if (m === 'hang') { ok(/正在登出/.test(await text(r.pg, '#dlg')), '登出中有說明'); await r.pg.keyboard.press('Escape'); await r.pg.clock.fastForward(16000); }
+    await wait(r.pg); t = await text(r.pg, '#dlg'); ok(/登出沒有完成[\s\S]*可能還是登入的狀態[\s\S]*請告訴系統管理員/.test(t) && !/zz/.test(t), '登出 ' + m + '：說明沒有完成 ' + t); if (m === 'hang') await shot(r.pg, 'publish-leave-fail-m', false);
+    if (/再試一次/.test(t)) { await r.pg.evaluate(() => { window.__out = ''; }); await r.pg.click('#dlg .go'); await r.pg.waitForTimeout(500); ok(await r.pg.evaluate(() => !window.__same), '登出 ' + m + '：再試一次成功就重新整理'); } ok(!r.st.log.length, '登出 ' + m + '：沒有程式錯誤 ' + r.st.log); await r.ctx.close();
+  }
+  for (const full of [false, true]) {
+    const w = full ? '（存不下）' : ''; r = await open(browser, { sbExtra: OUT, init: full ? 'Storage.prototype.setItem=function(){throw new Error("full")};' : '', write: (b, k) => k === 1 ? { abort: true } : did(b) }); await go(r.pg, 3); await act(r.pg, 'reissue'); await press(r.pg, '確定'); await press(r.pg, '先關掉');
+    await r.pg.click('#leave'); await wait(r.pg); ok(/還有一個動作結果不明/.test(await text(r.pg, '#dlg')) && !await r.pg.evaluate(() => window.__outs), '有不明動作時登出' + w + '：先問，還沒登出'); if (!full) await shot(r.pg, 'publish-leave-ask-m', false);
+    if (await r.pg.isVisible('#dlg')) { await press(r.pg, '還是要登出'); ok(await r.pg.isVisible('#gate') && !await r.pg.isVisible('#pend') && /還留著/.test(await text(r.pg, '#gateMsg')) && await closing(r.pg), '登出後' + w + '：不顯示客戶名稱、關分頁仍會攔');
+      await r.pg.fill('#gateEmail', ME); await r.pg.click('#gateSend'); await r.pg.fill('#gateCode', '1'); await r.pg.click('#gateVerify'); await wait(r.pg, 500); ok(await has(r.pg, '再確認一次') === 1, '重新登入' + w + '：提醒還在'); await pendBtn(r.pg, '再確認一次'); ok(r.st.writes.length === 2 && r.st.writes[0].requestId === r.st.writes[1].requestId, '重新登入' + w + '：同一個編號'); } await r.ctx.close();
+  }
+  r = await open(browser, { over: err('overview', 'internal_error', '請告訴總管') }); t = await text(r.pg, '#over'); ok(/請告訴系統管理員/.test(t) && !/總管/.test(t), '系統程式出錯：用設定的稱呼'); await r.ctx.close();
+
   await browser.close(); console.log('通過 ' + pass + '，失敗 ' + fail); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.log('測試中斷：' + e.message); process.exit(1); });
