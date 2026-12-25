@@ -28,7 +28,11 @@ const ITEMS = () => [
 const ENG = (o) => Object.assign({ issueOn: true, issueWhy: '', jobs: { carePublishIssue: true, carePublishSend: true, carePublishRecover: true }, blockedTruncated: false, sendMode: 'all', sendWhy: '', sendSites: null, sendCheckedAt: new Date(Date.now() - 4 * 60000).toISOString(), pause: null }, o);
 const over = (o) => Object.assign({ ok: true, op: 'overview', ym: YM, owner: 'engine', writable: true, items: ITEMS(), others: [], counts: {}, engine: ENG() }, o);
 const pic = (n) => ({ url: 'https://files.example.com/' + n + '.png' }), gone = (why) => ({ url: '', why });
-const cont = (o, after) => Object.assign({ ok: true, contentHash: HASH, recorded: true, reportCount: 1, photosMissing: after && after.why ? [{ date: '2026/11/05', zone: '大廳', side: 'after', no: 1, why: after.why, text: '照片讀取逾時' }] : [], data: { monthNote: '示範說明', missing: [{ date: '2026/11/12', reason: '示範店休' }], reports: [{ by: '養護專員：示範', reportDate: '2026/11/05', dayOfWeek: '四', startTime: '09:00', endTime: '10:00', tasks: ['澆水'], notes: '<b>備註</b>', zones: [{ name: '大廳', caption: '修剪', before: [pic(1)], after: [after || pic(2)], issues: [{ desc: '葉片發黃', status: '已處理' }] }] }] } }, o);
+const COVER = 'cover-v1:' + 'cd'.repeat(32);
+const PRINT = (o) => Object.assign({ siteName: '示範全名公司', address: '示範市示範路 1 號', cycle: '週養護', visitCount: 1, issueCount: 1, missingCount: 1, tasks: [{ name: '澆水', count: 1 }], observation: '示範觀察句', issues: [{ zone: '大廳', desc: '葉片發黃', status: '已處理', reported: '已處理', auto: false }] }, o);
+const cont = (o, after) => Object.assign({ ok: true, contentHash: HASH, coverHash: COVER, photosCode: '', recorded: true, reportCount: 1, photosMissing: after && after.why ? [{ date: '2026/11/05', zone: '大廳', side: 'after', no: 1, why: after.why, text: '照片讀取逾時' }] : [], data: { print: PRINT(), monthNote: '示範說明', missing: [{ date: '2026/11/12', reason: '示範店休' }], reports: [{ by: '養護專員：示範', reportDate: '2026/11/05', dayOfWeek: '四', startTime: '09:00', endTime: '10:00', tasks: ['澆水'], notes: '<b>備註</b>', zones: [{ name: '大廳', caption: '修剪', before: [pic(1)], after: [after || pic(2)], issues: [{ desc: '葉片發黃', status: '已處理' }], rep: [], repLabel: '' }] }] } }, o);
+/* 舊版後端：沒有封面、指紋、代表照 */
+const aged = () => { const c = cont(); delete c.coverHash; delete c.photosCode; delete c.data.print; delete c.data.reports[0].zones[0].rep; delete c.data.reports[0].zones[0].repLabel; return c; };
 const detail = (i, o) => Object.assign({ ok: true, op: 'detail', owner: 'engine', item: i, content: cont(), versions: i.version ? [V] : [], sends: i.send ? [i.send] : [], history: [{ at: '2026-12-01T01:00:00Z', actor: 'admin-app:boss@example.com', action: 'review', result: 'ok', reason: '' }], historyTruncated: false, engine: ENG() }, o);
 const SB = (inOk) => `window.__in=${inOk};window.supabase={createClient:function(){return{auth:{getSession:function(){var v=function(){return{data:{session:window.__in?{access_token:'tok',user:{email:window.__me||'boss@example.com'}}:null}}};if(window.__hang)return new Promise(function(y){window.__free=function(){y(v())}});return Promise.resolve(v())},signOut:function(){window.__in=false;return Promise.resolve({})},signInWithOtp:function(){return Promise.resolve({})},verifyOtp:function(){window.__in=true;window.__me=document.getElementById('gateEmail').value;return Promise.resolve({})}}}}};`;
 const err = (op, error, detail, o) => ({ http: 400, body: Object.assign({ ok: false, op, error, detail }, o) });
@@ -114,8 +118,8 @@ const wide = (pg) => pg.evaluate(() => document.documentElement.scrollWidth > wi
     const say = await text(r.pg, '#dlg'); await goBtn.click(); await wait(r.pg); const w = r.st.writes[0] || {}; const { requestId, ...rest } = w;
     ok(r.st.writes.length === 1 && UU.test(requestId) && JSON.stringify(rest) === JSON.stringify(want), a + ' 送出內容 ' + JSON.stringify(w)); ok(/已記下/.test(await text(r.pg, '#dlg')), a + ' 做成的畫面'); await r.ctx.close(); return say;
   };
-  await walk(2, 'review', '', null, { op: 'review', issueId: id(2), contentHash: HASH });
-  await walk(3, 'reissue', '', null, { op: 'reissue', issueId: id(3) });
+  await walk(2, 'review', '', null, { op: 'review', issueId: id(2), contentHash: HASH, coverHash: COVER });
+  await walk(3, 'reissue', '', null, { op: 'reissue', issueId: id(3), coverHash: COVER });
   t = await walk(4, 'skip', '', (p) => p.click('#dlg input[value=no_line]'), { op: 'skip', issueId: id(4), reason: 'no_line' }); ok(/已經收到過連結，那個連結也會打不開/.test(t), '跳過寫明連結會打不開');
   await walk(8, 'restore', '', null, { op: 'restore', issueId: id(8) });
   t = await walk(5, 'resend', '', null, { op: 'resend', issueId: id(5), lastSendNo: 1 }); ok(/再多收到一次/.test(t), '再送一次寫明會多收');
@@ -259,9 +263,8 @@ const wide = (pg) => pg.evaluate(() => document.documentElement.scrollWidth > wi
   r = await open(browser, { init: put(old()), over: (b) => ({ body: over({ ym: b.ym }) }) }); await pendBtn(r.pg, '看現在的狀態'); ok(await has(r.pg, '收掉這則提醒') === 1, '換月份前可以收'); await r.pg.selectOption('#ym', await r.pg.evaluate((y) => Array.from(document.querySelectorAll('#ym option')).map((o) => o.value).find((v) => v !== y), YM)); await wait(r.pg); ok(!await has(r.pg, '收掉這則提醒') && await has(r.pg, '看現在的狀態') === 1, '換月份：要重新看過才能收'); await r.ctx.close();
 
   // 月報會印的都要看得到；舊版後端沒有給的要說沒有資料
-  const COVER = 'cover-v1:' + 'cd'.repeat(32);
-  const full = (o, z) => { const c = cont({ coverHash: COVER, photosCode: '' }); c.data.print = Object.assign({ siteName: '示範全名公司', address: '示範市示範路 1 號', cycle: '週養護', visitCount: 1, issueCount: 3, missingCount: 1, tasks: [{ name: '澆水', count: 1 }], observation: '示範觀察句', issues: [{ zone: '大廳', desc: '葉片發黃', status: '已處理', reported: '需換植物', auto: true }, { zone: '大廳', desc: '蟲害', status: '已處理', reported: '', auto: false }] }, o); Object.assign(c.data.reports[0].zones[0], { rep: [{ side: 'after', no: 1 }], repLabel: '缺水', issues: [{ desc: '葉片發黃', status: '需換植物', type: '缺水' }] }, z); return c; };
-  const NODATA = '這裡沒有這項資料，請開預覽確認', times = (x, q) => x.split(q).length - 1;
+  const full = (o, z) => { const c = cont({ coverHash: COVER, photosCode: '' }); c.data.print = PRINT(Object.assign({ issueCount: 3, issues: [{ zone: '大廳', desc: '葉片發黃', status: '已處理', reported: '需換植物', auto: true }, { zone: '大廳', desc: '蟲害', status: '已處理', reported: '', auto: false }] }, o)); Object.assign(c.data.reports[0].zones[0], { rep: [{ side: 'after', no: 1 }], repLabel: '缺水', issues: [{ desc: '葉片發黃', status: '需換植物', type: '缺水' }] }, z); return c; };
+  const NODATA = '這項資料讀不到，請到原本的養護後台開預覽確認', times = (x, q) => x.split(q).length - 1;
   for (const [n, w, h] of [['m', 390, 844], ['d', 1280, 900]]) {
     r = await open(browser, { w, h, detail: two({ content: full() }) }); await go(r.pg, 2); t = await text(r.pg, '#body');
     ok(/示範全名公司/.test(t) && /示範市示範路 1 號/.test(t) && /1 次，含 1 次記錄缺漏/.test(t) && /澆水 ×1/.test(t) && /示範觀察句/.test(t) && /3 項/.test(t), n + ' 封面會印的都看得到');
@@ -270,14 +273,59 @@ const wide = (pg) => pg.evaluate(() => document.documentElement.scrollWidth > wi
     if (n === 'm') { await act(r.pg, 'review'); await press(r.pg, '確定'); ok(r.st.writes[0].coverHash === COVER, '看過：帶著看到的封面資料'); } await r.ctx.close();
   }
   r = await open(browser, { detail: (b) => ({ body: detail(ITEMS()[2], { content: full() }) }) }); await go(r.pg, 3); await act(r.pg, 'reissue'); await press(r.pg, '確定'); ok(r.st.writes[0].coverHash === COVER, '重新產檔：帶著看到的封面資料'); await r.ctx.close();
-  r = await open(browser); await go(r.pg, 2); t = await text(r.pg, '#body'); ok(['案場全名', '服務地址', '本月觀察', '異常追蹤'].every((k) => new RegExp(k + '[：\\s]*' + NODATA).test(t)) && t.includes('異常類型與代表照：' + NODATA) && !/沒有異常|沒有代表照/.test(t), '舊版後端：逐項說沒有資料 ' + t.slice(0, 300)); ok(!await r.pg.isDisabled('[data-act=review]') && !r.st.log.length, '舊版後端：照舊可以按'); await shot(r.pg, 'publish-print-old-m'); await r.ctx.close();
-  r = await open(browser, { detail: two({ content: full({ issues: undefined, address: null }) }) }); await go(r.pg, 2); t = await text(r.pg, '#body'); ok(times(t, NODATA) === 2 && !/沒有異常/.test(t), '只缺其中幾項：只有那幾項說沒有資料'); await r.ctx.close();
+  r = await open(browser, { detail: two({ content: aged() }) }); await go(r.pg, 2); t = await text(r.pg, '#body'); ok(['案場全名', '服務地址', '本月觀察', '異常追蹤'].every((k) => new RegExp(k + '[：\\s]*' + NODATA).test(t)) && t.includes('異常類型與代表照：' + NODATA) && !/沒有異常|沒有代表照/.test(t), '舊版後端：逐項說讀不到 ' + t.slice(0, 300)); ok(await r.pg.isDisabled('[data-act=review]') && /封面或異常追蹤的資料讀不到，不能按看過。請先重新整理頁面/.test(await text(r.pg, '#why')) && await r.pg.isVisible('#why') && !r.st.log.length, '舊版後端：不能按看過，說明先重新整理'); await shot(r.pg, 'publish-print-old-m'); await r.ctx.close();
+  r = await open(browser, { detail: two({ content: full({ issues: undefined, address: null }) }) }); await go(r.pg, 2); t = await text(r.pg, '#body'); ok(times(t, NODATA) === 2 && !/沒有異常/.test(t), '只缺其中幾項：只有那幾項說讀不到'); await r.ctx.close();
   r = await open(browser, { detail: two({ content: full({ issues: [], issueCount: 0 }, { issues: [] }) }) }); await go(r.pg, 2); t = await text(r.pg, '#body'); ok(/這個月沒有異常，月報不會有這一頁/.test(t) && !/代表照/.test(t), '真的沒有異常才說沒有'); await r.ctx.close();
   r = await open(browser, { detail: two({ content: full({}, { rep: [], repLabel: '' }) }) }); await go(r.pg, 2); ok(/這一區的異常沒有代表照/.test(await text(r.pg, '#body')), '有異常沒代表照：說清楚'); await r.ctx.close();
   r = await open(browser, { detail: two({ content: full({ siteName: ' ' }) }) }); await go(r.pg, 2); ok(await r.pg.isDisabled('[data-act=review]') && /案場名稱是空的/.test(await text(r.pg, '#why')), '案場名稱空白：不能按看過'); await r.ctx.close();
   for (const [reason, note, yes, not] of [['', '示範說明', /沒有寫原因，月報會改印本月說明當原因：「示範說明」/, /不會有原因/], ['', '', /沒有寫原因，月報不會有原因/, /本月說明當原因/], ['店休', '示範說明', /服務照常進行/, /沒有寫原因/]]) {
     const c = full(); c.data.missing[0].reason = reason; c.data.monthNote = note; r = await open(browser, { detail: two({ content: c }) }); await go(r.pg, 2); t = await text(r.pg, '#body'); ok(yes.test(t) && !not.test(t), '沒到場的原因「' + reason + '」、本月說明「' + note + '」'); if (!reason && note) await shot(r.pg, 'publish-missing-m'); await r.ctx.close();
   }
+
+  // 少了封面指紋或封面任何一項：擋下看過
+  const lack = (f) => { const c = cont(); f(c); return c; }, pr = (f) => lack((c) => f(c.data.print));
+  for (const [n, c] of [['沒有指紋', lack((c) => { delete c.coverHash; })], ['指紋空白', cont({ coverHash: '' })], ['沒有封面', lack((c) => { delete c.data.print; })], ['封面是 null', lack((c) => { c.data.print = null; })],
+    ...['siteName', 'address', 'cycle', 'observation', 'visitCount', 'issueCount', 'missingCount', 'tasks', 'issues'].map((k) => ['缺 ' + k, pr((p) => { delete p[k]; })]), ...['name', 'count'].map((k) => ['項目缺 ' + k, pr((p) => { delete p.tasks[0][k]; })]), ...['zone', 'desc', 'status', 'reported', 'auto'].map((k) => ['異常缺 ' + k, pr((p) => { delete p.issues[0][k]; })]), ['異常是 null', pr((p) => { p.issues[0] = null; })]]) {
+    r = await open(browser, { wait: 150, detail: two({ content: c }) }); await go(r.pg, 2); t = await text(r.pg, '#body'); ok(await r.pg.isDisabled('[data-act=review]') && /資料讀不到，不能按看過。請先重新整理頁面/.test(await text(r.pg, '#why')) && !/undefined|null/.test(t) && !r.st.log.length, n + '：擋下看過 ' + r.st.log);
+    if (/^缺 missingCount/.test(n)) ok(/1 次，記錄缺漏幾次讀不到/.test(t), n + '：說讀不到');
+    if (/^項目缺/.test(n)) ok(/有一項讀不到/.test(t), n + '：說讀不到');
+    if (n === '異常缺 status') ok(/葉片發黃：狀態讀不到/.test(t) && !/沒有狀態/.test(t), n + '：不說成沒有狀態');
+    if (n === '異常缺 reported' || n === '異常缺 auto') ok(/回報原本填的狀態讀不到/.test(t) && !/沒有填狀態/.test(t), n + '：不說成沒有填');
+    if (n === '異常缺 zone' || n === '異常缺 desc') ok(/(區域|狀況)讀不到/.test(t), n + '：說讀不到');
+    await r.ctx.close();
+  }
+  r = await open(browser, { detail: two({ content: pr((p) => { p.issues[0].status = ''; p.missingCount = 0; p.tasks = []; }) }) }); await go(r.pg, 2); t = await text(r.pg, '#body'); ok(/沒有狀態/.test(t) && /養護項目\s*沒有/.test(t) && !/讀不到/.test(t) && !await r.pg.isDisabled('[data-act=review]'), '真的空白才說沒有，照樣可以按'); await r.ctx.close();
+
+  // 重產一直失敗：先重新整理頁面
+  r = await open(browser); await go(r.pg, 3); ok(await r.pg.isVisible('#stale') && /一直失敗的話，先重新整理頁面/.test(await text(r.pg, '#stale')), '產檔失敗：說明先重新整理'); await shot(r.pg, 'publish-stale-m'); await act(r.pg, 'reissue'); ok(/先重新整理頁面/.test(await text(r.pg, '#dlg')), '重新產檔視窗：也說明'); await press(r.pg, '先不要'); await r.pg.click('.btn:text-is("回總覽")'); await go(r.pg, 5); ok(!await r.pg.locator('#stale').count(), '沒有失敗：不多說'); await r.ctx.close();
+
+  // 照片只成功幾張
+  const PART = '照片有幾張讀不到（成功 1／共 2）';
+  r = await open(browser, { detail: two({ content: cont({ photoPartial: { ok: 1, total: 2 } }, gone('failed')) }) }); await go(r.pg, 2); ok(await r.pg.isVisible('#partial') && (await text(r.pg, '#partial')).includes(PART) && await r.pg.isDisabled('[data-act=review]') && !r.st.log.length, '部分照片失敗：寫出張數'); await shot(r.pg, 'publish-partial-m'); await r.ctx.close();
+  r = await open(browser, { detail: two({ content: cont({ photoPartial: { ok: 1, total: 2 } }) }) }); await go(r.pg, 2); ok(await r.pg.isDisabled('[data-act=review]') && (await text(r.pg, '#why')).includes(PART), '後端說有失敗、但沒說哪一張：也不能按'); await r.ctx.close();
+  r = await open(browser, { detail: two({ content: cont({ photoPartial: { ok: '<b>' } }) }) }); await go(r.pg, 2); ok(/張數不明/.test(await text(r.pg, '#partial')) && !r.st.log.length, '張數看不懂：說不明'); await r.ctx.close();
+  r = await open(browser, { detail: two() }); await go(r.pg, 2); ok(!await r.pg.locator('#partial').count() && !await r.pg.isDisabled('[data-act=review]'), '沒有部分失敗：不多說'); await r.ctx.close();
+
+  // 月報會截掉的：先真的跑一次版型 care/print.html 量出上限，再看審閱頁有沒有照同一個數字提示
+  const many2 = (n, f) => Array.from({ length: n }, (_, k) => f(k)), task = (k) => ({ name: '項' + k + '號', count: 1 }), issue = (k) => ({ zone: '', desc: '狀況' + k + '號', status: '觀察', reported: '觀察', auto: false }), LONG = 'あ'.repeat(500), SRC = 'https://ytlakkxrbookftluulbo.supabase.co/storage/v1/zz.png';
+  const zone0 = (o) => Object.assign({ name: '有照片區', caption: LONG, photos: [{ id: 'a', kind: 'after', rep: false }], showKindLabel: false, hasRepPhoto: false, worstColor: null, issues: [], repIssue: null }, o);
+  const model = { v: 1, client: { id: 'T', name: '示範', address: '示範', cycle: '週養護' }, ym: YM, year: '2026', month: '11', coverDate: '2026.12.1', stats: { visitCount: 1, issueCount: 60, issueColor: 'B8893E', missingCount: 0, tasks: many2(30, task) }, observation: { text: '', fallback: '示範' }, visits: [{ kind: 'visit', no: 1, date: '2026/11/05', dayOfWeek: '四', startTime: '', endTime: '', staff: '示範', tasks: [], zones: [zone0(), zone0({ name: '沒照片區', caption: '沒照片說明', photos: [], issues: [{ desc: '沒照片異常', status: '觀察', color: 'B8893E' }] })] }], issues: many2(60, (k) => Object.assign(issue(k), { color: 'B8893E' })), photoIds: ['a'], badPhotoRefs: 0, photoUrls: { a: SRC } };
+  const px = await browser.newContext(); await px.route('**/*', (route) => { const u = route.request().url(); return u.indexOf(BASE) === 0 ? route.fulfill({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(path.join(ROOT, 'care/print.html'), 'utf8') }) : u === SRC ? route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"/>' }) : route.fulfill({ status: 204, body: '' }); });
+  const pp = await px.newPage(); await pp.addInitScript('window.__YZ_QUOTE_DATA__=' + JSON.stringify(model) + ';Object.defineProperty(document,"fonts",{value:{load:function(){return Promise.resolve([1])},ready:Promise.resolve(),forEach:function(f){f({family:"Noto Sans TC",status:"loaded"})}}});'); await pp.goto(BASE + 'care/print.html'); await pp.waitForSelector('body[data-ready]');
+  const printed = await pp.evaluate(() => document.getElementById('doc').textContent); await px.close();
+  const nIss = times(printed, '號　— '), nCap = times(printed, 'あ'), nTask = (printed.match(/項\d+號 /g) || []).length;
+  ok(nIss === 28 && nCap === 200 && nTask === 12 && printed.includes('還有 32 項') && !/沒照片/.test(printed), '版型實際上限：異常 ' + nIss + '、說明 ' + nCap + '、項目 ' + nTask);
+  const cuts = (pg) => pg.evaluate(() => Array.from(document.querySelectorAll('#body [data-cut]')).filter((e) => e.offsetHeight > 0).map((e) => e.getAttribute('data-cut') + '=' + e.textContent));
+  const big = (i, c, k) => { const x = cont(); x.data.print = PRINT({ issues: many2(i, issue), issueCount: i, tasks: many2(k, task) }); x.data.reports[0].zones[0].caption = c; return x; };
+  r = await open(browser, { detail: two({ content: big(nIss, ' ' + 'あ'.repeat(nCap - 1) + '\r\r' + 'い\n ', nTask) }) }); await go(r.pg, 2); ok(!(await cuts(r.pg)).length && !await r.pg.isDisabled('[data-act=review]'), '剛好到上限：不提示 ' + await cuts(r.pg)); await r.ctx.close();
+  for (const [n, w, h] of [['m', 390, 844], ['d', 1280, 900]]) {
+    r = await open(browser, { w, h, detail: two({ content: big(nIss + 2, 'あ'.repeat(nCap) + '尾巴<b>', nTask + 1) }) }); await go(r.pg, 2); t = await cuts(r.pg);
+    ok(t.length === 3 && t.some((x) => x.startsWith('tasks=養護項目共 ' + (nTask + 1) + ' 種，月報只印前 ' + nTask + ' 種。不會印的：項' + nTask + '號 ×1。')) && t.some((x) => x.startsWith('issues=異常共 ' + (nIss + 2) + ' 列') && x.includes('前 ' + nIss + ' 列') && x.includes('「還有 2 項」')) && t.some((x) => x.startsWith('caption=這一區的說明共 ' + (nCap + 5) + ' 字') && x.includes('前 ' + nCap + ' 字')), n + ' 超過上限：三種都提示 ' + t);
+    t = await r.pg.evaluate(() => { const at = (k, d) => { const e = document.querySelector('[data-cut=' + k + ']')[d]; return e ? e.textContent : ''; }; return [at('issues', 'previousElementSibling'), at('issues', 'nextElementSibling'), at('caption', 'previousElementSibling'), at('caption', 'nextElementSibling')]; });
+    ok(t[0].includes('狀況' + (nIss - 1) + '號') && t[1].includes('狀況' + nIss + '號') && t[2] === 'あ'.repeat(nCap) && t[3] === '尾巴<b>', n + ' 提示放在截斷的地方，後面的內容還看得到'); ok(!await wide(r.pg) && !await r.pg.isDisabled('[data-act=review]') && !r.st.log.length, n + ' 沒有橫向捲動、只提示不擋 ' + r.st.log); await shot(r.pg, 'publish-cut-' + n); await r.ctx.close();
+  }
+  { const c = cont(); c.data.reports[0].zones.push({ name: '沒照片區', caption: 'あ'.repeat(nCap + 9), before: [], after: [], issues: [{ desc: '缺水', status: '觀察' }], rep: [], repLabel: '' }, { name: '空的區', caption: '', before: [], after: [], issues: [], rep: [], repLabel: '' });
+    r = await open(browser, { detail: two({ content: c }) }); await go(r.pg, 2); t = await cuts(r.pg); ok(t.length === 2 && /不會印這一區，下面的說明與異常也不會印在這裡。異常只列在異常追蹤頁/.test(t[0]) && /^zone=這一區沒有照片，月報的這次紀錄不會印這一區。$/.test(t[1]) && !await wide(r.pg), '沒照片的區域：各提示一句、不再說只印前幾字 ' + t); await shot(r.pg, 'publish-nophoto-m'); await r.ctx.close(); }
 
   // 紀錄壞掉的視窗開著時，又存了正常的一筆
   { const bad = 'if(!sessionStorage.getItem("__put")){sessionStorage.setItem("__put","1");sessionStorage.setItem("' + KEEP + '","{壞掉")}'; r = await open(browser, { init: bad }); await r.pg.evaluate(([k, v]) => sessionStorage.setItem(k, v), [KEEP, JSON.stringify(old())]); await press(r.pg, '知道了'); ok(await kept(r.pg) && !await r.pg.evaluate(() => document.getElementById('dlg').open), '壞掉的視窗：不刪後來存的正常紀錄'); await r.ctx.close(); }

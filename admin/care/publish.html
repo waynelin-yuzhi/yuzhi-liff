@@ -252,9 +252,10 @@ dialog p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
     if (!c.recorded) return '系統還沒記到最新的內容，請等約 3 分鐘再重新讀取。';
     if (!L) return '回報內容沒有讀到，不能按看過。';
     if (!L.length) return '這裡沒有任何回報，不能按看過。';
-    if (c.data.print && typeof c.data.print.siteName === 'string' && !c.data.print.siteName.trim()) return '案場名稱是空的，產檔會失敗，要先把案場資料補好才能按看過。';
+    if (coverMissing(c)) return '月報封面或異常追蹤的資料讀不到，不能按看過。請先重新整理頁面。' + HELP;
+    if (!c.data.print.siteName.trim()) return '案場名稱是空的，產檔會失敗，要先把案場資料補好才能按看過。';
     if (L.length !== c.reportCount) return '畫面上有 ' + L.length + ' 次回報，月報會放 ' + c.reportCount + ' 次，兩邊不同，請重新讀取。';
-    if (c.photosMissing.length && !D.one.photo.bad && !D.one.photo.old) return '有照片沒有讀到，不能按看過。請重新讀取。';
+    if ((c.photosMissing.length || partialText(c)) && !D.one.photo.bad && !D.one.photo.old) return (partialText(c) || '有照片沒有讀到。') + '不能按看過，請重新讀取。';
     var p = D.one.photo;
     if (p.bad) return '有 ' + p.bad + ' 張照片讀取失敗，不能按看過。請按重新讀取照片。';
     if (p.old) return '有 ' + p.old + ' 張舊照片這裡看不到，產檔也會失敗，要先把照片搬過來才能按看過。';
@@ -262,6 +263,7 @@ dialog p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
     return '';
   }
   var ACT = { review: '看過了，可以產檔', reissue: '重新產檔', skip: '這個月不送', restore: '拉回來處理', resend: '再送一次', resolveReceived: '客戶有收到', resolveNotReceived: '客戶沒收到' };
+  var STALE_TAB = '重新產檔一直失敗的話，先重新整理頁面，看過現在的內容，再按重新產檔。開很久的舊分頁，看到的可能不是現在的資料。';
   function drawOne() {
     var d = D.one.d, it = d.item, acts = arr(it.actions).filter(function (a) { return ACT[a]; }), s = it.send, why;
     if (!D.one.card) { D.one.photo = { all: 0, ok: 0, bad: 0, old: 0 }; D.one.card = bodyCard(); }
@@ -272,19 +274,54 @@ dialog p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
         kv('檔案', it.version ? '第 ' + it.version.no + ' 版，' + it.version.pages + ' 頁，' + when(it.version.at) : '還沒產生'),
         kv('最後一次送出', s ? [s.stateText, s.recipientMask ? '對象 ' + s.recipientMask : '', when(s.finishedAt || s.claimedAt), s.lineAccepted && s.state !== 'ok' ? 'LINE 可能已經收下' : ''].filter(Boolean).join('　') : '還沒送過'))),
       acts.length ? el('div', { cls: 'btns', id: 'acts' }, acts.map(function (a) { var b = btn(ACT[a], function () { ask(a, it, d.engine); }, a === 'review' ? 'go' : a === 'skip' || a === 'resend' || a === 'resolveNotReceived' ? 'risk' : ''); b.setAttribute('data-act', a); if (D.pending || (a === 'review' && why)) b.disabled = true; return b; })) : el('p', { cls: 'note', text: '現在沒有可以按的動作。' }),
+      it.status === 'issue_failed' && acts.indexOf('reissue') >= 0 ? el('p', { cls: 'note', id: 'stale', text: STALE_TAB }) : null,
       el('p', { cls: 'note', id: 'why', text: why }), el('div', { id: 'rephoto', hidden: true }, [btn('重新讀取照片', function () { openOne(D.one.id); })])]));
     fill($('one'), [back(), head, D.one.card, moreCard(d)]); syncWhy();
   }
-  var NODATA = '這裡沒有這項資料，請開預覽確認';
+  var NODATA = '這項資料讀不到，請到原本的養護後台開預覽確認';
+  /* 版型 care/print.html 會截掉的上限。改版型要一起改，測試會拿版型實際印出來的比對 */
+  var CUTS = { issues: 28, caption: 200, tasks: 12 };
+  function isStr(v) { return typeof v === 'string'; }
+  function goodTask(t) { return !!t && isStr(t.name) && typeof t.count === 'number'; }
+  function goodIssue(x) { return !!x && isStr(x.zone) && isStr(x.desc) && isStr(x.status) && isStr(x.reported) && typeof x.auto === 'boolean'; }
+  /* 封面、異常追蹤或封面指紋少了任何一項：人沒看到，產檔前也比不出有沒有變 */
+  function coverMissing(c) {
+    var p = c.data.print; if (!isStr(c.coverHash) || !c.coverHash || !p || typeof p !== 'object') return true;
+    return !['siteName', 'address', 'cycle', 'observation'].every(function (k) { return isStr(p[k]); }) || !['visitCount', 'issueCount', 'missingCount'].every(function (k) { return typeof p[k] === 'number'; }) ||
+      !Array.isArray(p.tasks) || !p.tasks.every(goodTask) || !Array.isArray(p.issues) || !p.issues.every(goodIssue);
+  }
+  function taskText(list) { return list.map(function (t) { return goodTask(t) ? t.name + ' ×' + t.count : '有一項讀不到'; }).join('、'); }
+  function issueLine(x) {
+    x = x || {}; var say = !isStr(x.reported) || typeof x.auto !== 'boolean' ? '回報原本填的狀態讀不到，看不出是不是系統自動改的。' : x.auto ? '系統自動改的狀態：回報寫的是「' + x.reported + '」，之後有換植紀錄，所以月報印「' + (isStr(x.status) ? x.status : '讀不到') + '」。請確認真的處理好了。' : !x.reported ? '回報沒有填狀態，月報會印「' + (isStr(x.status) ? x.status : '讀不到') + '」。' : '';
+    return el('div', { cls: 'line' }, [el('div', { cls: 'cap', text: (isStr(x.zone) ? (x.zone ? x.zone + '｜' : '') : '區域讀不到｜') + (isStr(x.desc) ? x.desc : '狀況讀不到') + '：' + (isStr(x.status) ? x.status || '沒有狀態' : '狀態讀不到') }), say ? el('div', { cls: 'stop', text: say }) : null]);
+  }
+  function issueLines(L) {
+    var out = L.map(issueLine), more = L.length - CUTS.issues;
+    if (more > 0) out.splice(CUTS.issues, 0, el('p', { cls: 'stop', 'data-cut': 'issues', text: '異常共 ' + L.length + ' 列，月報只印到這裡（前 ' + CUTS.issues + ' 列）。下面 ' + more + ' 列不會印，月報只會寫「還有 ' + more + ' 項」。' }));
+    return out;
+  }
+  /* 跟版型同一個算法：先去頭尾空白與 CR，再數字數 */
+  function captionLines(z) {
+    var t = String(z.caption || '').trim().replace(/\r/g, ''); if (!t) return [];
+    if (t.length <= CUTS.caption || !(z.before.length + z.after.length)) return [el('p', { cls: 'cap', text: t })];
+    return [el('p', { cls: 'cap', text: t.slice(0, CUTS.caption) }), el('p', { cls: 'stop', 'data-cut': 'caption', text: '這一區的說明共 ' + t.length + ' 字，月報只印到這裡（前 ' + CUTS.caption + ' 字）。下面的字不會印。' }), el('p', { cls: 'cap', text: t.slice(CUTS.caption) })];
+  }
+  function noPhotoLine(z) {
+    return z.before.length + z.after.length ? null : el('p', { cls: 'stop', 'data-cut': 'zone', text: '這一區沒有照片，月報的這次紀錄不會印這一區' + (z.caption || z.issues.length ? '，下面的' + [z.caption ? '說明' : '', z.issues.length ? '異常' : ''].filter(Boolean).join('與') + '也不會印在這裡' : '') + '。' + (z.issues.length ? '異常只列在異常追蹤頁。' : '') });
+  }
+  /* 後端只有部分照片失敗時才帶 */
+  function partialText(c) {
+    var x = c.photoPartial; if (x == null) return '';
+    return '照片有幾張讀不到' + (typeof x.ok === 'number' && typeof x.total === 'number' ? '（成功 ' + x.ok + '／共 ' + x.total + '）' : '，張數不明') + '。';
+  }
   /* 月報會印、但不在回報內容裡的。少一項就說沒有資料，不可當成沒有異常 */
   function printCard(c) {
     var p = c.data.print && typeof c.data.print === 'object' ? c.data.print : {}, str = function (k, blank) { return typeof p[k] !== 'string' ? NODATA : p[k].trim() || blank; }, num = function (k, unit) { return typeof p[k] === 'number' ? p[k] + unit : NODATA; };
-    var row = function (k, v) { return [el('dt', { text: k }), el('dd', { text: v })]; }, L = Array.isArray(p.issues) ? p.issues : null;
+    var row = function (k, v) { return [el('dt', { text: k }), el('dd', { text: v })]; }, L = Array.isArray(p.issues) ? p.issues : null, T = Array.isArray(p.tasks) ? p.tasks : null;
     return el('div', { id: 'print' }, [el('h2', { text: '月報封面' }), el('dl', { cls: 'kv' }, [].concat(row('案場全名', str('siteName', '空白，產檔會失敗')), row('服務地址', str('address', '空白')), row('養護週期', str('cycle', '空白')),
-      row('養護次數', num('visitCount', ' 次') + (p.missingCount > 0 ? '，含 ' + p.missingCount + ' 次記錄缺漏' : '')), row('養護項目', Array.isArray(p.tasks) ? p.tasks.map(function (t) { return t.name + ' ×' + t.count; }).join('、') || '沒有' : NODATA), row('本月觀察', str('observation', '空白')), row('異常追蹤', num('issueCount', ' 項')))),
-      el('p', { cls: 'note', text: '封面的製作日期是產檔那一天。' }), el('h2', { text: '月報的異常追蹤頁' })].concat(!L ? [el('p', { cls: 'stop', text: '異常追蹤：' + NODATA })] : !L.length ? [el('p', { cls: 'note', text: '這個月沒有異常，月報不會有這一頁。' })] : L.map(function (x) {
-        return el('div', { cls: 'line' }, [el('div', { cls: 'cap', text: (x.zone ? x.zone + '｜' : '') + x.desc + '：' + (x.status || '沒有狀態') }), x.auto ? el('div', { cls: 'stop', text: '系統自動改的狀態：回報寫的是「' + x.reported + '」，之後有換植紀錄，所以月報印「' + x.status + '」。請確認真的處理好了。' }) : !x.reported ? el('div', { cls: 'stop', text: '回報沒有填狀態，月報會印「' + x.status + '」。' }) : null]);
-      })).concat(L && p.issueCount > L.length ? [el('p', { cls: 'note', text: '封面算 ' + p.issueCount + ' 項，同一區的同一個狀況在這一頁只印最後一次，所以是 ' + L.length + ' 列。' })] : []));
+      row('養護次數', num('visitCount', ' 次') + (typeof p.missingCount !== 'number' ? (typeof p.visitCount === 'number' ? '，記錄缺漏幾次讀不到' : '') : p.missingCount > 0 ? '，含 ' + p.missingCount + ' 次記錄缺漏' : '')), row('養護項目', T ? taskText(T.slice(0, CUTS.tasks)) || '沒有' : NODATA), row('本月觀察', str('observation', '空白')), row('異常追蹤', num('issueCount', ' 項')))),
+      T && T.length > CUTS.tasks ? el('p', { cls: 'stop', 'data-cut': 'tasks', text: '養護項目共 ' + T.length + ' 種，月報只印前 ' + CUTS.tasks + ' 種。不會印的：' + taskText(T.slice(CUTS.tasks)) + '。' }) : null,
+      el('p', { cls: 'note', text: '封面的製作日期是產檔那一天。' }), el('h2', { text: '月報的異常追蹤頁' })].concat(!L ? [el('p', { cls: 'stop', text: '異常追蹤：' + NODATA })] : !L.length ? [el('p', { cls: 'note', text: '這個月沒有異常，月報不會有這一頁。' })] : issueLines(L)).concat(L && p.issueCount > L.length ? [el('p', { cls: 'note', text: '封面算 ' + p.issueCount + ' 項，同一區的同一個狀況在這一頁只印最後一次，所以是 ' + L.length + ' 列。' })] : []));
   }
   /* 沒有寫原因的，版型會拿本月說明頂替 */
   function missLine(m, note) {
@@ -311,12 +348,12 @@ dialog p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
     if (!c.ok) return box([el('p', { cls: 'stop', text: (c.detail || '回報內容有問題，要先修好').replace(/。?$/, '。') + '修好之前這裡看不到內容。' })]);
     if (!L) return box([el('p', { cls: 'stop', text: '讀不到內容，不代表沒有回報。' + HELP }), btn('重新讀取', function () { openOne(id); }, 'go')]);
     var gone = c.photosMissing;
-    return box([printCard(c), el('h2', { text: '每次回報' }), el('p', { cls: 'note', text: '共 ' + L.length + ' 次回報。' }),
+    return box([partialText(c) ? el('p', { cls: 'stop', id: 'partial', text: partialText(c) }) : null, printCard(c), el('h2', { text: '每次回報' }), el('p', { cls: 'note', text: '共 ' + L.length + ' 次回報。' }),
       gone.length ? el('div', { id: 'lost' }, [el('p', { cls: 'stop', text: '有 ' + gone.length + ' 張照片看不到：' })].concat(gone.map(function (x) { return el('p', { cls: 'cap', text: x.date + '　' + (x.zone || '區域') + '　' + (x.side === 'before' ? '施作前' : '施作後') + '第 ' + x.no + ' 張：' + (x.text || '照片讀取失敗') }); }))) : null,
       c.data.monthNote ? el('p', { cls: 'cap', text: '本月說明：' + c.data.monthNote }) : null]
       .concat(c.data.missing.map(function (m) { return missLine(m, c.data.monthNote); }), L.map(function (p) {
         return el('div', { cls: 'rep' }, [el('div', { cls: 'name', text: p.reportDate + ' 週' + (p.dayOfWeek || '') }), el('div', { cls: 'note', text: [p.by, [p.startTime, p.endTime].filter(Boolean).join(' 到 '), arr(p.tasks).join('、')].filter(Boolean).join('　') }), p.notes ? el('p', { cls: 'cap', text: p.notes }) : null]
-          .concat(p.zones.map(function (z) { return el('div', { cls: 'line' }, [el('b', { text: z.name || '區域' }), z.caption ? el('p', { cls: 'cap', text: z.caption }) : null].concat(z.issues.map(function (x) { return el('p', { cls: 'cap', text: '異常：' + x.desc + (x.status ? '（' + x.status + '）' : '') + (x.type ? '　類型：' + x.type : '') }); }), [repLine(z), photos('施作前', z.before, arr(z.rep).filter(function (y) { return y.side === 'before'; })), photos('施作後', z.after, arr(z.rep).filter(function (y) { return y.side === 'after'; }))])); })));
+          .concat(p.zones.map(function (z) { return el('div', { cls: 'line' }, [el('b', { text: z.name || '區域' }), noPhotoLine(z)].concat(captionLines(z), z.issues.map(function (x) { return el('p', { cls: 'cap', text: '異常：' + x.desc + (x.status ? '（' + x.status + '）' : '') + (x.type ? '　類型：' + x.type : '') }); }), [repLine(z), photos('施作前', z.before, arr(z.rep).filter(function (y) { return y.side === 'before'; })), photos('施作後', z.after, arr(z.rep).filter(function (y) { return y.side === 'after'; }))])); })));
       })));
   }
   var DID = { review: '看過', reissue: '重新產檔', skip: '跳過', restore: '拉回', resend: '再送一次', send_finish: '送出結果', send_claim: '開始送出', issue_finish: '產檔結果', issue_claim: '開始產檔', queue: '排進送出', send_resolve: '判定客戶有沒有收到', send_tail: '補齊對話紀錄', unpause: '解除暫停' };
@@ -351,7 +388,7 @@ dialog p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
     } else {
       p = { op: act, issueId: it.issueId };
       if (act === 'review') { p.contentHash = D.one.d.content.contentHash; seenCover(p); text.push(it.sendCount ? '記下你看過這份內容，接著會重新產檔。客戶已經收過，不會自動再送，要另外按再送一次。' : '記下你看過這份內容，接著系統會產檔、排時間，再自動送給客戶。'); }
-      if (act === 'reissue') { seenCover(p); text.push(it.sendCount ? '會用現在的內容重新產檔。客戶手上的連結不變，產好之後打開會是新的一版。不會自動再送。' : '會用現在的內容重新產檔，產好之後會排時間送給客戶。'); }
+      if (act === 'reissue') { seenCover(p); text.push(it.sendCount ? '會用現在的內容重新產檔。客戶手上的連結不變，產好之後打開會是新的一版。不會自動再送。' : '會用現在的內容重新產檔，產好之後會排時間送給客戶。'); if (it.status === 'issue_failed') text.push(STALE_TAB); }
       if (act === 'restore') text.push(it.sendCount ? '會照目前內容回到該有的狀態，不會自動再送。' : '會照目前內容回到該有的狀態。這份還沒送達過，之後可能會產檔並自動送給客戶。');
       if (act === 'resend') { p.lastSendNo = it.lastSendNo == null ? null : it.lastSendNo; risky = true; text.push(it.sendCount ? '客戶已經收到過 ' + it.sendCount + ' 次，按下去會再多收到一次。會在下一個送出時段送。' : '會在下一個送出時段再送給客戶。'); }
       if (act === 'skip') { risky = true; text.push('這個月不會送給客戶。', it.sendCount ? '注意：客戶已經收到過這份月報，按下去之後，客戶手上的連結也會打不開。' : '如果客戶已經收到過連結，那個連結也會打不開。');
