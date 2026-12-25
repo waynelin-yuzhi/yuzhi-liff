@@ -5037,7 +5037,7 @@ var yzOc = (function () {
     var L = objs(d.messages), hit = [], key = function (m) { var x = String(m.id == null ? '' : m.id); return /^\d{1,18}$/.test(x) ? (CHK_PAD + x).slice(-18) : ''; };
     L.forEach(function (m, i) { var k = key(m); if (m.role === 'user' && k && !s.ids[k] && k > s.max && String(m.text == null ? '' : m.text).trim() === s.text) hit.push(Date.parse(m.at || '') >= s.at - 120000 ? i : -1); });
     if (hit.length > 1 || hit[0] < 0) return 'ambig';   // 時間對不上可能只是手機時鐘不準：不當成沒有這一句
-    if (!hit.length) return d.hasMore && L.length && L.every(function (m) { return key(m) > s.max; }) ? 'ambig' : 'none';   // 整段都比送出前新：這一句可能在更早的那段
+    if (!hit.length) return s.max && !L.some(function (m) { var k = key(m); return k && k <= s.max; }) ? 'ambig' : 'none';   // 看不到送出前就有的訊息：不確定這一段涵蓋到送出時間
     var nx = L[hit[0] + 1];   // 回答提問那條路的回覆不帶 tier：只認緊接在後、交出重擬的那一則（排隊件的系統補記也帶重擬項目，但沒有 actions）
     if (L[hit[0]].askAnswer) return nx && nx.role === 'assistant' && !nx.late && !nx.tier && !nx.ask && arr(nx.actions).some(function (x) { return /^redraft:/.test(String(x)); }) ? 'got' : 'wait';
     for (var j = hit[0] + 1; j < L.length && L[j].role !== 'user'; j++) {

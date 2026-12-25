@@ -291,6 +291,15 @@ async function scene(opt) {
     ok(u && u.includes(OLD), '7e. 最新一段沒涵蓋到送出時間：原本那句紅字（' + u + '）');
     await S.close('7e');
   }
+  // 7f. 送出前讀過舊訊息，最新一段卻看不到任何一則（整段空的、或只剩比送出前新的）且說沒有更早的：資料矛盾，認不出
+  for (const kind of ['空的一段', '只剩較新的']) {
+    const S = await scene({ old: 4 });
+    S.onSend = () => { S.rows = []; if (kind !== '空的一段') { S.add('user', '別人的事'); S.add('assistant', '別人的回覆。', AI); } return 'abort'; };
+    await S.type('亥句'); await S.run(96000);
+    const u = await S.under('亥句');
+    ok(u && u.includes(OLD) && u.includes('[RETRY]') && u.includes('[RELOAD]') && !u.includes(T_NONE), '7f. 最新一段' + kind + '、沒有更早的：不說「可以再送一次」，原本那句紅字（' + u + '）');
+    await S.close('7f-' + kind);
+  }
 
   // 8. 確認中送不同的一句
   {
