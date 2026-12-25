@@ -431,7 +431,7 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   // 第三次修正輪：清單已關那件時「再送一次」不動狀態、照一般對話送出空字不留狀態、等回覆保險收尾
   await page.evaluate(() => yzOc.open()); await run(1500);
   await page.evaluate(() => { document.querySelector('[data-askans="q-A"]').click(); document.getElementById('ocText').value = '甲的答案（會斷線）'; }); CTRL.sendAbort = true;
-  await page.evaluate(() => document.getElementById('ocSend').click()); await run(1500);
+  await page.evaluate(() => document.getElementById('ocSend').click()); await run(96000);   // 斷線後先自動確認，確認完紀錄裡沒有這一句才給「再送一次」
   const hasRetry = await page.evaluate(() => !!document.querySelector('#ocList .oc-retry'));
   CTRL.noA = true; await page.evaluate(() => yzOc.loadAsks()); await run(800);
   const nR = CTRL.sends.length;
@@ -454,7 +454,10 @@ window.__pn = {}; window.Capacitor = { isNativePlatform: function () { return tr
   const stuck = await page.evaluate(() => document.getElementById('ocSend').disabled);
   await run(86000);
   const wd = await page.evaluate(() => ({ btnOff: document.getElementById('ocSend').disabled, think: !!document.querySelector('#ocList .oc-think'), txt: document.getElementById('ocList').innerText }));
-  ok(stuck && !wd.btnOff && !wd.think && /沒有收到回應，不確定 AI 有沒有收到這一句/.test(wd.txt) && !/這句沒有送出/.test(wd.txt) && /看看有沒有回覆/.test(wd.txt), '等回覆超過時間沒結束：保險自動收尾，用不確定的說法並留「看看有沒有回覆」');
+  ok(stuck && !wd.btnOff && !wd.think && /連線中斷了，正在確認 AI 有沒有回覆/.test(wd.txt) && !/這句沒有送出/.test(wd.txt) && /看看有沒有回覆/.test(wd.txt), '等回覆超過時間沒結束：保險自動收尾，改走自動確認並留「看看有沒有回覆」');
+  await run(60000);
+  const wd2 = await page.evaluate(() => ({ chk: !!document.querySelector('#ocList .oc-chk'), txt: document.getElementById('ocList').innerText }));
+  ok(!wd2.chk && /確認過了，對話紀錄裡沒有這一句/.test(wd2.txt), '保險收尾後的自動確認讀完：紀錄裡沒有這一句，說可以再送一次');
   await page.evaluate(() => { window.fetch = window.__of2; document.getElementById('ocClose').click(); }); await run(300);
   // 附件只有一份清單（Wayne 實案）：不在測試裡手動補畫，全部走真的按鈕與上傳
   const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
