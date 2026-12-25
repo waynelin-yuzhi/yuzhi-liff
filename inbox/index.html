@@ -4419,7 +4419,7 @@ var yzDv = (function () {
    這裡沒有任何直接發給客戶的動作；對話做了事（照發、退回、重擬、擬新稿）只是把結果顯示出來並刷新收件匣。後端來的字一律 esc。 */
 var yzOc = (function () {
   var TIER_NAME = { fast: '快', standard: '標準', deep: '深入' }, TIERS0 = ['fast', 'standard', 'deep'];
-  var S = { owner: false, loaded: false, msgs: [], hasMore: false, cats: [], tiers: TIERS0.slice(), defTier: 'standard', tier: '', busy: false, mentions: [], quotes: [], cost: null, open: false, pushed: false, late: [], usage: null, seq: 0, who: 0, chk: null, canAdd: false, lookupErr: false, prog: {}, progT: 0, progOff: false };
+  var S = { owner: false, loaded: false, msgs: [], hasMore: false, cats: [], tiers: TIERS0.slice(), defTier: 'standard', tier: '', busy: false, mentions: [], quotes: [], cost: null, open: false, pushed: false, late: [], usage: null, seq: 0, who: 0, uid: '', chk: null, canAdd: false, lookupErr: false, prog: {}, progT: 0, progOff: false };
   var box = document.getElementById('ocBox');
   function $(id) { return document.getElementById(id); }
   function arr(x) { return Array.isArray(x) ? x : []; }
@@ -4971,7 +4971,7 @@ var yzOc = (function () {
     say(''); rememberAps();
     var mine = normMsg({ role: 'user', askId: p.askId || '', text: p.text, at: new Date().toISOString(), mentions: p.mentions.slice(), quotes: p.quotes.map(qCopy) }); mine.local = true; mine.payload = p;
     var think = normMsg({ role: 'assistant' }); think.thinking = true;
-    S.msgs.push(mine, think); S.busy = true; var my = ++S.seq, w = S.who, uidP = sesUid();
+    S.msgs.push(mine, think); S.busy = true; var my = ++S.seq, w = S.who, uid0 = S.uid, uidP = sesUid().then(function (u) { return u || uid0; });   // 本機 session 已經不見（走「請先進入」）時，用這次登入時記下的登入者
     if (!payload) { ta.value = ''; ta.style.height = ''; S.mentions = []; S.quotes = []; renderChips(); renderQuotes(); }
     render();
     var done = function () { clearTimeout(S.busyT); S.busy = false; var k = S.msgs.indexOf(think); if (k >= 0) S.msgs.splice(k, 1); setTimeout(runJump, 0); };
@@ -5210,7 +5210,9 @@ var yzOc = (function () {
   function restoreLost() {   /* 登入後：登入失效時沒送出的那句，同一個人才放回輸入框並留提示；換人或認不出登入者就丟掉 */
     var L = LOST, w = S.who; LOST = null; if (!L) return;
     Promise.all([L.uidP, sesUid()]).then(function (u) {
-      if (!u[0] || u[0] !== u[1] || S.who !== w || gateOn()) return;
+      if (S.who !== w || gateOn()) return;
+      if (!u[0]) { S.lostNote = '登入失效時有一句沒有送出，需要的話請重新輸入。'; say(S.lostNote, 'err'); return; }   // 認不出送出時的登入者：字不放回（可能是別人），但一定告知
+      if (u[0] !== u[1]) return;
       var ta = $('ocText'), p = L.p;
       if (ta && !String(ta.value || '').trim() && !S.quotes.length) {
         ta.value = p.text; S.mentions = p.mentions.slice(); S.quotes = p.quotes.map(qCopy); renderChips(); renderQuotes();
@@ -5224,8 +5226,8 @@ var yzOc = (function () {
     var appEl = $('app'), authSeen = false, authN = 0;
     var authView = function () {
       var on = !!(appEl && appEl.style.display !== 'none' && !gateOn());
-      if (on && !authSeen) { authSeen = true; S.who++; S.outNow = false; resetView(authN++ > 0); restoreLost(); probe(); }   // 開 App 第一次登入留著身分快取（入口馬上出現）；之後的每一次登入都先清掉
-      else if (!on && authSeen) { authSeen = false; S.who++; S.outNow = true; setTimeout(function () { S.outNow = false; }, 0); resetView(true); }   // outNow：同一輪裡因為登入失效而登出，送出那條路才把字放回
+      if (on && !authSeen) { authSeen = true; S.who++; S.outNow = false; resetView(authN++ > 0); S.uid = ''; var wU = S.who; sesUid().then(function (u) { if (S.who === wU) S.uid = u; }); restoreLost(); probe(); }   // 開 App 第一次登入留著身分快取（入口馬上出現）；之後的每一次登入都先清掉
+      else if (!on && authSeen) { authSeen = false; S.who++; S.outNow = true; setTimeout(function () { S.outNow = false; }, 0); S.uid = ''; resetView(true); }   // outNow：同一輪裡因為登入失效而登出，送出那條路才把字放回
     };
     if (appEl && window.MutationObserver) new MutationObserver(authView).observe(appEl, { attributes: true, attributeFilter: ['style'] });
     authView();

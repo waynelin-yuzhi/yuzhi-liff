@@ -11,7 +11,7 @@ const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const PAGE = 'https://example.test/inbox/index.html', ENGINE = '/functions/v1/cs-run';
 const now = new Date('2026-12-25T10:00:00+08:00');
 const AI = { tier: 'standard' };
-const SB = `window.supabase = { createClient: function () { var ses = window.__ses = { access_token: 't', user: { id: 'u', email: 'owner@example.com' } }; return { auth: { getSession: function () { return Promise.resolve({ data: { session: ses } }); }, signOut: function () { return Promise.resolve({}); }, onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; } } }; } };
+const SB = `window.supabase = { createClient: function () { var ses = window.__ses = { access_token: 't', user: { id: 'u', email: 'owner@example.com' } }; return { auth: { getSession: function () { return Promise.resolve({ data: { session: window.__ses } }); }, signOut: function () { return Promise.resolve({}); }, onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; } } }; } };
 window.Capacitor = { isNativePlatform: function () { return true; }, Plugins: { App: { getInfo: function () { return Promise.resolve({ version: '1' }); }, addListener: function () { return Promise.resolve({}); } }, PushNotifications: { checkPermissions: function () { return Promise.resolve({ receive: 'denied' }); }, requestPermissions: function () { return Promise.resolve({ receive: 'denied' }); }, register: function () { return Promise.resolve(); }, unregister: function () { return Promise.resolve(); }, addListener: function () { return Promise.resolve({ remove: function () {} }); } } } };`;
 
 let browser;
@@ -332,6 +332,52 @@ async function scene(opt) {
     const v = await S.view();
     ok(v.input === '' && !/沒有送出/.test(v.msg), '6f. 放回之後再登出登入：不再放回（輸入「' + v.input + '」）');
     await S.close('6f');
+  }
+
+  // 6g. 本機 session 已經不見（走「請先進入」）時按送出，同一個人重新登入：那句放回並提示
+  {
+    const S = await scene();
+    await S.open();
+    S.onSend = () => ({ ok: true });
+    const keep = await S.page.evaluate(() => { const k = window.__ses; window.__ses = null; return k; });
+    await S.type('請先進入那句'); await S.run(1000);
+    ok(await S.page.evaluate(() => document.getElementById('gate').style.display === 'block') && !S.ops('ownerChatSend'), '6g. 本機 session 不見：停在登入畫面、請求沒有送出');
+    await S.page.evaluate((k) => { window.__ses = k; }, keep);
+    await S.login(); await S.run(1500);
+    await S.open();
+    const v = await S.view();
+    ok(v.input === '請先進入那句' && /沒有送出/.test(v.msg), '6g. 同一個人重新登入：那句放回輸入框、提示沒有送出（輸入「' + v.input + '」、提示「' + v.msg + '」）');
+    await S.close('6g');
+  }
+  // 6h. 同上，但換另一個人登入：不放回、不顯示前一位的字
+  {
+    const S = await scene();
+    await S.open();
+    S.onSend = () => ({ ok: true });
+    await S.page.evaluate(() => { window.__ses = null; });
+    await S.type('請先進入換人那句'); await S.run(1000);
+    await S.page.evaluate(() => { window.__ses = { access_token: 't', user: { id: 'v', email: 'other@example.com' } }; });
+    await S.login(); await S.run(1500);
+    await S.open();
+    const v = await S.view();
+    ok(v.input === '' && !/請先進入換人那句/.test(v.msg + v.txt), '6h. 換人登入：看不到前一位那句（輸入「' + v.input + '」）');
+    await S.close('6h');
+  }
+  // 6i. 認不出送出時的登入者（這次登入一直沒拿到登入者）：字不放回，但一定提示有一句沒送出
+  {
+    const S = await scene();
+    await S.page.evaluate(() => { window.__ses.user = {}; });
+    await S.relogin();
+    await S.open();
+    S.onSend = () => ({ ok: true });
+    await S.page.evaluate(() => { window.__ses = null; });
+    await S.type('認不出那句'); await S.run(1000);
+    await S.page.evaluate(() => { window.__ses = { access_token: 't', user: { id: 'u', email: 'owner@example.com' } }; });
+    await S.login(); await S.run(1500);
+    await S.open();
+    const v = await S.view();
+    ok(v.input === '' && /有一句沒有送出/.test(v.msg) && !/認不出那句/.test(v.msg + v.txt), '6i. 認不出登入者：不放回、不顯示那句，但提示有一句沒有送出（提示「' + v.msg + '」）');
+    await S.close('6i');
   }
 
   // 7. 自動確認認到回覆後的刷新
