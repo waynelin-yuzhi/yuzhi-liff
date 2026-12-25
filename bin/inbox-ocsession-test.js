@@ -42,7 +42,7 @@ async function scene(opt) {
       else { const a = Math.max(0, S.rows.length - lim); seg = { rows: S.rows.slice(a), more: a > 0 }; }
       body = { ok: true, messages: seg.rows.map((x) => Object.assign({}, x)), hasMore: seg.more, tiers: ['standard'], defaultTier: 'standard' };
     }
-    else if (op === 'ownerChatWho') body = S.whoBody;
+    else if (op === 'ownerChatWho') { if (S.whoBody === 'abort') return route.abort(); body = S.whoBody; }
     else if (op === 'ownerAskList') body = S.asksBody;
     else if (op === 'contacts') body = { ok: true, contacts: [] };
     else if (op === 'changes') body = { ok: true, listTs: 'L', threadTs: 'x', threadCount: 0, queueSig: '' };
@@ -225,15 +225,18 @@ async function scene(opt) {
     await S.page.evaluate(() => { const ms = document.querySelectorAll('#ocList .oc-q'); if (ms[0]) ms[0].click(); });
     await S.run(300);
     let v = await S.view();
-    ok(v.input === '打到一半' && /oc-chip/.test(v.chips) && /oc-qcard/.test(v.quotes) && v.owner && v.cache === '1' && (await S.count('登出前的話')) === 1, '5. 登出前：有輸入、有引用、是核可人、有身分快取');
+    ok(v.input === '打到一半' && /oc-chip/.test(v.chips) && /oc-qcard/.test(v.quotes) && v.owner && v.cache === 'u' && (await S.count('登出前的話')) === 1, '5. 登出前：有輸入、有引用、是核可人、身分快取記著這位登入者（快取 ' + v.cache + '）');
     await S.logout(); await S.run(300);
     v = await S.view();
-    ok(v.input === '' && v.chips === '' && !/oc-qcard/.test(v.quotes) && !v.owner && !v.cls && v.cache === null && v.msg === '', '5. 登出：輸入框、點名、引用、核可人旗標與快取都清掉（輸入「' + v.input + '」、快取 ' + v.cache + '）');
-    // 登出期間有東西留在輸入框與快取（例如舊版留下的）：再登入一律清掉
+    ok(v.input === '' && v.chips === '' && !/oc-qcard/.test(v.quotes) && !v.owner && !v.cls && v.msg === '', '5. 登出：輸入框、點名、引用、核可人旗標都清掉、入口收起（輸入「' + v.input + '」）');
+    // 登出期間有東西留在輸入框、快取是舊版留下的（沒有記登入者）：再登入輸入框清掉、不用那份快取
     await S.page.evaluate(() => { document.getElementById('ocText').value = '登出期間留下的字'; localStorage.setItem('yz_oc_owner', '1'); });
-    const r = await S.page.evaluate(async () => { document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = 'block'; await Promise.resolve(); return { input: document.getElementById('ocText').value, cache: localStorage.getItem('yz_oc_owner'), cls: document.documentElement.classList.contains('oc-owner') }; });
-    ok(r.input === '' && r.cache === null && !r.cls, '5. 再登入：輸入框清掉、身分快取清掉，身分回來前入口不先打開（輸入「' + r.input + '」、快取 ' + r.cache + '）');
-    await S.run(1500);
+    const hw = S.hold('ownerChatWho');
+    const r = await S.page.evaluate(async () => { document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = 'block'; await Promise.resolve(); return { input: document.getElementById('ocText').value }; });
+    await S.run(300);
+    v = await S.view();
+    ok(r.input === '' && v.cache === null && !v.cls, '5. 再登入：輸入框清掉、舊版快取不用並清掉，身分回來前入口不先打開（輸入「' + r.input + '」、快取 ' + v.cache + '）');
+    hw.release(); await S.run(1500);
     const t = await S.openNow();
     ok(!/登出前/.test(t), '5. 再登入打開時：沒有前一次登入的對話（看到：' + t.replace(/\s+/g, ' ').slice(0, 40) + '）');
     await S.close('5');
@@ -275,7 +278,7 @@ async function scene(opt) {
     ok(v.input === '' && !/登入已失效/.test(v.msg), '6b. 換過登入才回登入失效：不把前一次的草稿放回（輸入「' + v.input + '」、提示「' + v.msg + '」）');
     await S.close('6b');
   }
-  // 6c. 送出在路上時已經登出（還沒再登入），之後才回登入失效：不放回
+  // 6c. 送出在路上時已經登出（還沒再登入），之後才回登入失效：記下那句，同一位重新登入才放回
   {
     const S = await scene();
     await S.open();
@@ -283,10 +286,11 @@ async function scene(opt) {
     await S.type('登出前那句'); await S.run(500);
     await S.logout(); await S.run(300);
     h.release('auth'); await S.run(800);
-    const v = await S.view();
-    ok(v.input === '' && !/登入已失效/.test(v.msg), '6c. 已經登出才回登入失效：不放回（輸入「' + v.input + '」）');
     await S.login(); await S.run(1500);
-    ok((await S.view()).input === '', '6c. 再登入：輸入框仍是空的');
+    await S.open();
+    const v = await S.view();
+    ok(v.input === '登出前那句' && /沒有送出/.test(v.msg), '6c. 已經登出才回登入失效、同一位重新登入：那句放回並提示沒有送出（輸入「' + v.input + '」、提示「' + v.msg + '」）');
+    ok(S.ops('ownerChatSend') === 1, '6c. 沒有自動重送');
     await S.close('6c');
   }
 
@@ -379,6 +383,135 @@ async function scene(opt) {
     ok(v.input === '' && /有一句沒有送出/.test(v.msg) && !/認不出那句/.test(v.msg + v.txt), '6i. 認不出登入者：不放回、不顯示那句，但提示有一句沒有送出（提示「' + v.msg + '」）');
     await S.close('6i');
   }
+
+  // 8. 重新登入時身分查詢斷線（沒有快取）：自己重查，查到後入口回來
+  {
+    const S = await scene();
+    await S.page.evaluate(() => localStorage.removeItem('yz_oc_owner'));
+    S.whoBody = 'abort';
+    const t0 = S.t;
+    await S.relogin();
+    let v = await S.view();
+    ok(S.ops('ownerChatWho', t0) === 1 && !v.owner && !v.cls, '8. 身分查詢斷線、沒有快取：入口先收著');
+    await S.run(5000);
+    ok(S.ops('ownerChatWho', t0) === 2, '8. 5 秒後重查（' + S.ops('ownerChatWho', t0) + ' 次）');
+    await S.run(20000);
+    ok(S.ops('ownerChatWho', t0) === 3, '8. 再 20 秒後重查（' + S.ops('ownerChatWho', t0) + ' 次）');
+    await S.run(60000);
+    ok(S.ops('ownerChatWho', t0) === 4, '8. 再 60 秒後重查（' + S.ops('ownerChatWho', t0) + ' 次）');
+    await S.run(60000);
+    ok(S.ops('ownerChatWho', t0) === 5, '8. 之後每 60 秒重查（' + S.ops('ownerChatWho', t0) + ' 次）');
+    S.whoBody = { ok: true, isOwner: true, canAdd: true, tiers: ['standard'], defaultTier: 'standard' };
+    const t1 = S.t;
+    await S.run(61000);
+    v = await S.view();
+    ok(v.owner && v.cls && v.cache === 'u' && S.ops('ownerAskList', t1) >= 1, '8. 查到是核可人：入口回來、記下這位登入者、讀提問清單');
+    const n1 = S.ops('ownerChatWho', t0); await S.run(200000);
+    ok(S.ops('ownerChatWho', t0) === n1, '8. 有答案之後不再重查');
+    await S.close('8');
+  }
+  // 8b. 明確回不是核可人：收入口、不重查
+  for (const [tag, body] of [['8b', { ok: true, isOwner: false }], ['8c', { ok: false, error: 'owner_only' }]]) {
+    const S = await scene();
+    S.whoBody = body;
+    const t0 = S.t;
+    await S.relogin();
+    await S.run(150000);
+    const v = await S.view();
+    ok(S.ops('ownerChatWho', t0) === 1 && !v.owner && !v.cls && v.cache === null, tag + '. 明確回不是核可人：入口收著、快取清掉、不重查（' + S.ops('ownerChatWho', t0) + ' 次）');
+    await S.close(tag);
+  }
+  // 8d. 同一位重新登入、身分查詢斷線：用快取先把入口打開，並照樣重查
+  {
+    const S = await scene();
+    S.whoBody = 'abort';
+    const t0 = S.t;
+    await S.relogin();
+    const v = await S.view();
+    ok(v.owner && v.cls && v.cache === 'u', '8d. 同一位登入者：用快取打開入口');
+    await S.run(5000);
+    ok(S.ops('ownerChatWho', t0) === 2, '8d. 有快取也照樣重查（' + S.ops('ownerChatWho', t0) + ' 次）');
+    await S.close('8d');
+  }
+  // 8e. 換登入者：不沿用前一位的快取、並清掉；同一位：沿用
+  {
+    const S = await scene();
+    let h = S.hold('ownerChatWho');
+    await S.logout(); await S.run(300);
+    await S.page.evaluate(() => { window.__ses.user = { id: 'v', email: 'other@example.com' }; });
+    await S.login(); await S.run(300);
+    let v = await S.view();
+    ok(h.got && !v.cls && !v.owner && v.cache === null, '8e. 換另一位登入：身分回來前入口不打開、前一位的快取清掉（快取 ' + v.cache + '）');
+    h.release(); await S.run(1000);
+    v = await S.view();
+    ok(v.cls && v.cache === 'v', '8e. 這位也是核可人：快取改記這位（快取 ' + v.cache + '）');
+    h = S.hold('ownerChatWho');
+    await S.logout(); await S.run(300);
+    await S.login(); await S.run(300);
+    v = await S.view();
+    ok(h.got && v.cls && v.cache === 'v', '8e. 同一位重新登入：身分回來前就用快取打開入口');
+    h.release(); await S.run(500);
+    // 認不出登入者：不用快取
+    h = S.hold('ownerChatWho');
+    await S.logout(); await S.run(300);
+    await S.page.evaluate(() => { window.__ses.user = {}; });
+    await S.login(); await S.run(300);
+    v = await S.view();
+    ok(h.got && !v.cls, '8e. 認不出登入者：不用快取，入口先收著');
+    h.release(); await S.run(500);
+    await S.close('8e');
+  }
+
+  // 9. 背景請求先吃到登入失效、觸發登出，送出的登入失效晚一輪才回：那句記下
+  const bgFirst = async (tag, other) => {
+    const S = await scene();
+    await S.open();
+    const hs = S.hold('ownerChatSend'); S.onSend = () => ({ ok: true });
+    await S.type(tag + '那句'); await S.run(500);
+    const ha = S.hold('ownerAskList');
+    await S.page.evaluate(() => { yzOc.loadAsks(); }); await S.run(300);
+    ok(hs.got && ha.got, tag + '. 送出與背景讀取都被攔住');
+    ha.release('auth'); await S.run(300);
+    ok(await S.page.evaluate(() => document.getElementById('gate').style.display === 'block'), tag + '. 背景讀取登入失效：已登出');
+    hs.release('auth'); await S.run(800);
+    if (other) await S.page.evaluate(() => { window.__ses.user = { id: 'v', email: 'other@example.com' }; });
+    await S.login(); await S.run(1500);
+    await S.open();
+    const v = await S.view();
+    if (!other) ok(v.input === tag + '那句' && /沒有送出/.test(v.msg), tag + '. 同一位重新登入：那句放回、提示沒有送出（輸入「' + v.input + '」、提示「' + v.msg + '」）');
+    else ok(v.input === '' && !new RegExp(tag + '那句|沒有送出').test(v.msg + v.txt), tag + '. 換人登入：不放回、看不到那句（輸入「' + v.input + '」、提示「' + v.msg + '」）');
+    ok(S.ops('ownerChatSend') === 1, tag + '. 沒有自動重送');
+    await S.close(tag);
+  };
+  await bgFirst('9a', false);
+  await bgFirst('9b', true);
+
+  // 9c～9e. 送出的登入失效回來時已經有人重新登入：不默默丟掉，照登入者比對
+  const lateAfter = async (tag, mode) => {
+    const S = await scene();
+    if (mode === 'unknown') { await S.page.evaluate(() => { window.__ses.user = {}; }); await S.relogin(); }
+    await S.open();
+    const hs = S.hold('ownerChatSend'); S.onSend = () => ({ ok: true });
+    await S.type(tag + '那句'); await S.run(500);
+    ok(hs.got, tag + '. 送出已出發、被攔住');
+    await S.logout(); await S.run(300);
+    if (mode === 'other') await S.page.evaluate(() => { window.__ses.user = { id: 'v', email: 'other@example.com' }; });
+    if (mode === 'unknown') await S.page.evaluate(() => { window.__ses.user = { id: 'u', email: 'owner@example.com' }; });
+    await S.login(); await S.run(1500);
+    hs.release('auth'); await S.run(800);
+    // 晚到的 401 會讓主程式把現在的登入也登出：再登入一次後看結果
+    if (await S.page.evaluate(() => document.getElementById('gate').style.display === 'block')) { await S.login(); await S.run(1500); }
+    await S.open();
+    const v = await S.view();
+    if (mode === 'same') ok(v.input === tag + '那句' && /沒有送出/.test(v.msg), tag + '. 同一位：那句放回並提示（輸入「' + v.input + '」、提示「' + v.msg + '」）');
+    if (mode === 'other') ok(v.input === '' && !new RegExp(tag + '那句|沒有送出').test(v.msg + v.txt), tag + '. 換人：丟掉、不提示（輸入「' + v.input + '」、提示「' + v.msg + '」）');
+    if (mode === 'unknown') ok(v.input === '' && /有一句沒有送出/.test(v.msg) && !new RegExp(tag + '那句').test(v.msg + v.txt), tag + '. 認不出送出時的登入者：不放回，但提示有一句沒送出（提示「' + v.msg + '」）');
+    ok(S.ops('ownerChatSend') === 1, tag + '. 沒有自動重送');
+    await S.close(tag);
+  };
+  await lateAfter('9c', 'same');
+  await lateAfter('9d', 'other');
+  await lateAfter('9e', 'unknown');
 
   // 7. 自動確認認到回覆後的刷新
   const recog = async (tag, reply, expect) => {

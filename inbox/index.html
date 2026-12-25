@@ -4439,10 +4439,10 @@ var yzOc = (function () {
   var STALE = new Promise(function () {});
   var LOST = null;   // 登入失效時沒送出的那句：只記在記憶體，連同送出當下的登入者；同一個人重新登入才放回，換人就丟掉
   function sesUid() { return sb.auth.getSession().then(function (r) { var ss = r && r.data && r.data.session; return ss && ss.user && ss.user.id ? String(ss.user.id) : ''; }, function () { return ''; }); }   // 換過登入才回來的回應：永遠不往下處理
-  function call(app, keepAuth) {   /* keepAuth＝送出用：這個請求自己登入失效造成的那一次登出，錯誤照常交回 */
+  function call(app, keepAuth) {   /* keepAuth＝送出用：這個請求本身登入失效時，換過登入也交回，由送出那邊記下沒送出的那句 */
     var w = S.who;
     return rawCall(app, w).then(null, function (e) {
-      if (S.who !== w && !(keepAuth && isAuthErr(e) && S.who === w + 1 && S.outNow)) return STALE;
+      if (S.who !== w && !(keepAuth && isAuthErr(e))) return STALE;
       throw e;
     });
   }
@@ -4462,7 +4462,9 @@ var yzOc = (function () {
   function say(t, kind) { var e = $('ocMsg'); if (!e) return; e.textContent = t || ''; e.className = 'ns-msg' + (kind ? ' ' + kind : ''); }
 
   // ── 核可人判斷與讀對話
-  function setOwner(on) { S.owner = !!on; document.documentElement.classList.toggle('oc-owner', S.owner); try { if (S.owner) localStorage.setItem('yz_oc_owner', '1'); else localStorage.removeItem('yz_oc_owner'); } catch (e) {} }
+  var OWN_KEY = 'yz_oc_owner', WHO_WAIT = [5000, 20000, 60000];   // 身分快取記的是哪一位登入者；換人登入就不用
+  function setOwner(on) { S.owner = !!on; document.documentElement.classList.toggle('oc-owner', S.owner); try { if (S.owner && S.uid) localStorage.setItem(OWN_KEY, S.uid); else if (!S.owner) localStorage.removeItem(OWN_KEY); } catch (e) {} }
+  function ownCached() { try { return !!S.uid && localStorage.getItem(OWN_KEY) === S.uid; } catch (e) { return false; } }
   function lostOwner() { setOwner(false); S.canAdd = false; if (S.open) hide(); if (window.yzHb && yzHb.isOpen()) yzHb.hide(); }
   function applyMeta(d, withCost) {
     if (Array.isArray(d.categories) && d.categories.length) S.cats = d.categories.map(String);
@@ -4484,13 +4486,27 @@ var yzOc = (function () {
     if (!older) S.lookupErr = d.pendingLookup === 'error'; else if (d.pendingLookup === 'error') S.lookupErr = true;
     applyMeta(d, !older); progScan();
   }
-  function probe() {   /* 登入後問一次身分：是核可人才把入口打開；不讀對話內容 */
-    var cached = false; try { cached = localStorage.getItem('yz_oc_owner') === '1'; } catch (e) {}
-    if (cached) document.documentElement.classList.add('oc-owner');
-    return S.probeP = call({ op: 'ownerChatWho' }).then(function (d) {
+  function probe() {   /* 登入後問身分：是核可人才把入口打開；不讀對話內容 */
+    var w = S.who;
+    return S.probeP = sesUid().then(function (u) {
+      if (S.who !== w) return STALE;
+      S.uid = u;
+      var c = ''; try { c = localStorage.getItem(OWN_KEY) || ''; if (c && u && c !== u) localStorage.removeItem(OWN_KEY); } catch (e) {}
+      if (ownCached()) document.documentElement.classList.add('oc-owner');
+      return whoAsk(w, 0);
+    });
+  }
+  function whoAsk(w, n) {   /* 斷線或暫時出錯、還沒有明確答案：5 秒、20 秒、60 秒後重問，之後每 60 秒，直到有答案或換過登入 */
+    var again = function () {
+      if (S.who !== w) return;
+      if (!S.owner && ownCached()) setOwner(true);
+      clearTimeout(S.probeT); S.probeT = setTimeout(function () { if (S.who === w) S.probeP = whoAsk(w, n + 1); }, WHO_WAIT[Math.min(n, WHO_WAIT.length - 1)]);
+    };
+    return call({ op: 'ownerChatWho' }).then(function (d) {
       if (d.ok === true && d.isOwner === true) { setOwner(true); S.canAdd = d.canAdd === true; applyMeta(d, true); if (S.open) { renderTier(); render(); } loadAsks(); return; }
-      setOwner(false);
-    }, function () { if (cached) S.owner = true; });
+      if (d.ok === true || d.error === 'owner_only') { setOwner(false); return; }   // 明確回不是核可人才收入口
+      again();
+    }, again);
   }
   function load(quiet, before) {   /* 回 'ok'／'no'／'net' */
     return call(Object.assign({ op: 'ownerChatLoad', limit: 30 }, before ? { before: before } : {})).then(function (d) {
@@ -5010,6 +5026,7 @@ var yzOc = (function () {
       if (qe) { say(qe, 'err'); return; }
       if (d.error !== 'owner_only') say(errText(d) + (notBack ? LOST_NOTE : ''), 'err');
     }, function (e) {   /* 斷線或等太久：不確定後端有沒有收到，不可以自動重送 */
+      if (isAuthErr(e) && S.who > w + 1) { LOST = { uidP: uidP, p: p }; if (authSeen && !gateOn()) restoreLost(); return; }   // 回來時已經有人重新登入：不動這次登入的畫面與送出狀態，照重新登入的規則比對登入者
       if (my !== S.seq && !(isAuthErr(e) && S.who === w + 1)) return; done();   // 登入失效會先觸發登出（序號已加一），這條路照改版前把字放回輸入框
       if (isAuthErr(e)) { LOST = { uidP: uidP, p: p }; putBack(); render(); say(errText(e) + (notBack ? LOST_NOTE : ''), 'err'); return; }
       chkStart(mine, snap); render();
@@ -5195,8 +5212,8 @@ var yzOc = (function () {
       if (t.id === 'ocMore') { var first = S.msgs.filter(function (x) { return x.at && !x.local; })[0]; if (first) load(false, first.at); }
     };
   }
-  function resetView(dropCache) {   /* 登出與登入都走這裡：前一次登入留下的對話、輸入、引用、點名、確認中的那一句一律清掉 */
-    S.seq++; clearTimeout(S.busyT); S.busy = false; S.late.forEach(clearTimeout); S.late = [];
+  function resetView() {   /* 登出與登入都走這裡：前一次登入留下的對話、輸入、引用、點名、確認中的那一句一律清掉 */
+    S.seq++; clearTimeout(S.busyT); clearTimeout(S.probeT); S.busy = false; S.late.forEach(clearTimeout); S.late = [];
     if (S.chk) clearTimeout(S.chk.t); S.chk = null;
     if (S.open) hide(); if (window.yzHb && yzHb.isOpen()) yzHb.hide();
     S.loaded = false; S.msgs = []; S.hasMore = false; S.lookupErr = false; S.prog = {}; S.progOff = false; S.progSeen = false; clearInterval(S.progT); S.progT = 0;
@@ -5205,7 +5222,6 @@ var yzOc = (function () {
     say(''); S.lostNote = ''; S.usage = null; S.cost = null; S.owner = false; S.canAdd = false;
     S.asks = []; S.asksLoaded = false; S.askErr = false; S.asksAt = 0; S.askP = null; S.probeP = null; S.answering = null; S.ansNote = null; S.askOff = false; S.jump = null; renderAsks(); renderAnswering();
     document.documentElement.classList.remove('oc-owner');
-    if (dropCache) { try { localStorage.removeItem('yz_oc_owner'); } catch (e) {} }
   }
   function restoreLost() {   /* 登入後：登入失效時沒送出的那句，同一個人才放回輸入框並留提示；換人或認不出登入者就丟掉 */
     var L = LOST, w = S.who; LOST = null; if (!L) return;
@@ -5223,11 +5239,11 @@ var yzOc = (function () {
   }
   /* 登入後才問身分；登入失效或登出時把入口與畫面收掉。看 #app 顯示與否（showApp／showGate 切換的那個），不去包主程式的 boot */
   try {
-    var appEl = $('app'), authSeen = false, authN = 0;
+    var appEl = $('app'), authSeen = false;
     var authView = function () {
       var on = !!(appEl && appEl.style.display !== 'none' && !gateOn());
-      if (on && !authSeen) { authSeen = true; S.who++; S.outNow = false; resetView(authN++ > 0); S.uid = ''; var wU = S.who; sesUid().then(function (u) { if (S.who === wU) S.uid = u; }); restoreLost(); probe(); }   // 開 App 第一次登入留著身分快取（入口馬上出現）；之後的每一次登入都先清掉
-      else if (!on && authSeen) { authSeen = false; S.who++; S.outNow = true; setTimeout(function () { S.outNow = false; }, 0); S.uid = ''; resetView(true); }   // outNow：同一輪裡因為登入失效而登出，送出那條路才把字放回
+      if (on && !authSeen) { authSeen = true; S.who++; S.uid = ''; resetView(); restoreLost(); probe(); }   // 身分快取不在登出時清：下一次登入比對是不是同一位登入者才用
+      else if (!on && authSeen) { authSeen = false; S.who++; S.uid = ''; resetView(); }
     };
     if (appEl && window.MutationObserver) new MutationObserver(authView).observe(appEl, { attributes: true, attributeFilter: ['style'] });
     authView();
