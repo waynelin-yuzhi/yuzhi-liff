@@ -11,7 +11,7 @@ const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const PAGE = 'https://example.test/inbox/index.html', ENGINE = '/functions/v1/cs-run';
 const now = new Date('2026-12-25T10:00:00+08:00');
 const AI = { tier: 'standard' };
-const SB = `window.supabase = { createClient: function () { var ses = window.__ses = { access_token: 't', user: { id: 'u', email: 'owner@example.com' } }; return { auth: { getSession: function () { return Promise.resolve({ data: { session: window.__ses } }); }, signOut: function () { return Promise.resolve({}); }, onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; } } }; } };
+const SB = `window.supabase = { createClient: function () { var ses = window.__ses = { access_token: 't', user: { id: 'u', email: 'owner@example.com' } }; return { auth: { getSession: function () { if (window.__sesFail) { window.__sesFail--; return Promise.reject(new Error('net')); } return Promise.resolve({ data: { session: window.__ses } }); }, signOut: function () { return Promise.resolve({}); }, onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; } } }; } };
 window.Capacitor = { isNativePlatform: function () { return true; }, Plugins: { App: { getInfo: function () { return Promise.resolve({ version: '1' }); }, addListener: function () { return Promise.resolve({}); } }, PushNotifications: { checkPermissions: function () { return Promise.resolve({ receive: 'denied' }); }, requestPermissions: function () { return Promise.resolve({ receive: 'denied' }); }, register: function () { return Promise.resolve(); }, unregister: function () { return Promise.resolve(); }, addListener: function () { return Promise.resolve({ remove: function () {} }); } } } };`;
 
 let browser;
@@ -382,6 +382,20 @@ async function scene(opt) {
     const v = await S.view();
     ok(v.input === '' && /有一句沒有送出/.test(v.msg) && !/認不出那句/.test(v.msg + v.txt), '6i. 認不出登入者：不放回、不顯示那句，但提示有一句沒有送出（提示「' + v.msg + '」）');
     await S.close('6i');
+  }
+  // 6j. 送出時認得出登入者，重新登入這次卻認不出（查登入者失敗、或沒拿到登入者）：字不放回，但一定提示有一句沒送出
+  for (const mode of ['fail', 'noid']) {
+    const S = await scene();
+    await S.open();
+    S.onSend = () => 'auth';
+    await S.type('這次認不出' + mode + '那句'); await S.run(1000);
+    if (mode === 'fail') await S.page.evaluate(() => { window.__sesFail = 1; });
+    else await S.page.evaluate(() => { window.__ses.user = {}; });
+    await S.login(); await S.run(1500);
+    await S.open();
+    const v = await S.view();
+    ok(v.input === '' && /有一句沒有送出/.test(v.msg) && !new RegExp('這次認不出' + mode + '那句').test(v.msg + v.txt), '6j-' + mode + '. 這次認不出登入者：不放回、不顯示那句，但提示有一句沒有送出（輸入「' + v.input + '」、提示「' + v.msg + '」）');
+    await S.close('6j-' + mode);
   }
 
   // 8. 重新登入時身分查詢斷線（沒有快取）：自己重查，查到後入口回來

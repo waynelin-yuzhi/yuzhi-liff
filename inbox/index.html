@@ -5227,7 +5227,7 @@ var yzOc = (function () {
     var L = LOST, w = S.who; LOST = null; if (!L) return;
     Promise.all([L.uidP, sesUid()]).then(function (u) {
       if (S.who !== w || gateOn()) return;
-      if (!u[0]) { S.lostNote = '登入失效時有一句沒有送出，需要的話請重新輸入。'; say(S.lostNote, 'err'); return; }   // 認不出送出時的登入者：字不放回（可能是別人），但一定告知
+      if (!u[0] || !u[1]) { S.lostNote = '登入失效時有一句沒有送出，需要的話請重新輸入。'; say(S.lostNote, 'err'); return; }   // 送出時或這次的登入者認不出：字不放回（可能是別人），但一定告知
       if (u[0] !== u[1]) return;
       var ta = $('ocText'), p = L.p;
       if (ta && !String(ta.value || '').trim() && !S.quotes.length) {
