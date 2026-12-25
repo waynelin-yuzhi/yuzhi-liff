@@ -188,9 +188,32 @@ async function scene(opt) {
     S.onSend = (app) => { S.add('user', app.text, { askAnswer: 'q9' }); S.add('assistant', '補回的結果', { late: true, lateFor: 'decide:AP-2' }); return 'abort'; };
     await S.type('週二下午可以'); await S.run(4000);
     ok((await S.view()).chk && !(await S.count('補回的結果')), '6b. 回答提問的句子後面只有 late 補記：不算回覆，繼續確認');
-    S.add('assistant', '好，我照這樣重擬。', { actionItems: [{ kind: 'redraft', ok: true, apId: 'AP-3' }] }); await S.run(7000);
+    S.rows.pop(); S.add('assistant', '這件已經處理了，這句我先不當成答案。', { actions: [] }); await S.run(7000);
+    ok((await S.view()).chk, '6b. 緊接在後但沒有交出重擬的回覆：不算收尾，繼續確認');
+    S.rows.pop(); S.add('assistant', '好，我照這樣重擬。', { actions: ['redraft:AP-3'], actionItems: [{ kind: 'redraft', ok: true, apId: 'AP-3' }] }); await S.run(15000);
     ok(!(await S.view()).chk && (await S.count('好，我照這樣重擬。')) === 1, '6b. 回答提問那條路的回覆（不帶 tier）：認到並顯示');
     await S.close('6b');
+  }
+  // 6e. 回答提問那條路，這一句與真回覆中間插一則系統補記（帶重擬或擬稿項目、沒有 actions、不帶 tier）：不算回覆
+  for (const kind of ['compose', 'redraft']) {
+    const S = await scene();
+    S.onSend = (app) => { S.add('user', app.text, { askAnswer: 'q8' }); S.add('assistant', '剛剛交給客服的稿沒有出來：乙', { actionItems: [{ kind, ok: false, name: '乙' }] }); return 'abort'; };
+    await S.type('週三可以' + kind); await S.run(4000);
+    ok((await S.view()).chk && !(await S.count('剛剛交給客服的稿沒有出來：乙')), '6e. 回答提問後面先是系統補記（' + kind + '）：不算回覆，繼續確認');
+    S.add('assistant', '不確定有沒有交出去重擬乙的回覆，先不用再送一次。', { actions: [], actionItems: [{ kind: 'redraft', ok: false, apId: 'AP-4' }] });
+    const l0 = S.loads(); await S.run(96000);
+    const u = await S.under('週三可以' + kind);
+    ok(S.loads() - l0 === 3 && u && u.includes(T_WAIT) && !u.includes('[RETRY]'), '6e. 系統補記不會讓確認提早結束：讀滿次數，最後是「有收到還沒回」、沒有「再送一次」（' + u + '）');
+    await S.close('6e-' + kind);
+  }
+  // 6f. 回答提問那條路：交出重擬的回覆不是緊接在這一句後面（中間隔一則系統補記）就不認
+  {
+    const S = await scene();
+    S.onSend = (app) => { S.add('user', app.text, { askAnswer: 'q7' }); S.add('assistant', '剛剛交給客服的重擬沒有出稿：丙', { actionItems: [{ kind: 'redraft', ok: false, name: '丙' }] }); S.add('assistant', '已交給客服重擬 AP-7。', { actions: ['redraft:AP-7'], actionItems: [{ kind: 'redraft', ok: true, apId: 'AP-7' }] }); return 'abort'; };
+    await S.type('週四可以'); await S.run(96000);
+    const u = await S.under('週四可以');
+    ok(u && u.includes(T_WAIT) && !(await S.count('已交給客服重擬 AP-7。')), '6f. 中間隔了一則：不當成這一句的回覆，最後是「有收到還沒回」（' + u + '）');
+    await S.close('6f');
   }
   // 6c. 「你是在回答哪一位」的選單也是這一句的回覆
   {
@@ -248,8 +271,16 @@ async function scene(opt) {
     S.onSend = (app) => { S.add('user', app.text, { at: new Date(S.t - 180000).toISOString() }); S.add('assistant', '很早那句的回覆。', AI); return 'abort'; };
     await S.type('很早那句'); await S.run(96000);
     const u = await S.under('很早那句');
-    ok(u && u.includes(T_NONE) && !(await S.count('很早那句的回覆。')), '7d. 時間早於送出前 2 分鐘的同字句不算（' + u + '）');
+    ok(u && u.includes(OLD) && u.includes('[RETRY]') && u.includes('[RELOAD]') && !u.includes(T_NONE) && !(await S.count('很早那句的回覆。')), '7d. 編號較新、時間早於送出前 2 分鐘的同字句（手機時鐘可能不準）：認不出，原本那句紅字（' + u + '）');
     await S.close('7d');
+  }
+  {
+    const S = await scene();
+    S.onSend = (app) => { S.add('user', app.text, { at: new Date(S.t - 150000).toISOString() }); return 'abort'; };
+    await S.type('時鐘快的那句'); await S.run(100000);
+    const u = await S.under('時鐘快的那句');
+    ok(u && u.includes(OLD) && !u.includes(T_NONE), '7d. 時間對不上、還沒回覆：不說「可以再送一次」，原本那句紅字（' + u + '）');
+    await S.close('7d2');
   }
   // 7e. 最新一段整段都比送出前新、還有更早的：不確定涵蓋到送出時間，認不出
   {
@@ -330,6 +361,19 @@ async function scene(opt) {
     v = await S.view();
     ok(v.chk && !v.err && (await S.count('壬那件')) === 1 && (await S.count('舊訊息9')) === 1, '11. 往上翻舊訊息：不下結論、本機那一則還在');
     await S.close('11');
+  }
+
+  // 11b. 跳去看舊提問之後送出：畫面不是最新一段，快照當冷啟動，不會把兩分鐘內較早的同一句當成這一句
+  for (const more of [false, true]) {
+    const S = await scene({ old: 60, pre: (S) => { S.add('user', '可以', { askAnswer: 'qA', at: new Date(S.t - 30000).toISOString() }); S.add('assistant', '收到，照這個重擬甲的回覆。', { actions: ['redraft:AP-5'] }); } });
+    await S.page.evaluate((x) => { const b = document.createElement('button'); b.setAttribute('data-askgo', 'zz'); b.setAttribute('data-mid', x); document.getElementById('ocAsks').appendChild(b); b.click(); b.remove(); }, S.rows[15].id);
+    await S.run(800);
+    if (more) { await S.page.evaluate(() => document.getElementById('ocMore').click()); await S.run(800); }
+    ok((await S.count('舊訊息15')) === 1 && !(await S.count('收到，照這個重擬甲的回覆。')), '11b. 跳去看舊提問' + (more ? '再往上翻' : '') + '：畫面換成舊的那一段');
+    await S.type('可以'); await S.run(96000);
+    const u = await S.under('可以');
+    ok(u && u.includes(OLD) && u.includes('[RETRY]') && u.includes('[RELOAD]'), '11b. ' + (more ? '跳去再往上翻' : '跳去') + '後送出、後台沒收到：本機那一句還在，原本那句紅字與兩顆連結（' + u + '）');
+    await S.close('11b' + (more ? '-more' : ''));
   }
 
   // 12. 確認的讀取在路上時送了新的一句
@@ -437,6 +481,35 @@ async function scene(opt) {
     const u = await S.under('午句');
     ok(S.loads() - l0 === 4 && u && u.includes(T_NONE), '15. 之後 85 秒保險不再啟動第二次：總共只讀 4 次（' + (S.loads() - l0) + ' 次）');
     await S.close('15b');
+  }
+
+  // 17. 確認的讀取卡住不回：照時間收尾，不會一直停在確認中
+  {
+    const S = await scene();
+    S.onSend = () => 'abort';
+    await S.page.evaluate(() => { const of = window.fetch; window.__lh = 0; window.fetch = function (u, o) { try { if (window.__stuck && JSON.parse(o.body).app.op === 'ownerChatLoad') { window.__lh++; return new Promise(function () {}); } } catch (e) {} return of.apply(this, arguments); }; window.__stuck = true; });
+    await S.type('讀取卡住那句'); await S.run(100000);
+    ok((await S.view()).chk, '17. 讀取都卡住：送出後 100 秒還在等最後一次');
+    await S.run(7000);
+    const u = await S.under('讀取卡住那句'), v = await S.view(), lh = await S.page.evaluate(() => window.__lh);
+    ok(!v.chk && lh === 4 && u && u.includes(OLD) && u.includes('[RETRY]') && u.includes('[RELOAD]'), '17. 送出後約 105 秒收尾：原本那句紅字與兩顆連結，讀取出發 4 次（' + lh + ' 次，' + u + '）');
+    await S.type('讀取卡住那句'); await S.run(300);
+    ok(S.sends().length === 2, '17. 收尾後同一句不再被擋');
+    await S.close('17');
+  }
+  // 17b. 早出發的讀取比晚出發的晚回來：不拿舊結果蓋掉新結果
+  {
+    const S = await scene();
+    S.onSend = () => 'abort';
+    await S.type('晚回那句'); await S.run(5000);
+    let open; S.loadHold = new Promise((r) => { open = r; });
+    await S.run(10000);
+    S.add('user', '晚回那句'); await S.run(12000);
+    open(); await S.run(1000);
+    S.loadDown = true; await S.run(70000);
+    const u = await S.under('晚回那句');
+    ok(u && u.includes(T_WAIT), '17b. 第 10 秒那次（沒有這一句）比第 25 秒那次（有收到）晚回來：仍照較新的結果，最後一次讀失敗後是「有收到還沒回」（' + u + '）');
+    await S.close('17b');
   }
 
   // 切回 App 時多讀一次

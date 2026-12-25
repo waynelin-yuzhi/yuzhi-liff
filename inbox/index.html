@@ -4469,7 +4469,7 @@ var yzOc = (function () {
   function applyLoad(d, older) {
     var list = arr(d.messages).filter(function (m) { return m && typeof m === 'object'; }).map(normMsg);
     if (!older) list.forEach(function (m) { m.proposals.forEach(function (np) { var op = np && np.id ? findProp(np.id) : null; if (op && (op._edit || op._err)) { np._edit = !!op._edit; np._err = op._err || ''; } }); });
-    S.msgs = older ? list.concat(S.msgs) : list; S.hasMore = !!d.hasMore; S.loaded = true;
+    S.msgs = older ? list.concat(S.msgs) : list; S.hasMore = !!d.hasMore; if (!older) S.loaded = true;
     if (!older) S.lookupErr = d.pendingLookup === 'error'; else if (d.pendingLookup === 'error') S.lookupErr = true;
     applyMeta(d, !older); progScan();
   }
@@ -4792,7 +4792,7 @@ var yzOc = (function () {
     if (S.busy) { S.jump = { askId: askId, messageId: mid }; return false; }   // 有一句在等回覆：不換掉畫面上的對話，回覆回來再捲
     call({ op: 'ownerChatLoad', limit: 30, around: mid }).then(function (d) {
       if (S.busy) { S.jump = { askId: askId, messageId: mid }; return; }
-      if (d.ok === true && Array.isArray(d.messages) && d.messages.some(function (x) { return String(x && x.id) === mid; })) { applyLoad(d, false); chkSeen(null); render(false); flashMsg((sel && $('ocList').querySelector(sel)) || $('ocList').querySelector('.msg[data-mid="' + mid + '"]')); }
+      if (d.ok === true && Array.isArray(d.messages) && d.messages.some(function (x) { return String(x && x.id) === mid; })) { applyLoad(d, false); S.loaded = false; chkSeen(null); render(false); flashMsg((sel && $('ocList').querySelector(sel)) || $('ocList').querySelector('.msg[data-mid="' + mid + '"]')); }   /* 畫面是舊的那一段：下次讀到最新一段之前送出的話，快照當冷啟動 */
       else say('那一件在更早的對話裡，請按上面的「看更早的對話」。');
     }, function () { askMiss(askId, mid); });
     return false;
@@ -5011,37 +5011,39 @@ var yzOc = (function () {
     S.late.forEach(clearTimeout); S.late = [6000, 15000, 30000].map(function (ms) { return setTimeout(function () { if (S.busy) return; load(true); }, ms); });
   }
   // ── 斷線後自己讀對話紀錄確認（只讀，絕不重送）：同一時間最多確認一句，收尾後不再追蹤
-  var CHK_WAIT = [3000, 10000, 25000, 50000], CHK_FLOOR = 90000, CHK_PAD = '000000000000000000', CHK_OLD = '沒有收到回應，不確定 AI 有沒有收到這一句。', CHK_NOTE = '連線中斷了，正在確認 AI 有沒有回覆…';
+  var CHK_WAIT = [3000, 10000, 25000, 50000], CHK_FLOOR = 90000, CHK_TAIL = 15000, CHK_PAD = '000000000000000000', CHK_OLD = '沒有收到回應，不確定 AI 有沒有收到這一句。', CHK_NOTE = '連線中斷了，正在確認 AI 有沒有回覆…';
   var CHK_GONE = '這句還沒確認完你就送了新的一句，不再自動確認。請按「看看有沒有回覆」；確定沒有的話，請重新打一次。';
   function chkStart(mine, snap) {
     if (gateOn() || !S.owner) { mine.failed = CHK_OLD; mine.unsure = true; return; }
     mine.checking = true; S.chk = { mine: mine, snap: snap, t0: Date.now(), n: 0, last: '', lastAt: 0, t: 0 }; chkPlan(S.chk);
   }
-  function chkPlan(C) {
-    var due = Math.max(C.t0 + CHK_WAIT[C.n], C.n === CHK_WAIT.length - 1 ? C.snap.at + CHK_FLOOR : 0);
-    C.t = setTimeout(function () { chkRead(C, false); }, Math.max(0, due - Date.now()));
+  function chkPlan(C) {   /* 出發時就排下一次，讀取卡住不回也照時間收尾 */
+    var n = C.n, end = n >= CHK_WAIT.length, due = end ? Date.now() + CHK_TAIL : Math.max(C.t0 + CHK_WAIT[n], n === CHK_WAIT.length - 1 ? C.snap.at + CHK_FLOOR : 0);
+    C.t = setTimeout(function () { if (end) { chkFin(C, null); return; } C.n++; chkPlan(C); chkRead(C, false); }, Math.max(0, due - Date.now()));
   }
   function chkRead(C, extra) {   /* extra＝切回 App 時多讀的一次：只在認到回覆時收尾，不算次數 */
-    var seq = S.seq, who = S.who, at = Date.now();
+    var seq = S.seq, who = S.who, at = Date.now(), last = !extra && C.n >= CHK_WAIT.length;
     call({ op: 'ownerChatLoad', limit: 30 }).then(null, function () { return null; }).then(function (d) {
       if (S.chk !== C || S.seq !== seq || S.who !== who) return;
       var r = d && d.ok === true && Array.isArray(d.messages) ? chkJudge(d, C.snap) : '';
       if (r === 'got') { chkFin(C, d); return; }
       if (extra) return;
-      if (r) { C.last = r; C.lastAt = at; }
-      if (++C.n < CHK_WAIT.length) chkPlan(C); else chkFin(C, null);
+      if (r && at >= C.lastAt) { C.last = r; C.lastAt = at; }
+      if (last) chkFin(C, null);
     });
   }
   function chkJudge(d, s) {   /* 不碰畫面：d＝最新一段，s＝送出前的快照；回 got／wait／none／ambig */
     if (s.cold) return 'ambig';
     var L = objs(d.messages), hit = [], key = function (m) { var x = String(m.id == null ? '' : m.id); return /^\d{1,18}$/.test(x) ? (CHK_PAD + x).slice(-18) : ''; };
-    L.forEach(function (m, i) { var k = key(m); if (m.role === 'user' && k && !s.ids[k] && k > s.max && String(m.text == null ? '' : m.text).trim() === s.text && Date.parse(m.at || '') >= s.at - 120000) hit.push(i); });
-    if (hit.length > 1) return 'ambig';
+    L.forEach(function (m, i) { var k = key(m); if (m.role === 'user' && k && !s.ids[k] && k > s.max && String(m.text == null ? '' : m.text).trim() === s.text) hit.push(Date.parse(m.at || '') >= s.at - 120000 ? i : -1); });
+    if (hit.length > 1 || hit[0] < 0) return 'ambig';   // 時間對不上可能只是手機時鐘不準：不當成沒有這一句
     if (!hit.length) return d.hasMore && L.length && L.every(function (m) { return key(m) > s.max; }) ? 'ambig' : 'none';   // 整段都比送出前新：這一句可能在更早的那段
+    var nx = L[hit[0] + 1];   // 回答提問那條路的回覆不帶 tier：只認緊接在後、交出重擬的那一則（排隊件的系統補記也帶重擬項目，但沒有 actions）
+    if (L[hit[0]].askAnswer) return nx && nx.role === 'assistant' && !nx.late && !nx.tier && !nx.ask && arr(nx.actions).some(function (x) { return /^redraft:/.test(String(x)); }) ? 'got' : 'wait';
     for (var j = hit[0] + 1; j < L.length && L[j].role !== 'user'; j++) {
       var a = L[j], ak = a.ask && typeof a.ask === 'object' ? a.ask : null;
       if (a.role !== 'assistant' || a.late) continue;
-      if (a.tier || (ak && ak.needPick) || (L[hit[0]].askAnswer && !ak)) return 'got';   // 回答提問那條路的回覆不帶 tier；提問通知帶 ask，系統補記與 late 補記不帶 tier
+      if (a.tier || (ak && ak.needPick)) return 'got';   // 提問通知帶 ask，系統補記與 late 補記不帶 tier
     }
     return 'wait';
   }
