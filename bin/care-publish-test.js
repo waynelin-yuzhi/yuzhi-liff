@@ -258,5 +258,45 @@ const wide = (pg) => pg.evaluate(() => document.documentElement.scrollWidth > wi
   for (const m of ['reject', 'throw']) { r = await open(browser, { sbExtra: 'window.__x={signOut:"' + m + '"};window.__un=0;window.addEventListener("unhandledrejection",function(){window.__un++});' + AUTHX, over: { http: 403, body: {} } }); ok(await r.pg.isVisible('#gate') && !await r.pg.evaluate(() => window.__un) && !r.st.log.length, '本機登出失敗 ' + m + '：照樣回登入，沒有漏接 ' + r.st.log); await r.ctx.close(); }
   r = await open(browser, { init: put(old()), over: (b) => ({ body: over({ ym: b.ym }) }) }); await pendBtn(r.pg, '看現在的狀態'); ok(await has(r.pg, '收掉這則提醒') === 1, '換月份前可以收'); await r.pg.selectOption('#ym', await r.pg.evaluate((y) => Array.from(document.querySelectorAll('#ym option')).map((o) => o.value).find((v) => v !== y), YM)); await wait(r.pg); ok(!await has(r.pg, '收掉這則提醒') && await has(r.pg, '看現在的狀態') === 1, '換月份：要重新看過才能收'); await r.ctx.close();
 
+  // 月報會印的都要看得到；舊版後端沒有給的要說沒有資料
+  const COVER = 'cover-v1:' + 'cd'.repeat(32);
+  const full = (o, z) => { const c = cont({ coverHash: COVER, photosCode: '' }); c.data.print = Object.assign({ siteName: '示範全名公司', address: '示範市示範路 1 號', cycle: '週養護', visitCount: 1, issueCount: 3, missingCount: 1, tasks: [{ name: '澆水', count: 1 }], observation: '示範觀察句', issues: [{ zone: '大廳', desc: '葉片發黃', status: '已處理', reported: '需換植物', auto: true }, { zone: '大廳', desc: '蟲害', status: '已處理', reported: '', auto: false }] }, o); Object.assign(c.data.reports[0].zones[0], { rep: [{ side: 'after', no: 1 }], repLabel: '缺水', issues: [{ desc: '葉片發黃', status: '需換植物', type: '缺水' }] }, z); return c; };
+  const NODATA = '這裡沒有這項資料，請開預覽確認', times = (x, q) => x.split(q).length - 1;
+  for (const [n, w, h] of [['m', 390, 844], ['d', 1280, 900]]) {
+    r = await open(browser, { w, h, detail: two({ content: full() }) }); await go(r.pg, 2); t = await text(r.pg, '#body');
+    ok(/示範全名公司/.test(t) && /示範市示範路 1 號/.test(t) && /1 次，含 1 次記錄缺漏/.test(t) && /澆水 ×1/.test(t) && /示範觀察句/.test(t) && /3 項/.test(t), n + ' 封面會印的都看得到');
+    ok(/大廳｜葉片發黃：已處理\s*系統自動改的狀態：回報寫的是「需換植物」/.test(t) && /大廳｜蟲害：已處理\s*回報沒有填狀態/.test(t) && /封面算 3 項[\s\S]*是 2 列/.test(t), n + ' 異常追蹤頁：自動改過的狀態寫清楚');
+    ok(/類型：缺水/.test(t) && /代表照：施作後第 1 張，照片上會標「缺水」/.test(t) && await r.pg.locator('.ph a.main').count() === 1 && await r.pg.locator('.ph a.main img[alt=施作後]').count() === 1, n + ' 異常類型與代表照'); ok(!t.includes(NODATA) && !await wide(r.pg) && !r.st.log.length, n + ' 沒有多說缺資料、沒有橫向捲動、沒有程式錯誤 ' + r.st.log); await shot(r.pg, 'publish-print-' + n);
+    if (n === 'm') { await act(r.pg, 'review'); await press(r.pg, '確定'); ok(r.st.writes[0].coverHash === COVER, '看過：帶著看到的封面資料'); } await r.ctx.close();
+  }
+  r = await open(browser, { detail: (b) => ({ body: detail(ITEMS()[2], { content: full() }) }) }); await go(r.pg, 3); await act(r.pg, 'reissue'); await press(r.pg, '確定'); ok(r.st.writes[0].coverHash === COVER, '重新產檔：帶著看到的封面資料'); await r.ctx.close();
+  r = await open(browser); await go(r.pg, 2); t = await text(r.pg, '#body'); ok(['案場全名', '服務地址', '本月觀察', '異常追蹤'].every((k) => new RegExp(k + '[：\\s]*' + NODATA).test(t)) && t.includes('異常類型與代表照：' + NODATA) && !/沒有異常|沒有代表照/.test(t), '舊版後端：逐項說沒有資料 ' + t.slice(0, 300)); ok(!await r.pg.isDisabled('[data-act=review]') && !r.st.log.length, '舊版後端：照舊可以按'); await shot(r.pg, 'publish-print-old-m'); await r.ctx.close();
+  r = await open(browser, { detail: two({ content: full({ issues: undefined, address: null }) }) }); await go(r.pg, 2); t = await text(r.pg, '#body'); ok(times(t, NODATA) === 2 && !/沒有異常/.test(t), '只缺其中幾項：只有那幾項說沒有資料'); await r.ctx.close();
+  r = await open(browser, { detail: two({ content: full({ issues: [], issueCount: 0 }, { issues: [] }) }) }); await go(r.pg, 2); t = await text(r.pg, '#body'); ok(/這個月沒有異常，月報不會有這一頁/.test(t) && !/代表照/.test(t), '真的沒有異常才說沒有'); await r.ctx.close();
+  r = await open(browser, { detail: two({ content: full({}, { rep: [], repLabel: '' }) }) }); await go(r.pg, 2); ok(/這一區的異常沒有代表照/.test(await text(r.pg, '#body')), '有異常沒代表照：說清楚'); await r.ctx.close();
+  r = await open(browser, { detail: two({ content: full({ siteName: ' ' }) }) }); await go(r.pg, 2); ok(await r.pg.isDisabled('[data-act=review]') && /案場名稱是空的/.test(await text(r.pg, '#why')), '案場名稱空白：不能按看過'); await r.ctx.close();
+  for (const [reason, note, yes, not] of [['', '示範說明', /沒有寫原因，月報會改印本月說明當原因：「示範說明」/, /不會有原因/], ['', '', /沒有寫原因，月報不會有原因/, /本月說明當原因/], ['店休', '示範說明', /服務照常進行/, /沒有寫原因/]]) {
+    const c = full(); c.data.missing[0].reason = reason; c.data.monthNote = note; r = await open(browser, { detail: two({ content: c }) }); await go(r.pg, 2); t = await text(r.pg, '#body'); ok(yes.test(t) && !not.test(t), '沒到場的原因「' + reason + '」、本月說明「' + note + '」'); if (!reason && note) await shot(r.pg, 'publish-missing-m'); await r.ctx.close();
+  }
+
+  // 紀錄壞掉的視窗開著時，又存了正常的一筆
+  { const bad = 'if(!sessionStorage.getItem("__put")){sessionStorage.setItem("__put","1");sessionStorage.setItem("' + KEEP + '","{壞掉")}'; r = await open(browser, { init: bad }); await r.pg.evaluate(([k, v]) => sessionStorage.setItem(k, v), [KEEP, JSON.stringify(old())]); await press(r.pg, '知道了'); ok(await kept(r.pg) && !await r.pg.evaluate(() => document.getElementById('dlg').open), '壞掉的視窗：不刪後來存的正常紀錄'); await r.ctx.close(); }
+
+  // 驗證時斷線不可說成驗證碼不對
+  for (const [n, e, yes] of [['斷線（狀態 0）', { name: 'AuthRetryableFetchError', status: 0, message: 'zz' }, /連線中斷[\s\S]*還沒有進入/], ['斷線（沒有狀態）', { name: 'AuthRetryableFetchError', message: 'Failed to fetch' }, /連線中斷/], ['對方出錯', { status: 503, message: 'zz' }, /連線中斷/], ['太多次', { status: 429, message: 'zz' }, /試太多次/], ['真的不對', { status: 403, message: 'Token has expired or is invalid' }, /驗證碼不對/]]) {
+    r = await open(browser, { login: false, sbExtra: AUTHX }); await r.pg.fill('#gateEmail', ME); await r.pg.click('#gateSend'); await setx(r.pg, { verifyOtp: e }); await r.pg.fill('#gateCode', '1'); await r.pg.click('#gateVerify'); await wait(r.pg, 100); t = await text(r.pg, '#gateMsg'); ok(yes.test(t) && (n === '真的不對' || !/^驗證碼不對/.test(t)) && !/zz/.test(t) && !await r.pg.isDisabled('#gateVerify'), '驗證 ' + n + '：' + t); await r.ctx.close();
+  }
+
+  // 載入失敗也要提還有結果不明的動作，不露出名稱
+  for (const [n, o] of [['登入套件載不到', { noSb: 1 }], ['讀不到登入狀態', { sbExtra: 'window.__x={getSession:{message:"zz"}};' + AUTHX }]]) {
+    r = await open(browser, { ...o, init: put(old()) }); t = await text(r.pg); ok(/載入失敗[\s\S]*還有一個動作結果不明[\s\S]*不要關掉這個分頁/.test(t) && !/示範客戶|@example/.test(t) && await kept(r.pg) && !r.st.log.length, n + '：提醒還有不明動作 ' + t.slice(0, 200)); if (o.noSb) await shot(r.pg, 'publish-nolib-pending-m'); await r.ctx.close();
+    r = await open(browser, o); ok(!/結果不明/.test(await text(r.pg)), n + '、沒有不明動作：不多說'); await r.ctx.close();
+    r = await open(browser, { ...o, init: 'sessionStorage.setItem("' + KEEP + '","{壞掉")' }); ok(/紀錄看不懂/.test(await text(r.pg)), n + '、紀錄壞掉：也要提'); await r.ctx.close();
+  }
+
+  // 背景登出卡住：重新進入先等它，最多 15 秒
+  { r = await open(browser, { clock: 1, sbExtra: 'window.__x={signOut:"hang"};' + AUTHX + "(function(){var o=window.supabase.createClient;window.supabase.createClient=function(){var c=o(),v=c.auth.verifyOtp;c.auth.verifyOtp=function(a){window.__asked=(window.__asked||0)+1;return v(a)};return c}})();", over: (b, st) => st.reads.length > 1 ? { body: over() } : { http: 403, body: {} } });
+    await r.pg.fill('#gateEmail', ME); await r.pg.click('#gateSend'); await r.pg.fill('#gateCode', '1'); await r.pg.click('#gateVerify'); await wait(r.pg, 100); ok(!await r.pg.evaluate(() => window.__asked) && /正在確認/.test(await text(r.pg, '#gateMsg')), '背景登出還沒結束：先不驗證'); await r.pg.clock.fastForward(16000); await wait(r.pg, 500); ok(await r.pg.evaluate(() => window.__asked) === 1 && /全部 10/.test(await text(r.pg)) && !r.st.log.length, '背景登出逾時：照樣進得去 ' + r.st.log); await r.ctx.close(); }
+
   await browser.close(); console.log('通過 ' + pass + '，失敗 ' + fail); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.log('測試中斷：' + e.message); process.exit(1); });

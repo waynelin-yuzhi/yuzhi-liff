@@ -50,6 +50,7 @@ input[type=email],input[type=text]{width:100%;min-height:44px;padding:10px 12px;
 .cap{white-space:pre-wrap;overflow-wrap:anywhere}
 .ph{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
 .ph a,.ph span{display:flex;align-items:center;justify-content:center;width:88px;height:88px;background:#EDEBE6;font-size:12px;color:var(--ink-60);text-align:center;overflow:hidden}
+.ph a.main{outline:3px solid var(--amber);outline-offset:1px;margin:3px}
 .ph img{width:100%;height:100%;object-fit:cover}
 details{margin-top:8px}summary{cursor:pointer;min-height:36px;padding:6px 0;color:var(--sage-deep)}
 dialog{margin:auto;width:min(520px,calc(100vw - 24px));max-height:88vh;overflow:auto;border:1px solid var(--ink);border-radius:2px;padding:20px;color:var(--ink);background:#fff}
@@ -87,7 +88,7 @@ dialog p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
   var READ_MS = 60000, WRITE_MS = 60000, SESSION_MS = 20000, LEAVE_MS = 15000, LOGIN_MS = 20000, STALE_MS = 30 * 60000, KEEP = 'care-publish-pending';
   var sb = null; try { sb = window.supabase.createClient(CFG.supabaseUrl, CFG.anonKey); } catch (e) { sb = null; }
   var $ = function (id) { return document.getElementById(id); };
-  var D = { ym: '', over: null, filter: 'all', seq: 0, one: null, oneSeq: 0, pending: null, writing: false, me: '', unsaved: false, leaving: false, seen: '', missed: '', gone: false, lostKeep: false };
+  var D = { ym: '', over: null, filter: 'all', seq: 0, one: null, oneSeq: 0, pending: null, writing: false, me: '', unsaved: false, leaving: false, seen: '', missed: '', gone: false, lostKeep: '', off: null };
   var HELP = '重試幾次都一樣的話，請告訴' + BRAND.help + '。', CRASH = '系統程式出錯，重新整理不會好，請告訴' + BRAND.help + '。';
   $('brand').textContent = BRAND.title; $('foot').textContent = BRAND.company; document.title = BRAND.title;
 
@@ -111,6 +112,8 @@ dialog p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
   function sessionOf(r) { var e = r && r.error; if (!r || (e && [400, 401, 403].indexOf(e.status) < 0)) throw new Error('session'); return e ? null : r.data && r.data.session; }
   /* 回傳 json（有拿到 JSON 回應，HTTP 400 也算）、lost（送出去了但不知道結果）、unsent（確定沒有送出）、other（登入的人換了，沒有送出）、gate。
      計時包住整段，含讀登入狀態；逾時之後登入狀態才回來也不再送出 */
+  /* 背景登出有時限；重新進入要等它結束，免得晚到的登出把剛登入的人又登出 */
+  function signOff() { D.off = limit(Promise.resolve().then(function () { return sb.auth.signOut({ scope: 'local' }); }), LEAVE_MS).then(function (r) { return !(r && r.error); }, function () { return false; }); }
   function api(action, payload, ms, by) {
     var ctl = new AbortController(), over = false, sent = false;
     var run = sb.auth.getSession().then(function (r) {
@@ -121,7 +124,7 @@ dialog p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
       sent = true;
       return fetch(CFG.engine + '?action=' + action, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + s.access_token }, body: JSON.stringify(payload) }).then(function (res) {
         if (over) return { kind: 'lost' };
-        if (res.status === 401 || res.status === 403) { Promise.resolve().then(function () { return sb.auth.signOut({ scope: 'local' }); }).catch(function () {}); gate('連線已失效，或這個信箱沒有權限，請重新進入。'); return { kind: 'gate' }; }
+        if (res.status === 401 || res.status === 403) { signOff(); gate('連線已失效，或這個信箱沒有權限，請重新進入。'); return { kind: 'gate' }; }
         if (res.status >= 500) return { kind: 'lost' };
         return res.json().then(function (d) { return d && typeof d === 'object' ? { kind: 'json', d: d } : { kind: 'lost' }; });
       });
@@ -249,6 +252,7 @@ dialog p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
     if (!c.recorded) return '系統還沒記到最新的內容，請等約 3 分鐘再重新讀取。';
     if (!L) return '回報內容沒有讀到，不能按看過。';
     if (!L.length) return '這裡沒有任何回報，不能按看過。';
+    if (c.data.print && typeof c.data.print.siteName === 'string' && !c.data.print.siteName.trim()) return '案場名稱是空的，產檔會失敗，要先把案場資料補好才能按看過。';
     if (L.length !== c.reportCount) return '畫面上有 ' + L.length + ' 次回報，月報會放 ' + c.reportCount + ' 次，兩邊不同，請重新讀取。';
     if (c.photosMissing.length && !D.one.photo.bad && !D.one.photo.old) return '有照片沒有讀到，不能按看過。請重新讀取。';
     var p = D.one.photo;
@@ -271,28 +275,48 @@ dialog p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
       el('p', { cls: 'note', id: 'why', text: why }), el('div', { id: 'rephoto', hidden: true }, [btn('重新讀取照片', function () { openOne(D.one.id); })])]));
     fill($('one'), [back(), head, D.one.card, moreCard(d)]); syncWhy();
   }
-  function photos(label, list) {
+  var NODATA = '這裡沒有這項資料，請開預覽確認';
+  /* 月報會印、但不在回報內容裡的。少一項就說沒有資料，不可當成沒有異常 */
+  function printCard(c) {
+    var p = c.data.print && typeof c.data.print === 'object' ? c.data.print : {}, str = function (k, blank) { return typeof p[k] !== 'string' ? NODATA : p[k].trim() || blank; }, num = function (k, unit) { return typeof p[k] === 'number' ? p[k] + unit : NODATA; };
+    var row = function (k, v) { return [el('dt', { text: k }), el('dd', { text: v })]; }, L = Array.isArray(p.issues) ? p.issues : null;
+    return el('div', { id: 'print' }, [el('h2', { text: '月報封面' }), el('dl', { cls: 'kv' }, [].concat(row('案場全名', str('siteName', '空白，產檔會失敗')), row('服務地址', str('address', '空白')), row('養護週期', str('cycle', '空白')),
+      row('養護次數', num('visitCount', ' 次') + (p.missingCount > 0 ? '，含 ' + p.missingCount + ' 次記錄缺漏' : '')), row('養護項目', Array.isArray(p.tasks) ? p.tasks.map(function (t) { return t.name + ' ×' + t.count; }).join('、') || '沒有' : NODATA), row('本月觀察', str('observation', '空白')), row('異常追蹤', num('issueCount', ' 項')))),
+      el('p', { cls: 'note', text: '封面的製作日期是產檔那一天。' }), el('h2', { text: '月報的異常追蹤頁' })].concat(!L ? [el('p', { cls: 'stop', text: '異常追蹤：' + NODATA })] : !L.length ? [el('p', { cls: 'note', text: '這個月沒有異常，月報不會有這一頁。' })] : L.map(function (x) {
+        return el('div', { cls: 'line' }, [el('div', { cls: 'cap', text: (x.zone ? x.zone + '｜' : '') + x.desc + '：' + (x.status || '沒有狀態') }), x.auto ? el('div', { cls: 'stop', text: '系統自動改的狀態：回報寫的是「' + x.reported + '」，之後有換植紀錄，所以月報印「' + x.status + '」。請確認真的處理好了。' }) : !x.reported ? el('div', { cls: 'stop', text: '回報沒有填狀態，月報會印「' + x.status + '」。' }) : null]);
+      })).concat(L && p.issueCount > L.length ? [el('p', { cls: 'note', text: '封面算 ' + p.issueCount + ' 項，同一區的同一個狀況在這一頁只印最後一次，所以是 ' + L.length + ' 列。' })] : []));
+  }
+  /* 沒有寫原因的，版型會拿本月說明頂替 */
+  function missLine(m, note) {
+    return el('div', {}, [el('p', { cls: 'cap', text: '沒有到場：' + [m.date, m.reason].filter(Boolean).join('　') }), el('p', { cls: 'note', text: '月報會印「本次養護記錄缺漏，服務照常進行。」' + (String(m.reason || '').trim() ? '' : note ? '這一次沒有寫原因，月報會改印本月說明當原因：「' + note + '」' : '這一次沒有寫原因，月報不會有原因。') })]);
+  }
+  function repLine(z) {
+    if (!z.issues.length) return null;
+    if (!Array.isArray(z.rep)) return el('p', { cls: 'stop', text: '異常類型與代表照：' + NODATA });
+    return el('p', { cls: 'note', text: !z.rep.length ? '這一區的異常沒有代表照。' : '代表照：' + z.rep.map(function (x) { return (x.side === 'before' ? '施作前' : '施作後') + '第 ' + x.no + ' 張'; }).join('、') + (z.repLabel ? '，照片上會標「' + z.repLabel + '」' : '') });
+  }
+  function photos(label, list, reps) {
     if (!list.length) return null;
-    return el('div', {}, [el('div', { cls: 'note', text: label }), el('div', { cls: 'ph' }, list.map(function (x) {
-      var s = httpsUrl(x && x.url), p = D.one.photo, fresh = true; p.all++;
+    return el('div', {}, [el('div', { cls: 'note', text: label }), el('div', { cls: 'ph' }, list.map(function (x, k) {
+      var main = arr(reps).some(function (y) { return y.no === k + 1; }), s = httpsUrl(x && x.url), p = D.one.photo, fresh = true; p.all++;
       if (!s) { var moved = !(x && x.why === 'old'); moved ? p.bad++ : p.old++; return el('span', { text: moved ? '照片讀取失敗' : '舊照片，這裡看不到' }); }
       /* 不用捲到才載：沒載完就不算看過 */
       var i = el('img', { alt: label }), end = function (good) { if (!fresh) return; fresh = false; good ? p.ok++ : p.bad++; if (!good) i.replaceWith(document.createTextNode('照片讀取失敗')); if (D.one && D.one.photo === p) syncWhy(); };
       i.onload = function () { end(i.naturalWidth > 0); }; i.onerror = function () { end(false); }; i.src = s;
-      return el('a', { href: s, target: '_blank', rel: 'noopener noreferrer' }, [i]);
+      return el('a', { cls: main ? 'main' : null, href: s, target: '_blank', rel: 'noopener noreferrer' }, [i]);
     }))]);
   }
   function bodyCard() {
-    var c = D.one.d.content, id = D.one.id, L = readable(c), box = function (k) { return el('section', { cls: 'card', id: 'body' }, [el('h2', { text: '回報內容' })].concat(k)); };
+    var c = D.one.d.content, id = D.one.id, L = readable(c), box = function (k) { return el('section', { cls: 'card', id: 'body' }, [el('h2', { text: '月報內容' })].concat(k)); };
     if (!c.ok) return box([el('p', { cls: 'stop', text: (c.detail || '回報內容有問題，要先修好').replace(/。?$/, '。') + '修好之前這裡看不到內容。' })]);
     if (!L) return box([el('p', { cls: 'stop', text: '讀不到內容，不代表沒有回報。' + HELP }), btn('重新讀取', function () { openOne(id); }, 'go')]);
     var gone = c.photosMissing;
-    return box([el('p', { cls: 'note', text: '共 ' + L.length + ' 次回報。' }),
+    return box([printCard(c), el('h2', { text: '每次回報' }), el('p', { cls: 'note', text: '共 ' + L.length + ' 次回報。' }),
       gone.length ? el('div', { id: 'lost' }, [el('p', { cls: 'stop', text: '有 ' + gone.length + ' 張照片看不到：' })].concat(gone.map(function (x) { return el('p', { cls: 'cap', text: x.date + '　' + (x.zone || '區域') + '　' + (x.side === 'before' ? '施作前' : '施作後') + '第 ' + x.no + ' 張：' + (x.text || '照片讀取失敗') }); }))) : null,
       c.data.monthNote ? el('p', { cls: 'cap', text: '本月說明：' + c.data.monthNote }) : null]
-      .concat(c.data.missing.map(function (m) { return el('p', { cls: 'cap', text: '沒有到場：' + [m.date, m.reason].filter(Boolean).join('　') }); }), L.map(function (p) {
+      .concat(c.data.missing.map(function (m) { return missLine(m, c.data.monthNote); }), L.map(function (p) {
         return el('div', { cls: 'rep' }, [el('div', { cls: 'name', text: p.reportDate + ' 週' + (p.dayOfWeek || '') }), el('div', { cls: 'note', text: [p.by, [p.startTime, p.endTime].filter(Boolean).join(' 到 '), arr(p.tasks).join('、')].filter(Boolean).join('　') }), p.notes ? el('p', { cls: 'cap', text: p.notes }) : null]
-          .concat(p.zones.map(function (z) { return el('div', { cls: 'line' }, [el('b', { text: z.name || '區域' }), z.caption ? el('p', { cls: 'cap', text: z.caption }) : null].concat(z.issues.map(function (x) { return el('p', { cls: 'cap', text: '異常：' + x.desc + (x.status ? '（' + x.status + '）' : '') }); }), [photos('施作前', z.before), photos('施作後', z.after)])); })));
+          .concat(p.zones.map(function (z) { return el('div', { cls: 'line' }, [el('b', { text: z.name || '區域' }), z.caption ? el('p', { cls: 'cap', text: z.caption }) : null].concat(z.issues.map(function (x) { return el('p', { cls: 'cap', text: '異常：' + x.desc + (x.status ? '（' + x.status + '）' : '') + (x.type ? '　類型：' + x.type : '') }); }), [repLine(z), photos('施作前', z.before, arr(z.rep).filter(function (y) { return y.side === 'before'; })), photos('施作後', z.after, arr(z.rep).filter(function (y) { return y.side === 'after'; }))])); })));
       })));
   }
   var DID = { review: '看過', reissue: '重新產檔', skip: '跳過', restore: '拉回', resend: '再送一次', send_finish: '送出結果', send_claim: '開始送出', issue_finish: '產檔結果', issue_claim: '開始產檔', queue: '排進送出', send_resolve: '判定客戶有沒有收到', send_tail: '補齊對話紀錄', unpause: '解除暫停' };
@@ -314,6 +338,8 @@ dialog p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
   function para(t, cls) { return el('p', { text: t, cls: cls }); }
   function tick(text) { var i = el('input', { type: 'checkbox' }); return { box: el('label', { cls: 'pick' }, [i, el('span', { text: text })]), on: function () { return i.checked; }, input: i }; }
   var TWICE = '客戶可能會收到兩份。LINE 可能已經收下過這份月報，只是我們沒有收到確認。請先看跟客戶的對話，確定還沒有這份月報再按。';
+  /* 封面資料不在內容指紋裡，另外帶著：產檔前跟人看到的比，不同就不印。舊版後端沒有給就不帶 */
+  function seenCover(p) { var h = D.one && D.one.d && D.one.d.content.coverHash; if (typeof h === 'string' && h) p.coverHash = h; }
   function ask(act, it, eng, forced) {
     if (D.pending || D.writing) { drawPending(); return; }
     var name = it ? shop(it) : '', s = it && it.send, p, text = [], checks = [], radios = null, title = ACT[act] || '解除暫停', risky = false;
@@ -324,8 +350,8 @@ dialog p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
       else { p.confirmNotReceived = true; risky = true; text.push('會排回待送，之後系統會自動再送一次給客戶。'); checks.push(tick('我看過對話，客戶確實沒收到')); }
     } else {
       p = { op: act, issueId: it.issueId };
-      if (act === 'review') { p.contentHash = D.one.d.content.contentHash; text.push(it.sendCount ? '記下你看過這份內容，接著會重新產檔。客戶已經收過，不會自動再送，要另外按再送一次。' : '記下你看過這份內容，接著系統會產檔、排時間，再自動送給客戶。'); }
-      if (act === 'reissue') text.push(it.sendCount ? '會用現在的內容重新產檔。客戶手上的連結不變，產好之後打開會是新的一版。不會自動再送。' : '會用現在的內容重新產檔，產好之後會排時間送給客戶。');
+      if (act === 'review') { p.contentHash = D.one.d.content.contentHash; seenCover(p); text.push(it.sendCount ? '記下你看過這份內容，接著會重新產檔。客戶已經收過，不會自動再送，要另外按再送一次。' : '記下你看過這份內容，接著系統會產檔、排時間，再自動送給客戶。'); }
+      if (act === 'reissue') { seenCover(p); text.push(it.sendCount ? '會用現在的內容重新產檔。客戶手上的連結不變，產好之後打開會是新的一版。不會自動再送。' : '會用現在的內容重新產檔，產好之後會排時間送給客戶。'); }
       if (act === 'restore') text.push(it.sendCount ? '會照目前內容回到該有的狀態，不會自動再送。' : '會照目前內容回到該有的狀態。這份還沒送達過，之後可能會產檔並自動送給客戶。');
       if (act === 'resend') { p.lastSendNo = it.lastSendNo == null ? null : it.lastSendNo; risky = true; text.push(it.sendCount ? '客戶已經收到過 ' + it.sendCount + ' 次，按下去會再多收到一次。會在下一個送出時段送。' : '會在下一個送出時段再送給客戶。'); }
       if (act === 'skip') { risky = true; text.push('這個月不會送給客戶。', it.sendCount ? '注意：客戶已經收到過這份月報，按下去之後，客戶手上的連結也會打不開。' : '如果客戶已經收到過連結，那個連結也會打不開。');
@@ -442,27 +468,35 @@ dialog p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
     limit(Promise.resolve().then(function () { return sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: false } }); }), LOGIN_MS).then(function (r) { b.disabled = false; if (r && r.error) { gateSay('寄送失敗，請稍後再試（每小時有次數限制）。' + HELP); return; } gateSay('驗證碼已寄到信箱（一小時內有效）'); $('otpRow').hidden = false; },
       function () { b.disabled = false; $('otpRow').hidden = false; gateSay('連線中斷或系統沒有回應，不確定驗證碼有沒有寄出。請先看信箱，收到就直接輸入；過幾分鐘還沒收到再寄一次。' + HELP); });
   };
+  var CUT = '連線中斷或系統沒有回應，還沒有進入。請再按一次「進入」；如果說驗證碼不對，請重新寄一次。' + HELP;
+  /* 斷線時登入套件不丟錯，而是回一個錯誤物件，狀態是 0 或 5xx：不可說成驗證碼不對 */
+  function codeSay(e) { var n = e.status; return n === 429 ? '試太多次了，請過幾分鐘再試。' + HELP : n === 0 || n >= 500 || /fetch|network|timeout/i.test(String(e.name || '') + String(e.message || '')) ? CUT : '驗證碼不對或已過期，請再試一次'; }
   $('gateVerify').onclick = function () {
     var em = $('gateEmail').value.trim(), c = $('gateCode').value.trim(), b = this; if (!em || !c) return; b.disabled = true;
     gateSay('正在確認驗證碼。');
-    var asked = Promise.resolve().then(function () { return sb.auth.verifyOtp({ email: em, token: c, type: 'email' }); }), into = function () { if ($('gate').hidden) return; D.me = em.toLowerCase(); boot(); };
-    limit(asked, LOGIN_MS).then(function (r) { b.disabled = false; if (r && r.error) { gateSay('驗證碼不對或已過期，請再試一次'); return; } into(); },
-      function () { b.disabled = false; asked.then(function (r) { if (!(r && r.error)) into(); }, function () {}); gateSay('連線中斷或系統沒有回應，還沒有進入。請再按一次「進入」；如果說驗證碼不對，請重新寄一次。' + HELP); });
+    Promise.resolve(D.off).then(function (clean) { D.off = null; verify(em, c, b, clean === false ? '上一次的登入沒有清乾淨。如果進入後又被登出，請再進入一次。' : ''); });
   };
+  function verify(em, c, b, warn) {
+    if ($('gate').hidden) { b.disabled = false; return; }
+    if (warn) gateSay('正在確認驗證碼。' + warn);
+    var asked = Promise.resolve().then(function () { return sb.auth.verifyOtp({ email: em, token: c, type: 'email' }); }), into = function () { if ($('gate').hidden) return; D.me = em.toLowerCase(); boot(); };
+    limit(asked, LOGIN_MS).then(function (r) { b.disabled = false; if (r && r.error) { gateSay(codeSay(r.error)); return; } into(); },
+      function () { b.disabled = false; asked.then(function (r) { if (!(r && r.error)) into(); }, function () {}); gateSay(CUT); });
+  }
   /* 記憶體裡已經有的比存下來的新，不可以被空值蓋掉 */
-  function restore() { if (!D.pending) { var old = null, raw = null; try { raw = sessionStorage.getItem(KEEP); old = JSON.parse(raw); } catch (e) { old = null; } if (old && old.p && typeof old.p.requestId === 'string' && old.p.requestId && typeof old.p.op === 'string') D.pending = old; else if (raw) D.lostKeep = true; } }
+  function restore() { if (!D.pending) { var old = null, raw = null; try { raw = sessionStorage.getItem(KEEP); old = JSON.parse(raw); } catch (e) { old = null; } if (old && old.p && typeof old.p.requestId === 'string' && old.p.requestId && typeof old.p.op === 'string') D.pending = old; else if (raw) D.lostKeep = raw; } }
   function lostKeep() {
     if (!D.lostKeep) return;
-    dialog('有一筆紀錄壞掉了', [para('之前有一個動作結果不明，但存下來的紀錄看不懂，不知道是哪一家、哪個動作。請先看各家現在的狀態，再決定要不要重做。'), para(HELP)], [btn('知道了', function () { D.lostKeep = false; try { sessionStorage.removeItem(KEEP); } catch (e) {} shut(); }, 'go')]);
+    dialog('有一筆紀錄壞掉了', [para('之前有一個動作結果不明，但存下來的紀錄看不懂，不知道是哪一家、哪個動作。請先看各家現在的狀態，再決定要不要重做。'), para(HELP)], [btn('知道了', function () { var bad = D.lostKeep; D.lostKeep = ''; try { if (sessionStorage.getItem(KEEP) === bad) sessionStorage.removeItem(KEEP); } catch (e) {} shut(); }, 'go')]);
   }
   function boot() {
     var q = new URLSearchParams(location.search).get('ym') || '';
     restore();
     $('over').hidden = false; load(/^\d{4}-(0[1-9]|1[0-2])$/.test(q) ? q : new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 7)); drawPending(); lostKeep();
   }
-  var broken = function (t) { fill($('over'), [stateCard('載入失敗', t, [btn('重新整理', function () { location.reload(); }, 'go')], 'bad')]); };
-  if (!sb) { broken('登入用的程式沒有載入成功，請重新整理。' + HELP); return; }
+  var broken = function (t) { fill($('over'), [stateCard('載入失敗', t + (D.pending ? '還有一個動作結果不明，重新整理之後就看得到。' + STAY : D.lostKeep ? '之前還有一個動作結果不明，但紀錄看不懂。重新整理之後請先看各家現在的狀態。' : ''), [btn('重新整理', function () { location.reload(); }, 'go')], 'bad')]); };
   restore();
+  if (!sb) { broken('登入用的程式沒有載入成功，請重新整理。' + HELP); return; }
   limit(Promise.resolve().then(function () { return sb.auth.getSession(); }), SESSION_MS).then(function (r) { var s = sessionOf(r); if (!s) { gate(); return; } D.me = String((s.user && s.user.email) || '').toLowerCase(); boot(); }).catch(function () { broken('讀不到登入狀態，請重新整理。' + HELP); });
 })();
 </script>
