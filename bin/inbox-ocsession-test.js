@@ -11,7 +11,7 @@ const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const PAGE = 'https://example.test/inbox/index.html', ENGINE = '/functions/v1/cs-run';
 const now = new Date('2026-12-25T10:00:00+08:00');
 const AI = { tier: 'standard' };
-const SB = `window.supabase = { createClient: function () { var ses = { access_token: 't', user: { id: 'u', email: 'owner@example.com' } }; return { auth: { getSession: function () { return Promise.resolve({ data: { session: ses } }); }, signOut: function () { return Promise.resolve({}); }, onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; } } }; } };
+const SB = `window.supabase = { createClient: function () { var ses = window.__ses = { access_token: 't', user: { id: 'u', email: 'owner@example.com' } }; return { auth: { getSession: function () { return Promise.resolve({ data: { session: ses } }); }, signOut: function () { return Promise.resolve({}); }, onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; } } }; } };
 window.Capacitor = { isNativePlatform: function () { return true; }, Plugins: { App: { getInfo: function () { return Promise.resolve({ version: '1' }); }, addListener: function () { return Promise.resolve({}); } }, PushNotifications: { checkPermissions: function () { return Promise.resolve({ receive: 'denied' }); }, requestPermissions: function () { return Promise.resolve({ receive: 'denied' }); }, register: function () { return Promise.resolve(); }, unregister: function () { return Promise.resolve(); }, addListener: function () { return Promise.resolve({ remove: function () {} }); } } } };`;
 
 let browser;
@@ -288,6 +288,50 @@ async function scene(opt) {
     await S.login(); await S.run(1500);
     ok((await S.view()).input === '', '6c. 再登入：輸入框仍是空的');
     await S.close('6c');
+  }
+
+  // 6d. 登入失效後同一個人重新登入：那句放回輸入框，打開 AI 討論看得到「沒有送出」的提示
+  {
+    const S = await scene();
+    await S.open();
+    S.onSend = () => 'auth';
+    await S.type('失效後重登那句'); await S.run(1000);
+    ok(await S.page.evaluate(() => document.getElementById('gate').style.display === 'block'), '6d. 登入失效後停在登入畫面');
+    await S.login(); await S.run(1500);
+    let v = await S.view();
+    ok(v.input === '失效後重登那句', '6d. 同一個人重新登入：那句還在輸入框（輸入「' + v.input + '」）');
+    await S.open();
+    v = await S.view();
+    ok(v.input === '失效後重登那句' && /沒有送出/.test(v.msg), '6d. 打開 AI 討論：輸入框有那句、提示說那句沒有送出（提示「' + v.msg + '」）');
+    ok(S.ops('ownerChatSend') === 1, '6d. 沒有自動重送');
+    await S.close('6d');
+  }
+  // 6e. 登入失效後換另一個人登入：那句丟掉、不留提示
+  {
+    const S = await scene();
+    await S.open();
+    S.onSend = () => 'auth';
+    await S.type('換人不可看到那句'); await S.run(1000);
+    await S.page.evaluate(() => { window.__ses.user = { id: 'v', email: 'other@example.com' }; });
+    await S.login(); await S.run(1500);
+    let v = await S.view();
+    ok(v.input === '' && !/換人不可看到/.test(v.msg), '6e. 換人登入：輸入框是空的、沒有前一位的字（輸入「' + v.input + '」）');
+    await S.open();
+    v = await S.view();
+    ok(v.input === '' && !/換人不可看到|沒有送出/.test(v.msg + v.txt), '6e. 換人登入後打開 AI 討論：看不到前一位那句，也沒有提示（提示「' + v.msg + '」）');
+    await S.close('6e');
+  }
+  // 6f. 放回只有一次：放回之後再登出登入，不再出現
+  {
+    const S = await scene();
+    await S.open();
+    S.onSend = () => 'auth';
+    await S.type('只放回一次那句'); await S.run(1000);
+    await S.login(); await S.run(1500);
+    await S.relogin();
+    const v = await S.view();
+    ok(v.input === '' && !/沒有送出/.test(v.msg), '6f. 放回之後再登出登入：不再放回（輸入「' + v.input + '」）');
+    await S.close('6f');
   }
 
   // 7. 自動確認認到回覆後的刷新

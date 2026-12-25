@@ -4436,7 +4436,9 @@ var yzOc = (function () {
       return d;
     });
   }
-  var STALE = new Promise(function () {});   // 換過登入才回來的回應：永遠不往下處理
+  var STALE = new Promise(function () {});
+  var LOST = null;   // 登入失效時沒送出的那句：只記在記憶體，連同送出當下的登入者；同一個人重新登入才放回，換人就丟掉
+  function sesUid() { return sb.auth.getSession().then(function (r) { var ss = r && r.data && r.data.session; return ss && ss.user && ss.user.id ? String(ss.user.id) : ''; }, function () { return ''; }); }   // 換過登入才回來的回應：永遠不往下處理
   function call(app, keepAuth) {   /* keepAuth＝送出用：這個請求自己登入失效造成的那一次登出，錯誤照常交回 */
     var w = S.who;
     return rawCall(app, w).then(null, function (e) {
@@ -4969,7 +4971,7 @@ var yzOc = (function () {
     say(''); rememberAps();
     var mine = normMsg({ role: 'user', askId: p.askId || '', text: p.text, at: new Date().toISOString(), mentions: p.mentions.slice(), quotes: p.quotes.map(qCopy) }); mine.local = true; mine.payload = p;
     var think = normMsg({ role: 'assistant' }); think.thinking = true;
-    S.msgs.push(mine, think); S.busy = true; var my = ++S.seq, w = S.who;
+    S.msgs.push(mine, think); S.busy = true; var my = ++S.seq, w = S.who, uidP = sesUid();
     if (!payload) { ta.value = ''; ta.style.height = ''; S.mentions = []; S.quotes = []; renderChips(); renderQuotes(); }
     render();
     var done = function () { clearTimeout(S.busyT); S.busy = false; var k = S.msgs.indexOf(think); if (k >= 0) S.msgs.splice(k, 1); setTimeout(runJump, 0); };
@@ -5009,7 +5011,7 @@ var yzOc = (function () {
       if (d.error !== 'owner_only') say(errText(d) + (notBack ? LOST_NOTE : ''), 'err');
     }, function (e) {   /* 斷線或等太久：不確定後端有沒有收到，不可以自動重送 */
       if (my !== S.seq && !(isAuthErr(e) && S.who === w + 1)) return; done();   // 登入失效會先觸發登出（序號已加一），這條路照改版前把字放回輸入框
-      if (isAuthErr(e)) { putBack(); render(); say(errText(e) + (notBack ? LOST_NOTE : ''), 'err'); return; }
+      if (isAuthErr(e)) { LOST = { uidP: uidP, p: p }; putBack(); render(); say(errText(e) + (notBack ? LOST_NOTE : ''), 'err'); return; }
       chkStart(mine, snap); render();
     });
   }
@@ -5078,7 +5080,7 @@ var yzOc = (function () {
   function open(opt) {
     if (!box || !S.owner) return;
     if (!S.open) { S.open = true; S.openAt = Date.now(); box.classList.add('on'); document.body.classList.add('oc-open'); try { history.pushState({ yzOc: 1 }, ''); S.pushed = true; } catch (e) { S.pushed = false; } }
-    say(''); renderTier(); renderChips(); renderQuotes(); render();
+    say(S.lostNote || '', S.lostNote ? 'err' : ''); S.lostNote = ''; renderTier(); renderChips(); renderQuotes(); render();
     if (opt && (opt.askId || opt.messageId)) { S.jump = { askId: String(opt.askId || ''), messageId: String(opt.messageId || '') }; if (S.loaded && S.busy) { var jb = S.jump; S.jump = null; jumpAsk(jb.askId, jb.messageId); } }   // 不忙時等 load 讀完重畫後才跳（不然會被重畫捲回最底）
     renderAsks(); renderAnswering(); loadAsks();
     if (opt && opt.mention) addMention(opt.mention);
@@ -5200,17 +5202,29 @@ var yzOc = (function () {
     S.loaded = false; S.msgs = []; S.hasMore = false; S.lookupErr = false; S.prog = {}; S.progOff = false; S.progSeen = false; clearInterval(S.progT); S.progT = 0;
     S.mentions = []; renderChips(); S.quotes = []; renderQuotes();
     var ta = $('ocText'); if (ta) { ta.value = ''; ta.style.height = ''; }
-    say(''); S.usage = null; S.cost = null; S.owner = false; S.canAdd = false;
+    say(''); S.lostNote = ''; S.usage = null; S.cost = null; S.owner = false; S.canAdd = false;
     S.asks = []; S.asksLoaded = false; S.askErr = false; S.asksAt = 0; S.askP = null; S.probeP = null; S.answering = null; S.ansNote = null; S.askOff = false; S.jump = null; renderAsks(); renderAnswering();
     document.documentElement.classList.remove('oc-owner');
     if (dropCache) { try { localStorage.removeItem('yz_oc_owner'); } catch (e) {} }
+  }
+  function restoreLost() {   /* 登入後：登入失效時沒送出的那句，同一個人才放回輸入框並留提示；換人或認不出登入者就丟掉 */
+    var L = LOST, w = S.who; LOST = null; if (!L) return;
+    Promise.all([L.uidP, sesUid()]).then(function (u) {
+      if (!u[0] || u[0] !== u[1] || S.who !== w || gateOn()) return;
+      var ta = $('ocText'), p = L.p;
+      if (ta && !String(ta.value || '').trim() && !S.quotes.length) {
+        ta.value = p.text; S.mentions = p.mentions.slice(); S.quotes = p.quotes.map(qCopy); renderChips(); renderQuotes();
+        S.lostNote = '登入失效時有一句沒有送出，已經放回輸入框，確認後再按送出。';
+      } else S.lostNote = '登入失效時有一句沒有送出：「' + p.text + '」，需要的話請重新輸入。';
+      say(S.lostNote, 'err');
+    });
   }
   /* 登入後才問身分；登入失效或登出時把入口與畫面收掉。看 #app 顯示與否（showApp／showGate 切換的那個），不去包主程式的 boot */
   try {
     var appEl = $('app'), authSeen = false, authN = 0;
     var authView = function () {
       var on = !!(appEl && appEl.style.display !== 'none' && !gateOn());
-      if (on && !authSeen) { authSeen = true; S.who++; S.outNow = false; resetView(authN++ > 0); probe(); }   // 開 App 第一次登入留著身分快取（入口馬上出現）；之後的每一次登入都先清掉
+      if (on && !authSeen) { authSeen = true; S.who++; S.outNow = false; resetView(authN++ > 0); restoreLost(); probe(); }   // 開 App 第一次登入留著身分快取（入口馬上出現）；之後的每一次登入都先清掉
       else if (!on && authSeen) { authSeen = false; S.who++; S.outNow = true; setTimeout(function () { S.outNow = false; }, 0); resetView(true); }   // outNow：同一輪裡因為登入失效而登出，送出那條路才把字放回
     };
     if (appEl && window.MutationObserver) new MutationObserver(authView).observe(appEl, { attributes: true, attributeFilter: ['style'] });
