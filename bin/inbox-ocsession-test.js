@@ -11,13 +11,13 @@ const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const PAGE = 'https://example.test/inbox/index.html', ENGINE = '/functions/v1/cs-run';
 const now = new Date('2026-12-25T10:00:00+08:00');
 const AI = { tier: 'standard' };
-const SB = `window.supabase = { createClient: function () { var ses = window.__ses = { access_token: 't', user: { id: 'u', email: 'owner@example.com' } }; return { auth: { getSession: function () { if (window.__sesFail) { window.__sesFail--; return Promise.reject(new Error('net')); } return Promise.resolve({ data: { session: window.__ses } }); }, signOut: function () { return Promise.resolve({}); }, onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; } } }; } };
+const SB = `window.supabase = { createClient: function () { var ses = window.__ses = { access_token: 't', user: { id: 'u', email: 'owner@example.com' } }; return { auth: { getSession: function () { if (window.__sesWait) { window.__sesWait--; return new Promise(function (r) { (window.__sesQ = window.__sesQ || []).push(function () { r({ data: { session: window.__ses } }); }); }); } if (window.__sesFail) { window.__sesFail--; return Promise.reject(new Error('net')); } return Promise.resolve({ data: { session: window.__ses } }); }, signOut: function () { return Promise.resolve({}); }, onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; } } }; } };
 window.Capacitor = { isNativePlatform: function () { return true; }, Plugins: { App: { getInfo: function () { return Promise.resolve({ version: '1' }); }, addListener: function () { return Promise.resolve({}); } }, PushNotifications: { checkPermissions: function () { return Promise.resolve({ receive: 'denied' }); }, requestPermissions: function () { return Promise.resolve({ receive: 'denied' }); }, register: function () { return Promise.resolve(); }, unregister: function () { return Promise.resolve(); }, addListener: function () { return Promise.resolve({ remove: function () {} }); } } } };`;
 
 let browser;
 async function scene(opt) {
   opt = opt || {};
-  const S = { rows: [], calls: [], onSend: null, errs: [], nextId: 100, holds: [], whoBody: { ok: true, isOwner: true, canAdd: true, tiers: ['standard'], defaultTier: 'standard' }, asksBody: { ok: true, items: [], total: 0 } };
+  const S = { rows: [], calls: [], onSend: null, errs: [], nextId: 100, holds: [], whoBody: { ok: true, isOwner: true, canAdd: true, tiers: ['standard'], defaultTier: 'standard' }, asksBody: { ok: true, items: [], total: 0 }, hbList: { ok: true, habits: [], canAdd: true } };
   S.add = (role, text, extra) => { const r = Object.assign({ id: String(S.nextId++), role, text, at: new Date(S.t).toISOString() }, extra || {}); S.rows.push(r); return r; };
   // 攔下下一個符合的請求：回應先照當下內容算好，等 release(覆寫內容／'abort'／'auth') 才放行
   S.hold = (op, pred) => { let rel; const h = { op, pred: pred || (() => true), p: new Promise((r) => { rel = r; }), got: false }; h.release = (x) => rel(x); S.holds.push(h); return h; };
@@ -44,13 +44,14 @@ async function scene(opt) {
     }
     else if (op === 'ownerChatWho') { if (S.whoBody === 'abort') return route.abort(); body = S.whoBody; }
     else if (op === 'ownerAskList') body = S.asksBody;
+    else if (/^habit/.test(op)) body = app.id ? { ok: true } : S.hbList;   // 習慣頁：讀清單回 S.hbList，寫入類一律成功
     else if (op === 'contacts') body = { ok: true, contacts: [] };
     else if (op === 'changes') body = { ok: true, listTs: 'L', threadTs: 'x', threadCount: 0, queueSig: '' };
     else if (op === 'lastRun') body = { ok: true, run: null, queue: null };
     else if (op === 'overview') body = { ok: true, generatedAt: now.getTime(), pending: [], scheduled: [], other: [], clients: {} };
     else if (op === 'staffFwdPending') body = { ok: true, items: [], recent: [], today: '2026-12-25' };
     else body = { ok: false, error: 'op_invalid' };
-    const h = S.holds.find((x) => !x.got && x.op === op && x.pred(app));
+    const h = S.holds.find((x) => !x.got && (x.op instanceof RegExp ? x.op.test(op) : x.op === op) && x.pred(app));
     if (h) { h.got = true; const x = await h.p; if (x === 'abort') return route.abort(); if (x === 'auth') return json({ ok: false }, 401); if (x) body = x; }
     return json(body);
   });
@@ -70,6 +71,10 @@ async function scene(opt) {
   S.view = () => page.evaluate(() => { const l = document.getElementById('ocList'); return { txt: l.innerText, chk: !!l.querySelector('.oc-chk'), msg: (document.getElementById('ocMsg') || {}).textContent || '', input: document.getElementById('ocText').value, chips: document.getElementById('ocChips').innerHTML, quotes: document.getElementById('ocQuotes').innerHTML, asks: document.getElementById('ocAsks').innerHTML, owner: yzOc.isOwner(), cls: document.documentElement.classList.contains('oc-owner'), cache: localStorage.getItem('yz_oc_owner') }; });
   S.count = (txt) => page.evaluate((t) => [].filter.call(document.querySelectorAll('#ocList .msg .oc-text'), (e) => e.textContent === t).length, txt);
   S.ops = (op, since, pred) => S.calls.filter((c) => c.op === op && c.at >= (since || 0) && (!pred || pred(c.app))).length;
+  S.hb = () => S.page.evaluate(() => { const b = document.getElementById('hbBody'); return { txt: b.innerText, html: b.innerHTML, open: yzHb.isOpen(), loading: !!b.querySelector('.loading'), edit: !!b.querySelector('.oc-edit') }; });
+  S.hbOps = (since, pred) => S.calls.filter((c) => /^habit/.test(c.op) && c.at >= (since || 0) && (!pred || pred(c.app))).length;
+  // 背景請求吃到登入失效：主程式自己登出（登入失效式登出）
+  S.authOut = async () => { const ha = S.hold(/^(?!habit)/); await page.evaluate(() => { yzOc.loadAsks(); }); await S.run(300); ha.release('auth'); await S.run(300); return page.evaluate(() => document.getElementById('gate').style.display === 'block'); };
   S.close = async (tag) => { ok(!S.errs.length, tag + '. 沒有頁面例外' + (S.errs.length ? '：' + S.errs[0] : '')); await ctx.close(); };
   return S;
 }
@@ -526,6 +531,87 @@ async function scene(opt) {
   await lateAfter('9c', 'same');
   await lateAfter('9d', 'other');
   await lateAfter('9e', 'unknown');
+
+  // 10. 我的習慣：換人登入後看不到前一位的清單，前一位晚到的清單不寫進來
+  const HB = (who) => ({ ok: true, canAdd: true, habits: [{ id: who + '1', content: who + '的第一條習慣', category: '其他', status: 'confirmed' }, { id: who + '2', content: who + '的第二條習慣', category: '其他', status: 'pending' }] });
+  {
+    const S = await scene();
+    S.hbList = HB('甲');
+    await S.page.evaluate(() => yzHb.open()); await S.run(800);
+    let v = await S.hb();
+    ok(v.open && /甲的第一條習慣/.test(v.txt) && /甲的第二條習慣/.test(v.txt), '10. 甲登入打開我的習慣：看到甲的清單');
+    const hA = S.hold(/^habit/, (a) => !a.id);
+    await S.page.evaluate(() => yzHb.open()); await S.run(300);
+    ok(hA.got, '10. 甲重讀清單已出發、被攔住');
+    ok(await S.authOut(), '10. 背景讀取登入失效：已登出');
+    v = await S.hb();
+    ok(!v.open && !/甲的/.test(v.html), '10. 登出後：習慣頁收起、畫面上沒有甲的習慣');
+    await S.page.evaluate(() => { window.__ses.user = { id: 'v', email: 'other@example.com' }; });
+    S.hbList = HB('乙');
+    const hB = S.hold(/^habit/, (a) => !a.id);
+    await S.login(); await S.run(1500);
+    v = await S.hb();
+    ok(!/甲的/.test(v.html), '10. 乙登入、還沒打開習慣頁：畫面上沒有甲的習慣');
+    await S.page.evaluate(() => yzHb.open()); await S.run(300);
+    v = await S.hb();
+    ok(hB.got && v.open && v.loading && !/甲的|乙的/.test(v.html), '10. 乙打開習慣頁、乙的清單還沒回來：只顯示讀取中，沒有甲的任何一條（記憶體裡的清單也已清空才會畫讀取中）');
+    hA.release(HB('甲')); await S.run(800);
+    v = await S.hb();
+    ok(v.loading && !/甲的/.test(v.html), '10. 甲在路上的清單晚到：沒有寫進來（看到：' + v.txt.replace(/\s+/g, ' ').slice(0, 40) + '）');
+    hB.release(); await S.run(800);
+    v = await S.hb();
+    ok(/乙的第一條習慣/.test(v.txt) && !/甲的/.test(v.html), '10. 乙的清單回來：只有乙的習慣');
+    await S.close('10');
+  }
+  // 10b. 甲送出的修改在換登入後才回來：不改畫面、不重讀、不重送、不跳提示
+  for (const res of ['ok', 'err', 'abort']) {
+    const S = await scene();
+    S.hbList = HB('甲');
+    await S.page.evaluate(() => yzHb.open()); await S.run(800);
+    await S.page.evaluate(() => { const b = document.querySelector('#hbBody .hb-it[data-hb="甲1"] [data-ha="edit"]'); b.click(); document.querySelector('#hbBody .hb-e-text').value = '甲改到一半的習慣'; });
+    const hw = S.hold(/^habit/, (a) => !!a.id);
+    await S.page.evaluate(() => document.querySelector('#hbBody [data-ha="save"]').click()); await S.run(300);
+    ok(hw.got, '10b-' + res + '. 甲的修改已送出、被攔住');
+    ok(await S.authOut(), '10b-' + res + '. 背景讀取登入失效：已登出');
+    let v = await S.hb();
+    ok(!/甲的|甲改到一半/.test(v.html) && !v.edit, '10b-' + res + '. 登出後：畫面上沒有甲的習慣、也沒有編輯中的內容');
+    await S.page.evaluate(() => { window.__ses.user = { id: 'v', email: 'other@example.com' }; });
+    S.hbList = HB('乙');
+    await S.login(); await S.run(1500);
+    await S.page.evaluate(() => yzHb.open()); await S.run(800);
+    const t0 = S.t, l0 = S.hbOps(0);
+    hw.release(res === 'ok' ? { ok: true } : res === 'err' ? { ok: false, error: 'db_error' } : 'abort'); await S.run(1500);
+    v = await S.hb();
+    ok(/乙的第一條習慣/.test(v.txt) && !/甲的|甲改到一半/.test(v.html) && !v.edit && !/ns-msg err/.test(v.html), '10b-' + res + '. 甲的修改晚回：乙的畫面不變、沒有甲的內容、沒有錯誤提示（看到：' + v.txt.replace(/\s+/g, ' ').slice(0, 40) + '）');
+    ok(S.hbOps(t0) === 0 && S.hbOps(0) === l0 && S.hbOps(0, (a) => !!a.id) === 1, '10b-' + res + '. 晚回之後沒有重讀、修改沒有重送（寫入 ' + S.hbOps(0, (a) => !!a.id) + ' 次）');
+    await S.close('10b-' + res);
+  }
+
+  // 11. 重新登入後還在等登入者身分時又登出：那句留到下一次登入照登入者比對
+  for (const [tag, other, late] of [['11a', false, false], ['11b', false, true], ['11c', true, false], ['11d', true, true]]) {
+    const S = await scene();
+    await S.open();
+    S.onSend = () => 'auth';
+    await S.type(tag + '那句'); await S.run(1000);
+    ok(await S.page.evaluate(() => document.getElementById('gate').style.display === 'block'), tag + '. 送出時登入失效：停在登入畫面');
+    await S.page.evaluate(() => { window.__sesWait = 1; window.__sesQ = []; });
+    await S.login(); await S.run(300);
+    ok(await S.page.evaluate(() => window.__sesQ.length === 1), tag + '. 重新登入：查這次登入者被攔住');
+    await S.logout(); await S.run(300);
+    if (other) await S.page.evaluate(() => { window.__ses.user = { id: 'v', email: 'other@example.com' }; });
+    // late＝查登入者在下一次登入之後才回；否則在登出期間就回
+    if (!late) { await S.page.evaluate(() => window.__sesQ.shift()()); await S.run(300); }
+    await S.login(); await S.run(300);
+    if (late) { await S.page.evaluate(() => window.__sesQ.shift()()); await S.run(300); }
+    await S.run(1200);
+    await S.open();
+    const v = await S.view();
+    if (!other) ok(v.input === tag + '那句' && /沒有送出/.test(v.msg), tag + '. 同一位再登入：那句放回並提示（輸入「' + v.input + '」、提示「' + v.msg + '」）');
+    else ok(v.input === '' && !new RegExp(tag + '那句|沒有送出').test(v.msg + v.txt), tag + '. 換人登入：不放回、看不到那句（輸入「' + v.input + '」、提示「' + v.msg + '」）');
+    const sent = S.calls.filter((c) => c.app && c.app.text === tag + '那句').length;
+    ok(sent === 1, tag + '. 沒有自動重送（送出 ' + sent + ' 次）');
+    await S.close(tag);
+  }
 
   // 7. 自動確認認到回覆後的刷新
   const recog = async (tag, reply, expect) => {

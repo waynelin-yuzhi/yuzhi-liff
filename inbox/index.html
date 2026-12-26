@@ -4428,7 +4428,7 @@ var yzOc = (function () {
   function money(twd, usd) { return '約 NT$' + Math.round(Number(twd) || 0) + '（US$' + (Math.round((Number(usd) || 0) * 100) / 100) + '）'; }
   function costOk(a) { return !!(a && typeof a === 'object' && Number(a.thresholdUsd) > 0); }
 
-  function rawCall(app, w) {   /* 我的習慣頁直接用這支（不看登入序號）；w＝AI 討論送出時的登入序號，序號變了就不收入口 */
+  function rawCall(app, w) {   /* w＝送出時的登入序號，序號變了就不收入口 */
     return api({ app: app }, true).then(function (d) {
       if (w !== undefined && S.who !== w) return STALE;
       d = (d && typeof d === 'object') ? d : {};
@@ -5215,7 +5215,8 @@ var yzOc = (function () {
   function resetView() {   /* 登出與登入都走這裡：前一次登入留下的對話、輸入、引用、點名、確認中的那一句一律清掉 */
     S.seq++; clearTimeout(S.busyT); clearTimeout(S.probeT); S.busy = false; S.late.forEach(clearTimeout); S.late = [];
     if (S.chk) clearTimeout(S.chk.t); S.chk = null;
-    if (S.open) hide(); if (window.yzHb && yzHb.isOpen()) yzHb.hide();
+    if (S.open) hide(); if (window.yzHb) { if (yzHb.isOpen()) yzHb.hide(); yzHb.reset(); }
+    try { sessionStorage.removeItem('yz_oc_ap'); } catch (e) {}   // 件號對到哪位客戶：是前一次登入讀到的資料，不留給下一位
     S.loaded = false; S.msgs = []; S.hasMore = false; S.lookupErr = false; S.prog = {}; S.progOff = false; S.progSeen = false; clearInterval(S.progT); S.progT = 0;
     S.mentions = []; renderChips(); S.quotes = []; renderQuotes();
     var ta = $('ocText'); if (ta) { ta.value = ''; ta.style.height = ''; }
@@ -5226,7 +5227,7 @@ var yzOc = (function () {
   function restoreLost() {   /* 登入後：登入失效時沒送出的那句，同一個人才放回輸入框並留提示；換人或認不出登入者就丟掉 */
     var L = LOST, w = S.who; LOST = null; if (!L) return;
     Promise.all([L.uidP, sesUid()]).then(function (u) {
-      if (S.who !== w || gateOn()) return;
+      if (S.who !== w || gateOn()) { if (!LOST) { LOST = L; if (authSeen && !gateOn()) restoreLost(); } return; }   // 等的期間登出或換過登入：那句留給下一次登入照登入者比對；已經又登入了就馬上比對
       if (!u[0] || !u[1]) { S.lostNote = '登入失效時有一句沒有送出，需要的話請重新輸入。'; say(S.lostNote, 'err'); return; }   // 送出時或這次的登入者認不出：字不放回（可能是別人），但一定告知
       if (u[0] !== u[1]) return;
       var ta = $('ocText'), p = L.p;
@@ -5251,7 +5252,7 @@ var yzOc = (function () {
   function openAsk(askId, messageId, cid) {   // 首頁、稿、通知進來：等身分確認完；不是核可人就退回開那位對話
     return (S.probeP || Promise.resolve()).then(function () { if (S.owner) open({ askId: askId, messageId: messageId }); else if (cid) openThread(cid); });
   }
-  return { openAsk: openAsk, asks: function () { return asksOpen(); }, askFor: function (cid) { return asksOpen().filter(function (x) { return x.contactId === cid; }).length; }, loadAsks: loadAsks, open: open, close: close, back: back, isOpen: function () { return S.open; }, usageInto: usageInto, call: function (app) { return rawCall(app); }, errText: errText, goneText: goneText, cats: function () { return S.cats.slice(); }, setCats: function (c) { if (Array.isArray(c) && c.length) S.cats = c.map(String); }, isOwner: function () { return S.owner; }, scopeText: scopeText, catOptions: catOptions, ERR: ERR };
+  return { openAsk: openAsk, asks: function () { return asksOpen(); }, askFor: function (cid) { return asksOpen().filter(function (x) { return x.contactId === cid; }).length; }, loadAsks: loadAsks, open: open, close: close, back: back, isOpen: function () { return S.open; }, usageInto: usageInto, call: function (app) { return call(app); }, errText: errText, goneText: goneText, cats: function () { return S.cats.slice(); }, setCats: function (c) { if (Array.isArray(c) && c.length) S.cats = c.map(String); }, isOwner: function () { return S.owner; }, scopeText: scopeText, catOptions: catOptions, ERR: ERR };
 })();
 
 /* 我的習慣：AI 記下的規矩，依分類分組；已確認、待確認、已停用都列。可改內容、分類與適用對象，停用、啟用、刪除（刪除要確認）；待確認的可記下、不用、改一下再記；後端說可以（canAdd）時可以自己新增一筆。 */
@@ -5385,6 +5386,10 @@ var yzHb = (function () {
   }
   function arr2(x) { return Array.isArray(x) ? x.filter(function (v) { return v && typeof v === 'object'; }) : []; }
   function hide() { H.open = false; if (box) box.classList.remove('on'); document.body.classList.remove('hb-open'); }
+  function reset() {   /* 登出與登入時：前一位的清單、編輯中與新增中的內容、訊息一律清掉；還在路上的請求回來時登入序號已變，會被丟掉 */
+    H.list = null; H.err = ''; H.edit = ''; H.msg = {}; H.dup = {}; H.busy = {}; H.canAdd = false; H.adding = false; H.addErr = ''; H.addBusy = false; H.flash = null; H.notice = ''; H.sc = null; H.picking = false;
+    if (body) render();
+  }
   function open(opt) {
     if (!box || !yzOc.isOwner()) return;
     if (!H.open) { H.open = true; box.classList.add('on'); document.body.classList.add('hb-open'); box.scrollTop = 0; try { history.pushState({ yzHb: 1 }, ''); H.pushed = true; } catch (e) { H.pushed = false; } }
@@ -5410,7 +5415,7 @@ var yzHb = (function () {
     };
     body.oninput = function (ev) { var t = ev.target; if (t && t.classList && t.classList.contains('hb-pick-q')) { var l = body.querySelector('.hb-pick-list'); if (l) l.innerHTML = pickRows(t.value); } };
   }
-  return { open: open, close: close, hide: hide, isOpen: function () { return H.open; } };
+  return { open: open, close: close, hide: hide, reset: reset, isOpen: function () { return H.open; } };
 })();
 </script>
 
