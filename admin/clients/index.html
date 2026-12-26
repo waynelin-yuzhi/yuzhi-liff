@@ -97,6 +97,11 @@ input[type=email],input[type=text],input[type=search]{width:100%;padding:10px 12
       return fetch(CFG.engine + '?action=adminCall', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok }, body: JSON.stringify({ fn: fn, params: params || {} }) });
     }).then(function (res) { if (res.status === 401 || res.status === 403) { sb.auth.signOut({ scope: 'local' }); showGate(); throw new Error('連線逾期、請重新登入'); } return res.json(); });
   }
+  // 送出編號：結果不明再按一次時，同一份內容要帶同一個，新平台才擋得住重複寫入；內容改了或送成功就換新的
+  var RID = {};
+  function newRid() { if (window.crypto && crypto.randomUUID) return 'adm:' + crypto.randomUUID(); var b = crypto.getRandomValues(new Uint8Array(16)); return 'adm:' + Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
+  function ridFor(fn, cid, content) { var k = fn + ':' + cid, v = JSON.stringify([D.email, content]); if (!RID[k] || RID[k].v !== v) RID[k] = { v: v, id: newRid() }; return RID[k].id; }
+  function ridDone(fn, cid, id) { var k = fn + ':' + cid; if (RID[k] && RID[k].id === id) delete RID[k]; }
   var INDUSTRY_OPTIONS = ['醫美', '餐廳', '科技', '活動', '建設', '廚具', '行銷', '裝修', '百貨', '社區', '牙醫', '電商', '診所', '酒商', '金融', '中醫', '園藝', '個人', '招待所'];   // ＝中樞主檔 I 欄資料驗證清單
   var EDIT_FIELDS = [['contact', '聯絡人'], ['phone', '電話'], ['invoiceAddr', '發票地址'], ['siteAddr', '案場地址'], ['industry', '產業'], ['contractNote', '合約備註']];
   function errText(r, e) { if (e) return e.message || '連線失敗'; if (!r) return '沒有回應'; return (r.detail && r.detail.msg) || (typeof r.detail === 'string' ? r.detail : '') || r.error || '失敗'; }
@@ -118,9 +123,10 @@ input[type=email],input[type=text],input[type=search]{width:100%;padding:10px 12
         var patch = {};
         Array.prototype.forEach.call(box.querySelectorAll('[data-k]'), function (i) { var k = i.getAttribute('data-k'), v = String(i.value || '').trim(); if (v !== String(c[k] || '')) patch[k] = v; });
         if (!Object.keys(patch).length) { $('editMsg').textContent = '沒有變更'; return; }
-        var b = this, cid = c.clientId; b.disabled = true; $('editMsg').textContent = '儲存中…';
-        adminCall('clientUpdate', { clientId: cid, patch: patch }).then(function (r) {
+        var b = this, cid = c.clientId, rid = ridFor('clientUpdate', cid, patch); b.disabled = true; $('editMsg').textContent = '儲存中…';
+        adminCall('clientUpdate', { clientId: cid, patch: patch, requestId: rid }).then(function (r) {
           if (!r || !r.ok) throw new Error(errText(r));
+          ridDone('clientUpdate', cid, rid);
           Object.keys(patch).forEach(function (k) { c[k] = patch[k]; });
           D.list = null;
           if (D.cur === cid) openDetail(cid);   // 鏡像在 GAS 回應前已推、重拉一次＝聯絡人卡等派生欄一起更新；切到別的客戶就不重畫
@@ -134,10 +140,11 @@ input[type=email],input[type=text],input[type=search]{width:100%;padding:10px 12
     nc.appendChild(form);
     $('noteAdd').onclick = function () {
       var t = $('noteIn').value.trim(); if (!t) return;
-      var b = this, cid = c.clientId; b.disabled = true; $('noteMsg').textContent = '送出中…';
-      adminCall('clientAddNote', { clientId: cid, note: t }).then(function (r) {
+      var b = this, cid = c.clientId, rid = ridFor('clientAddNote', cid, t); b.disabled = true; $('noteMsg').textContent = '送出中…';
+      adminCall('clientAddNote', { clientId: cid, note: t, requestId: rid }).then(function (r) {
         if (r && r.ok === false && r.error === 'backend_error') { var e2 = new Error('送出結果不明、請重新整理確認是否已新增'); e2.keep = true; throw e2; }
         if (!r || !r.ok) throw new Error(errText(r));
+        ridDone('clientAddNote', cid, rid);
         if (D.cur !== cid || !document.body.contains(nc)) { D.list = null; return; }
         var item = document.createElement('div'); item.className = 'item';
         var dv = document.createElement('div'); dv.textContent = t;

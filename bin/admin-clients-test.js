@@ -1,0 +1,72 @@
+// 後台客戶管理送出編號本機測試（假登入＋假後端；Playwright 用系統已裝的 Chrome）。不連後端、不寫任何客戶資料。
+// 用法：node bin/admin-clients-test.js
+//   環境變數 PW_CORE＝playwright-core 位置（預設 /tmp/inbox-redraw-test/node_modules/playwright-core）
+const path = require('path'), fs = require('fs');
+const { chromium } = require(process.env.PW_CORE || '/tmp/inbox-redraw-test/node_modules/playwright-core');
+const FILE = path.join(__dirname, '..', 'admin', 'clients', 'index.html');
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const PAGE = 'https://waynelin-yuzhi.github.io/yuzhi-liff/admin/clients/';
+const ENGINE = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api';
+let pass = 0, fail = 0;
+function ok(c, m) { if (c) pass++; else { fail++; console.log('FAIL ' + m); } }
+function eq(a, b, m) { ok(JSON.stringify(a) === JSON.stringify(b), m + '\n  got=' + JSON.stringify(a) + '\n  want=' + JSON.stringify(b)); }
+const SB_STUB = `window.supabase = { createClient: function () { return { auth: {
+  getSession: function () { return Promise.resolve({ data: { session: { access_token: 'tok', user: { email: 'boss@example.com' } } } }); },
+  signOut: function () { return Promise.resolve({}); } } }; } };`;
+const detail = (cid) => ({ ok: true, detail: { clientId: cid, short: '示範客戶', contact: '示範甲', phone: '000', hasCentralActual: true, sites: [], contacts: [] }, notes: [] });
+
+async function open(browser, reply, noUuid) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), st = { writes: [], err: '' };
+  if (noUuid) await ctx.addInitScript(() => { Object.defineProperty(Crypto.prototype, 'randomUUID', { value: undefined }); });
+  await ctx.route('**/*', async (route) => {
+    const u = route.request().url(), p0 = u.split('?')[0];
+    if (p0 === PAGE) return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: fs.readFileSync(FILE, 'utf8').replace(/ integrity="[^"]*"/g, '') });
+    if (/cdn\.jsdelivr\.net\/npm\/@supabase/.test(u)) return route.fulfill({ status: 200, contentType: 'application/javascript', body: SB_STUB });
+    if (p0 !== ENGINE) return route.fulfill({ status: 204, body: '' });
+    const b = JSON.parse(route.request().postData() || '{}'), action = new URL(u).searchParams.get('action');
+    let r = b.op === 'detail' ? detail(b.clientId) : { ok: true, data: [] };
+    if (action === 'adminCall') { st.writes.push(b); r = reply(st.writes.length, b); }
+    if (r.abort) return route.abort('failed');
+    return route.fulfill({ status: r.http || 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(r.body || r) });
+  });
+  const pg = await ctx.newPage(); pg.on('pageerror', (e) => { st.err += e.message; });
+  await pg.goto(PAGE + '?cid=C001'); await pg.waitForSelector('#noteIn');
+  return { ctx, pg, st };
+}
+const wait = (pg) => pg.waitForTimeout(250);
+const note = async (pg, t) => { await pg.fill('#noteIn', t); await pg.click('#noteAdd'); await wait(pg); };
+const edit = async (pg, v) => { if (!(await pg.isVisible('#editBox'))) await pg.click('#editBtn'); await pg.fill('[data-k="contact"]', v); await pg.click('#saveEdit'); await wait(pg); };
+const msg = (pg, s) => pg.evaluate((q) => (document.querySelector(q) || {}).textContent, s);
+const ids = (st) => st.writes.map((w) => w.params.requestId);
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  try {
+    const UNKNOWN = { http: 502, body: { ok: false, error: 'backend_error', detail: 'timeout' } };
+    // 備註：結果不明與斷線的重試同號；成功後、內容改了都換新號
+    let { ctx, pg, st } = await open(browser, (n) => n === 1 ? UNKNOWN : n === 2 ? { abort: true } : { ok: true });
+    await note(pg, '甲'); eq(await msg(pg, '#noteMsg'), '送出結果不明、請重新整理確認是否已新增', '備註結果不明的字不變');
+    await note(pg, '甲'); await note(pg, '甲'); eq(await msg(pg, '#noteMsg'), '已新增', '備註成功的字不變');
+    await note(pg, '甲'); await note(pg, '乙');
+    let r = ids(st);
+    ok(r.every((x) => /^[A-Za-z0-9._:-]{8,54}$/.test(x)), '編號合閘道格式、54 字內：' + r[0]);
+    ok(r[0] === r[1] && r[1] === r[2], '同一份備註重試沿用同號'); ok(new Set(r.slice(2)).size === 3, '成功後與換內容都是新號');
+    eq(Object.keys(st.writes[0].params).sort(), ['clientId', 'note', 'requestId'], '備註只多帶 requestId'); eq(st.writes[0].params.note, '甲', '備註內容不變');
+    ok(!st.err, '沒有腳本錯誤：' + st.err); await ctx.close();
+    // 沒成功、改了內容：新號；改回來也是新號
+    ({ ctx, pg, st } = await open(browser, () => UNKNOWN));
+    await note(pg, '甲'); await note(pg, '乙'); await note(pg, '甲'); ok(new Set(ids(st)).size === 3, '內容改了就換新號'); await ctx.close();
+    // 編輯：中間加一則備註、收合再打開，同一份修改仍同號；存成功後換新號
+    ({ ctx, pg, st } = await open(browser, (n, b) => b.fn === 'clientAddNote' ? { ok: true } : n === 1 ? UNKNOWN : { ok: true }));
+    await edit(pg, '示範乙'); eq(await msg(pg, '#editMsg'), '儲存失敗：timeout', '儲存失敗的字不變');
+    await note(pg, '插一則'); await pg.click('#editBtn'); await edit(pg, '示範乙'); await edit(pg, '示範乙');
+    const e = st.writes.filter((w) => w.fn === 'clientUpdate').map((w) => w.params);
+    eq(e.length, 3, '編輯送出三次'); ok(e[0].requestId === e[1].requestId && e[1].requestId !== e[2].requestId, '同一份修改重試同號、成功後換新號');
+    eq([Object.keys(e[0]).sort(), e[0].patch], [['clientId', 'patch', 'requestId'], { contact: '示範乙' }], '編輯只多帶 requestId'); ok(!st.err, '沒有腳本錯誤：' + st.err); await ctx.close();
+    // 沒有 randomUUID 的瀏覽器也產得出來
+    ({ ctx, pg, st } = await open(browser, () => UNKNOWN, true));
+    await note(pg, '甲'); await ctx.close();
+    ok(/^adm:[0-9a-f]{32}$/.test(ids(st)[0]), '舊瀏覽器的編號：' + ids(st)[0]);
+  } finally { await browser.close(); }
+  console.log((fail ? 'FAILED ' : 'ok ') + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
+})();
