@@ -15,7 +15,7 @@ const SB_STUB = `window.supabase = { createClient: function () { return { auth: 
   signOut: function () { return Promise.resolve({}); } } }; } };`;
 const detail = (cid) => ({ ok: true, detail: { clientId: cid, short: '示範客戶', contact: '示範甲', phone: '000', hasCentralActual: true, sites: [], contacts: [] }, notes: [] });
 
-async function open(browser, reply, noUuid) {
+async function open(browser, reply, noUuid, data) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), st = { writes: [], err: '' };
   if (noUuid) await ctx.addInitScript(() => { Object.defineProperty(Crypto.prototype, 'randomUUID', { value: undefined }); });
   await ctx.route('**/*', async (route) => {
@@ -24,7 +24,7 @@ async function open(browser, reply, noUuid) {
     if (/cdn\.jsdelivr\.net\/npm\/@supabase/.test(u)) return route.fulfill({ status: 200, contentType: 'application/javascript', body: SB_STUB });
     if (p0 !== ENGINE) return route.fulfill({ status: 204, body: '' });
     const b = JSON.parse(route.request().postData() || '{}'), action = new URL(u).searchParams.get('action');
-    let r = b.op === 'detail' ? detail(b.clientId) : { ok: true, data: [] };
+    let r = b.op === 'detail' ? (data || detail)(b.clientId) : { ok: true, data: [{ clientId: 'C001', short: '示範客戶' }] };
     if (action === 'adminCall') { st.writes.push(b); r = reply(st.writes.length, b); }
     if (r.abort) return route.abort('failed');
     return route.fulfill({ status: r.http || 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(r.body || r) });
@@ -43,10 +43,11 @@ const ids = (st) => st.writes.map((w) => w.params.requestId);
   const browser = await chromium.launch({ executablePath: CHROME, headless: true });
   try {
     const UNKNOWN = { http: 502, body: { ok: false, error: 'backend_error', detail: 'timeout' } };
+    const UNSURE = '結果不明，請重新整理確認', BAD = { ok: false, error: 'client_not_found', detail: '找不到' };
     // 備註：結果不明與斷線的重試同號；成功後、內容改了都換新號
     let { ctx, pg, st } = await open(browser, (n) => n === 1 ? UNKNOWN : n === 2 ? { abort: true } : { ok: true });
-    await note(pg, '甲'); eq(await msg(pg, '#noteMsg'), '送出結果不明、請重新整理確認是否已新增', '備註結果不明的字不變');
-    await note(pg, '甲'); await note(pg, '甲'); eq(await msg(pg, '#noteMsg'), '已新增', '備註成功的字不變');
+    await note(pg, '甲'); eq(await msg(pg, '#noteMsg'), UNSURE, '備註結果不明的字不變');
+    await note(pg, '甲'); eq(await msg(pg, '#noteMsg'), UNSURE, '備註斷線的字'); await note(pg, '甲'); eq(await msg(pg, '#noteMsg'), '已新增', '備註成功的字不變');
     await note(pg, '甲'); await note(pg, '乙');
     let r = ids(st);
     ok(r.every((x) => /^[A-Za-z0-9._:-]{8,54}$/.test(x)), '編號合閘道格式、54 字內：' + r[0]);
@@ -58,11 +59,29 @@ const ids = (st) => st.writes.map((w) => w.params.requestId);
     await note(pg, '甲'); await note(pg, '乙'); await note(pg, '甲'); ok(new Set(ids(st)).size === 3, '內容改了就換新號'); await ctx.close();
     // 編輯：中間加一則備註、收合再打開，同一份修改仍同號；存成功後換新號
     ({ ctx, pg, st } = await open(browser, (n, b) => b.fn === 'clientAddNote' ? { ok: true } : n === 1 ? UNKNOWN : { ok: true }));
-    await edit(pg, '示範乙'); eq(await msg(pg, '#editMsg'), '儲存失敗：timeout', '儲存失敗的字不變');
+    await edit(pg, '示範乙'); eq(await msg(pg, '#editMsg'), UNSURE, '儲存 backend_error 顯示結果不明');
     await note(pg, '插一則'); await pg.click('#editBtn'); await edit(pg, '示範乙'); await edit(pg, '示範乙');
     const e = st.writes.filter((w) => w.fn === 'clientUpdate').map((w) => w.params);
     eq(e.length, 3, '編輯送出三次'); ok(e[0].requestId === e[1].requestId && e[1].requestId !== e[2].requestId, '同一份修改重試同號、成功後換新號');
     eq([Object.keys(e[0]).sort(), e[0].patch], [['clientId', 'patch', 'requestId'], { contact: '示範乙' }], '編輯只多帶 requestId'); ok(!st.err, '沒有腳本錯誤：' + st.err); await ctx.close();
+    // 編輯斷線、看不懂的回應也是結果不明；明確失敗的字不變
+    ({ ctx, pg, st } = await open(browser, (n) => n === 1 ? { abort: true } : BAD));
+    await edit(pg, '示範乙'); eq(await msg(pg, '#editMsg'), UNSURE, '編輯斷線的字'); await edit(pg, '示範乙'); eq(await msg(pg, '#editMsg'), '儲存失敗：找不到', '編輯明確失敗的字不變');
+    await note(pg, '甲'); eq(await msg(pg, '#noteMsg'), '新增失敗：找不到', '備註明確失敗的字不變'); await ctx.close();
+    // 結果不明之後重開這位客戶：資料裡看得到就換新號，看不到仍同號
+    for (const wrote of [true, false]) {
+      const now = { contact: '示範甲', notes: [{ note: '甲' }] };
+      ({ ctx, pg, st } = await open(browser, () => UNKNOWN, false, (cid) => { const d = detail(cid); d.detail.contact = now.contact; d.notes = now.notes.slice(); return d; }));
+      await note(pg, '甲'); await edit(pg, '示範乙');
+      if (wrote) { now.contact = '示範乙'; now.notes.unshift({ note: '甲' }); }
+      await pg.click('#back'); await pg.click('.row'); await pg.waitForSelector('#noteIn');
+      if (wrote) { now.contact = '示範甲'; await pg.click('#back'); await pg.click('.row'); await pg.waitForSelector('#noteIn'); }
+      await edit(pg, '示範乙');
+      await note(pg, '甲');
+      const w = st.writes, same = w[0].params.requestId === w[3].params.requestId;
+      ok(same === !wrote, '備註重開後' + (wrote ? '已寫入換新號' : '沒寫入仍同號')); ok((w[1].params.requestId === w[2].params.requestId) === !wrote, '編輯重開後' + (wrote ? '已寫入換新號' : '沒寫入仍同號'));
+      ok(!st.err, '沒有腳本錯誤：' + st.err); await ctx.close();
+    }
     // 沒有 randomUUID 的瀏覽器也產得出來
     ({ ctx, pg, st } = await open(browser, () => UNKNOWN, true));
     await note(pg, '甲'); await ctx.close();
