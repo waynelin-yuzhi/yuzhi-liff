@@ -27,6 +27,8 @@ async function open(browser, reply, noUuid, data) {
     let r = b.op === 'detail' ? (data || detail)(b.clientId) : { ok: true, data: [{ clientId: 'C001', short: '示範客戶' }] };
     if (action === 'adminCall') { st.writes.push(b); r = reply(st.writes.length, b); }
     if (r.abort) return route.abort('failed');
+    if (r.wait) await r.wait;
+    if (r.raw !== undefined) return route.fulfill({ status: r.http || 200, contentType: 'text/html', headers: { 'access-control-allow-origin': '*' }, body: r.raw });
     return route.fulfill({ status: r.http || 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(r.body || r) });
   });
   const pg = await ctx.newPage(); pg.on('pageerror', (e) => { st.err += e.message; });
@@ -81,6 +83,57 @@ const ids = (st) => st.writes.map((w) => w.params.requestId);
       const w = st.writes, same = w[0].params.requestId === w[3].params.requestId;
       ok(same === !wrote, '備註重開後' + (wrote ? '已寫入換新號' : '沒寫入仍同號')); ok((w[1].params.requestId === w[2].params.requestId) === !wrote, '編輯重開後' + (wrote ? '已寫入換新號' : '沒寫入仍同號'));
       ok(!st.err, '沒有腳本錯誤：' + st.err); await ctx.close();
+    }
+    // 500 以上、不是 JSON、沒有布林 ok：都是結果不明，再按一次同號
+    const odd = [['504 帶 JSON', { http: 504, body: { code: 'GATEWAY_TIMEOUT', message: 'x' } }], ['546 帶 JSON', { http: 546, body: { code: 'WORKER_LIMIT', message: 'x' } }],
+      ['504 不是 JSON', { http: 504, raw: '<html>504</html>' }], ['200 不是 JSON', { http: 200, raw: '<html>x</html>' }], ['200 空白', { http: 200, raw: '' }], ['200 內容是 null', { http: 200, raw: 'null' }],
+      ['200 沒有 ok', { http: 200, body: { message: 'x' } }], ['200 的 ok 是字串', { http: 200, body: { ok: 'true' } }], ['400 沒有 ok', { http: 400, body: { message: 'x' } }],
+      ['500 其他錯誤碼', { http: 500, body: { ok: false, error: 'db_error', detail: 'x' } }], ['503 卻說 ok', { http: 503, body: { ok: true } }], ['200 ambiguous', { http: 200, body: { ok: false, error: 'ambiguous', detail: 'x' } }]];
+    for (const [name, rep] of odd) {
+      ({ ctx, pg, st } = await open(browser, () => rep));
+      await edit(pg, '示範乙'); eq(await msg(pg, '#editMsg'), UNSURE, '編輯 ' + name); await edit(pg, '示範乙');
+      await note(pg, '甲'); eq(await msg(pg, '#noteMsg'), UNSURE, '備註 ' + name); await note(pg, '甲');
+      const x = ids(st); ok(x.length === 4 && x[0] === x[1] && x[2] === x[3], name + ' 重試同號'); ok(!st.err, '沒有腳本錯誤：' + st.err); await ctx.close();
+    }
+    // 確定沒寫的照舊說失敗
+    for (const [name, rep, tail] of [['500 engine_not_configured', { http: 500, body: { ok: false, error: 'engine_not_configured', detail: '示範原因' } }, '示範原因'], ['400 fn_not_allowed', { http: 400, body: { ok: false, error: 'fn_not_allowed' } }, 'fn_not_allowed']]) {
+      ({ ctx, pg, st } = await open(browser, () => rep));
+      await edit(pg, '示範乙'); eq(await msg(pg, '#editMsg'), '儲存失敗：' + tail, '編輯 ' + name); await note(pg, '甲'); eq(await msg(pg, '#noteMsg'), '新增失敗：' + tail, '備註 ' + name); await ctx.close();
+    }
+    // 備註是哪一則：時間同正式資料（台北時間到分鐘）
+    const tw = (min) => new Date(Date.now() + (480 + min) * 60000).toISOString().slice(0, 16).replace('T', ' ');
+    const N = (t, min) => ({ ts: tw(min), note: t, byWho: 'boss@example.com' });
+    const reopen = async (p) => { await p.click('#back'); await p.click('.row'); await p.waitForSelector('#noteIn'); };
+    const old19 = Array.from({ length: 19 }, (_, i) => N('舊' + i, -1000 - i));
+    for (const [name, before, after, fresh] of [
+      ['滿 20 則、最舊那則同內容被擠掉、已寫入', old19.concat(N('甲', -5000)), [N('甲', 0)].concat(old19), true],
+      ['滿 20 則、沒寫入', old19.concat(N('甲', -5000)), old19.concat(N('甲', -5000)), false],
+      ['滿 20 則、別的備註擠掉同內容、沒寫入', old19.concat(N('甲', -5000)), [N('別的', 0)].concat(old19), false],
+      ['送出前讀取失敗回空、重拉看到舊的、沒寫入', [], [N('甲', -5000)], false],
+      ['送出前讀取失敗回空、已寫入', [], [N('甲', 0), N('甲', -5000)], true],
+      ['重拉讀取失敗回空', [N('甲', -5000)], [], false],
+      ['第一則備註、已寫入', [], [N('甲', 0)], true]]) {
+      let now = before;
+      ({ ctx, pg, st } = await open(browser, () => UNKNOWN, false, (cid) => Object.assign(detail(cid), { notes: now })));
+      await note(pg, '甲'); now = after; await reopen(pg); await note(pg, '甲');
+      ok((ids(st)[0] !== ids(st)[1]) === fresh, name + (fresh ? '：換新號' : '：仍同號')); ok(!st.err, '沒有腳本錯誤：' + st.err); await ctx.close();
+    }
+    // 送出途中切走又切回：第一則成功只算一次；之後同內容結果不明，看得到第二則才換新號
+    for (const seen of [true, false]) for (const second of [true, false]) {
+      let now = [], go; const gate = new Promise((res) => { go = res; });
+      ({ ctx, pg, st } = await open(browser, (n) => n === 1 ? { wait: gate, body: { ok: true } } : UNKNOWN, false, (cid) => Object.assign(detail(cid), { notes: now })));
+      await note(pg, '甲'); if (seen) now = [N('甲', 0)];
+      await reopen(pg); go(); await wait(pg);
+      await note(pg, '甲'); now = second ? [N('甲', 0), N('甲', 0)] : [N('甲', 0)];
+      await reopen(pg); await note(pg, '甲');
+      const x = ids(st); ok(x[0] !== x[1] && (x[1] !== x[2]) === second, '途中切走（切回時' + (seen ? '看得到' : '還看不到') + '第一則）第二則' + (second ? '已寫入換新號' : '沒寫入仍同號')); ok(!st.err, '沒有腳本錯誤：' + st.err); await ctx.close();
+    }
+    // 沒切走：剛成功一則，緊接同內容結果不明，重拉只看到第一則＝沒寫入
+    for (const second of [true, false]) {
+      let now = [];
+      ({ ctx, pg, st } = await open(browser, (n) => n === 1 ? { ok: true } : UNKNOWN, false, (cid) => Object.assign(detail(cid), { notes: now })));
+      await note(pg, '甲'); await note(pg, '甲'); now = second ? [N('甲', 0), N('甲', 0)] : [N('甲', 0)]; await reopen(pg); await note(pg, '甲');
+      const x = ids(st); ok(x[0] !== x[1] && (x[1] !== x[2]) === second, '連記兩則、第二則' + (second ? '已寫入換新號' : '沒寫入仍同號')); await ctx.close();
     }
     // 沒有 randomUUID 的瀏覽器也產得出來
     ({ ctx, pg, st } = await open(browser, () => UNKNOWN, true));
