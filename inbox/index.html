@@ -449,6 +449,32 @@ body.ns-open{overflow:hidden}
 #imgZoomBox .bar a{color:var(--on-mask);font-size:13px;text-decoration:underline}
 #imgZoomBox .pic{flex:1;min-height:0;overflow:auto;display:flex;align-items:center;justify-content:center;touch-action:pinch-zoom pan-x pan-y}
 #imgZoomBox .pic img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+/* 點開我方卡片看內容（#cardViewBox）：頁內全螢幕彈層，比照片放大低一級；外框沿用 .ns-bar，細邊框不用陰影 */
+#cardViewBox{position:fixed;inset:0;z-index:9998;background:var(--paper);display:none;flex-direction:column}
+#cardViewBox.on{display:flex}
+#cardViewBox .ns-bar{flex:none}
+#cardViewBox .ns-bar h2{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin:0}
+.cv-ext{min-width:64px;text-align:center;font-size:14px;color:var(--accent);text-decoration:underline}
+.cv-ext[hidden]{display:none}
+.cv-note{flex:none;padding:6px 12px;font-size:12px;line-height:1.5;color:var(--muted);background:var(--surface-2);border-bottom:1px solid var(--line)}
+.cv-info{flex:none;max-height:45%;overflow-y:auto;overscroll-behavior:contain;padding:10px 12px}
+#cardViewBox.cv-nof .cv-info{flex:1;max-height:none}
+.cv-state{font-size:14px;line-height:1.6;color:var(--body);margin-bottom:8px}
+.cv-state.err{color:var(--brick)}
+.cv-sub{font-size:12px;color:var(--muted);margin-bottom:6px}
+.cv-guess{font-size:12.5px;line-height:1.5;color:var(--warn-ink);background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:6px;padding:6px 10px;margin-bottom:8px}
+.cv-doc{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:8px}
+.cv-doc h3{margin:0 0 6px;font-size:15px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.cv-rows{width:100%;border-collapse:collapse;font-size:13px;line-height:1.5}
+.cv-rows th{width:7em;padding:3px 8px 3px 0;text-align:left;font-weight:500;color:var(--muted);vertical-align:top}
+.cv-rows td{padding:3px 0;color:var(--ink);overflow-wrap:anywhere}
+.cv-dnote{margin-top:6px;font-size:12.5px;line-height:1.5;color:var(--body)}
+.cv-cand{display:block;width:100%;margin-bottom:6px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font-family:inherit;font-size:14px;text-align:left;cursor:pointer}
+.cv-cand.on{border-color:var(--moss);background:var(--tint)}
+.cv-cand small{display:block;margin-top:2px;font-size:12px;color:var(--muted)}
+.cv-frame{flex:1;min-height:0;border-top:1px solid var(--line);background:var(--surface)}
+.cv-frame:empty{display:none}
+.cv-frame iframe{display:block;width:100%;height:100%;border:0}
 /* 用 Google 登入、Google 連動、排進行事曆（2026-12-08）：米紙底、苔綠主色、細邊框不用陰影；外框沿用 .ns-bar／.ns-in／.ns-sec */
 .g-or{display:flex;align-items:center;gap:8px;margin:14px 0 4px;font-size:12px;color:var(--muted)}
 .g-or::before,.g-or::after{content:'';flex:1;border-top:1px solid var(--line)}
@@ -1744,7 +1770,7 @@ body.ln-open{overflow:hidden}
     try { sessionStorage.setItem('yz_open', JSON.stringify({ cid: cid, at: Date.now() })); } catch (eOp) {}
     document.body.classList.add('view-thread'); if (!quiet) window.scrollTo(0, 0);
     var c0 = LIST.filter(function (x) { return x.contactId === cid; })[0];
-    if (!quiet) { document.getElementById('head').innerHTML = '<div class="hd"><b class="hd-name">' + esc(c0 ? c0.name : '') + '</b></div>'; ['dossier', 'pendBox', 'manualBox'].forEach(function (id) { document.getElementById(id).innerHTML = ''; }); if (QR.run && (QR.run.cid !== cid || !quiet)) qrAbort(); if (window.yzTd && yzTd.isOpen()) yzTd.hide(); drawFwdPend(); loadingBox('chat', '載入對話'); var hmO = document.getElementById('headMsg'); if (hmO) hmO.textContent = ''; objClose(); actClose(); TCS.bottom = true; tcCapSet(c0 || { contactId: cid }, 'idle'); }   // 交代那一行跟著換成這位的（不留上一位的取消鈕）；quiet 時標頭也不先清空：清了再畫回來整頁會跳一下
+    if (!quiet) { document.getElementById('head').innerHTML = '<div class="hd"><b class="hd-name">' + esc(c0 ? c0.name : '') + '</b></div>'; ['dossier', 'pendBox', 'manualBox'].forEach(function (id) { document.getElementById(id).innerHTML = ''; }); if (QR.run && (QR.run.cid !== cid || !quiet)) qrAbort(); if (window.yzTd && yzTd.isOpen()) yzTd.hide(); drawFwdPend(); loadingBox('chat', '載入對話'); var hmO = document.getElementById('headMsg'); if (hmO) hmO.textContent = ''; objClose(); actClose(); if (window.yzCv) yzCv.hide(); TCS.bottom = true; tcCapSet(c0 || { contactId: cid }, 'idle'); }   // 交代那一行跟著換成這位的（不留上一位的取消鈕）；quiet 時標頭也不先清空：清了再畫回來整頁會跳一下
     stat('讀取對話', true);
     var uq = unsureGet(cid).draft, apQ = uq && uq.mode === 'ap' && /^AP-\d+$/.test(String(uq.ap || '')) ? uq.ap : '';   // 有送出結果不明的稿：順便問後台那張稿的權威狀態（唯讀；舊版引擎不認這個欄位就照舊）
     api({ inbox: apQ ? { op: 'thread', contactId: cid, limit: 120, apId: apQ } : { op: 'thread', contactId: cid, limit: 120 } }).then(function (t) {
@@ -2375,7 +2401,8 @@ body.ln-open{overflow:hidden}
     chat.innerHTML = (t.messages || []).map(function (m, i) {
       var dayNow = String(m.ts || '').slice(0, 10), daySep = (/^\d{4}-\d\d-\d\d$/.test(dayNow) && dayNow !== dayPrev) ? '<div class="msg event day"><span>' + esc(dayLabel(dayNow)) + '</span></div>' : ''; if (daySep) dayPrev = dayNow;
       if (m.kind === 'event') return daySep + '<div class="msg event">' + esc(m.text) + '</div>';
-      var body = m.kind === 'card' ? '<span class="pill">卡片</span> ' + esc(m.text.replace('[卡片]', '').trim()) : esc(m.text);
+      var cvId = m.kind === 'card' && m.open && /^\d{1,18}$/.test(String(m.id == null ? '' : m.id)) ? String(m.id) : '';   /* 引擎判定對得回文件的卡片才帶 open（開關 settings.cardView.on；關＝不帶、畫面跟舊版一樣） */
+      var body = m.kind === 'card' ? '<span class="pill">卡片</span> ' + esc(m.text.replace('[卡片]', '').trim()) + (cvId ? ' <button type="button" class="btn link cardOpen" data-mid="' + cvId + '">看內容</button>' : '') : esc(m.text);
       if (m.kind === 'image' && m.img && STORAGE_OK.test(m.img)) body = '<a class="imgZoom" href="' + esc(m.img) + '" target="_blank"><img src="' + esc(m.img.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/') + '?width=600&resize=contain') + '" style="max-width:220px;border-radius:6px;display:block"></a>';
       else if (m.kind === 'image' && m.mediaId) body = '（照片）<button class="btn link photoLoad" data-mid="' + esc(m.mediaId) + '" data-i="' + i + '">載入照片</button>';
       var ours = m.side === 'out' || m.side === 'owner' || m.side === 'employee';
@@ -2384,7 +2411,7 @@ body.ln-open{overflow:hidden}
       var qid = /^\d+$/.test(String(m.id == null ? '' : m.id)) ? String(m.id) : '';   /* 沒有 id 的泡泡（舊快取）不給問 AI：後端要靠這個 id 找到那一則 */
       var askB = qid ? '<button type="button" class="q-btn oc-only askQ" data-mid="' + qid + '">問 AI</button>' : '';
       var actB = (qid || fwd) ? '<button type="button" class="msg-act" aria-label="這則的動作"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>' : '';
-      return daySep + '<div class="msg ' + look.cls + '" data-who="' + look.who + '"' + (qid ? ' data-mid="' + qid + '"' : '') + '><div class="who">' + look.label + '</div>' + body + '<div class="ts">' + esc(timeOnly(m.ts)) + fwd + askB + '</div>' + actB + '</div>';
+      return daySep + '<div class="msg ' + look.cls + '" data-who="' + look.who + '"' + (qid ? ' data-mid="' + qid + '"' : '') + '><div class="who">' + look.label + '</div>' + body + '<div class="ts">' + esc(timeOnly(m.ts)) + fwd + askB + (cvId ? '<button type="button" class="q-btn cardOpen" data-mid="' + cvId + '">看卡片內容</button>' : '') + '</div>' + actB + '</div>';
     }).join('') + (t.hostCards || []).filter(function (c) { return c && /^AP-\d+$/.test(String(c.apId || '')); }).map(function (c) {   /* 主系統針對這位開著的待辦卡（引擎開關 hostCards.on；關的時候後端不帶這個欄位） */
       return '<div class="msg event">系統已出卡 ' + esc(c.apId) + '：' + esc(String(c.title || '').slice(0, 80)) + '，等你核可　<a class="apc-link" target="_blank" rel="noopener" href="' + esc(apCenterUrl(c.apId)) + '">到核可中心處理</a></div>';
     }).join('');
@@ -3243,7 +3270,7 @@ body.ln-open{overflow:hidden}
       document.querySelectorAll('#findRes [data-find]').forEach(function (b) { b.onclick = function () { document.getElementById('findRes').innerHTML = ''; openThread(b.getAttribute('data-find')); }; });
     });
   };
-  document.getElementById('back').onclick = function () { qrAbort(); objClose(); actClose(); stashSave(); try { sessionStorage.removeItem('yz_open'); } catch (eBk) {} document.body.classList.remove('view-thread'); cur = null; THREAD = null; renderList(); window.scrollTo(0, 0); };
+  document.getElementById('back').onclick = function () { qrAbort(); objClose(); actClose(); if (window.yzCv) yzCv.hide(); stashSave(); try { sessionStorage.removeItem('yz_open'); } catch (eBk) {} document.body.classList.remove('view-thread'); cur = null; THREAD = null; renderList(); window.scrollTo(0, 0); };
   document.getElementById('reload').onclick = function () { refreshAll(true, ['dossier', 'pend', 'compose']); };   // 自己按的重新整理：三區都重畫，輸入照樣保留
   var BOOTED = false;
   function boot() { if (BOOTED) return; BOOTED = true; FWDLOG.who(); var startCid = INIT_CID || '';
@@ -3448,6 +3475,7 @@ body.ln-open{overflow:hidden}
   if (APP) APP.addListener('backButton', function () {
     var z = document.getElementById('imgZoomBox');
     if (z && z.classList.contains('on')) { history.back(); return; }
+    if (window.yzCv && yzCv.isOpen()) { history.back(); return; }
     if (window.yzNs && yzNs.isOpen()) { yzNs.close(); return; }
     if (window.yzHb && yzHb.isOpen()) { yzHb.close(); return; }
     if (window.yzLn && yzLn.isOpen()) { yzLn.close(); return; }
@@ -6332,6 +6360,101 @@ yzG.start();
   document.getElementById('imgZoomClose').onclick = closeZoom;
   document.getElementById('imgZoomPic').onclick = function (ev) { if (ev.target === this) closeZoom(); };
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeZoom(); });
+})();
+</script>
+
+<div id="cardViewBox" role="dialog" aria-label="卡片內容">
+  <div class="ns-bar"><button type="button" id="cvClose">關閉</button><h2 id="cvTitle">卡片內容</h2><a id="cvExt" class="cv-ext" target="_blank" rel="noopener noreferrer" hidden>另開</a><span class="ns-sp" id="cvSp"></span></div>
+  <div class="cv-note">顯示的是文件目前的版本。你在這裡查看不會算進客戶已讀。</div>
+  <div class="cv-info" id="cvInfo"></div>
+  <div class="cv-frame" id="cvFrame"></div>
+</div>
+<script>
+/* 對話裡點開我方卡片看內容：同一頁蓋彈層、手機返回只關彈層。內容只放記憶體，關掉就清；不另開客戶用的頁，不算客戶已讀 */
+(function () {
+  var box = document.getElementById('cardViewBox'), info = document.getElementById('cvInfo'), frameEl = document.getElementById('cvFrame');
+  var ttl = document.getElementById('cvTitle'), ext = document.getElementById('cvExt'), sp = document.getElementById('cvSp');
+  var S = { open: false, pushed: false, seq: 0, cid: '', mid: '', opened: null, pick: -1, timer: null };
+  var MORE = { quotes: ['../admin/quotes/', '到報價單總覽'], contracts: ['../admin/docs/', '到押金與合約'], proposals: ['../admin/proposals/', '到提案紀錄'], care: ['../admin/care/', '到養護總覽'] };
+  var BAD_Q = /^(h|hash|code|cid|t|s|token|sig|key)$|hash|token|sig|key|code/i;
+  function str(v, n) { v = v == null ? '' : String(v); return v.length > n ? v.slice(0, n) + '…' : v; }
+  function sameOk(u) {
+    try { var x = new URL(String(u || ''), location.href); if (x.origin !== location.origin || x.username || x.password || x.hash) return ''; var bad = false; x.searchParams.forEach(function (v, k) { if (BAD_Q.test(k)) bad = true; }); return bad ? '' : x.href; } catch (e) { return ''; }
+  }
+  function frameUrl(u) { return u ? sameOk(u) : ''; }
+  function extUrl(u) { if (!u) return ''; return sameOk(u) || (window.yzG && yzG.gUrl ? yzG.gUrl(u, 'file') : ''); }
+  function setExt(u) { var x = extUrl(u); if (x) { ext.href = x; ext.hidden = false; sp.style.display = 'none'; } else { ext.removeAttribute('href'); ext.hidden = true; sp.style.display = ''; } }
+  function clearFrame() { var f = frameEl.querySelector('iframe'); if (f) f.removeAttribute('src'); frameEl.innerHTML = ''; box.classList.add('cv-nof'); }
+  function setFrame(u) {
+    clearFrame(); var x = frameUrl(u); if (!x) return;
+    var f = document.createElement('iframe'); f.setAttribute('referrerpolicy', 'no-referrer'); f.setAttribute('title', '文件預覽'); f.src = x;
+    frameEl.appendChild(f); box.classList.remove('cv-nof');
+  }
+  function retryBtn() { return ' <button type="button" class="btn ghost small" id="cvRetry">重試</button>'; }
+  function showFail(t) { clearFrame(); setExt(''); info.innerHTML = '<div class="cv-state err">' + esc(t) + retryBtn() + '</div>'; }
+  function docHtml(d) {
+    var rows = (Array.isArray(d.rows) ? d.rows : []).slice(0, 12).map(function (r) { return '<tr><th>' + esc(str(r && r.k, 40)) + '</th><td>' + esc(str(r && r.v, 200)) + '</td></tr>'; }).join('');
+    return '<div class="cv-doc">' + (d.title ? '<h3>' + esc(str(d.title, 80)) + '</h3>' : '') + (rows ? '<table class="cv-rows">' + rows + '</table>' : '') + (d.note ? '<div class="cv-dnote">' + esc(str(d.note, 200)) + '</div>' : '') + '</div>';
+  }
+  function draw() {
+    var o = S.opened, docs = (Array.isArray(o.docs) ? o.docs : []).filter(function (d) { return d && typeof d === 'object'; }).slice(0, 6);
+    ttl.textContent = str(o.label, 30) || '卡片內容';
+    var h = o.sentAt ? '<div class="cv-sub">送出時間 ' + esc(str(o.sentAt, 20)) + '</div>' : '';
+    if (o.state === 'many' && docs.length) {
+      h += '<div class="cv-guess">' + (o.guessed ? '系統依客戶與日期推測，可能是這幾份' : '系統分不出是哪一份，可能是這幾份') + '</div>';
+      h += docs.map(function (d, i) { var sub = (Array.isArray(d.rows) ? d.rows : []).slice(0, 2).map(function (r) { return str(r && r.k, 40) + '：' + str(r && r.v, 60); }).join('　'); return '<button type="button" class="cv-cand' + (i === S.pick ? ' on' : '') + '" data-i="' + i + '">' + esc(str(d.title, 80) || ('第 ' + (i + 1) + ' 份')) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</button>'; }).join('');
+      var dp = docs[S.pick]; info.innerHTML = h + (dp ? docHtml(dp) : '');
+      if (dp) { setFrame(dp.frame); setExt(dp.ext); } else { clearFrame(); setExt(''); }
+      return;
+    }
+    if (o.state === 'ok' && docs.length) {
+      if (o.guessed) h += '<div class="cv-guess">系統依客戶與日期推測，可能是這一份</div>';
+      info.innerHTML = h + docHtml(docs[0]); setFrame(docs[0].frame); setExt(docs[0].ext); return;
+    }
+    var mo = Object.prototype.hasOwnProperty.call(MORE, o.more) ? MORE[o.more] : null;
+    info.innerHTML = h + '<div class="cv-state">' + esc(str(o.say, 200) || '目前對不到這張卡的文件') + '</div>' + (mo ? '<a class="btn ghost small cv-more" target="_blank" rel="noopener" href="' + esc(new URL(mo[0], location.href).pathname) + '">' + esc(mo[1]) + '</a>' : '');
+    clearFrame(); setExt('');
+  }
+  function load() {
+    var my = ++S.seq; clearTimeout(S.timer);
+    clearFrame(); setExt(''); ttl.textContent = '卡片內容'; S.opened = null; S.pick = -1;
+    info.innerHTML = '<div class="cv-state"><span class="spin"></span>讀取中</div>';
+    S.timer = setTimeout(function () { if (my !== S.seq || !S.open) return; S.seq++; showFail('讀取太久，請再試一次'); }, 12000);
+    api({ inbox: { op: 'thread', contactId: S.cid, limit: 1, open: S.mid } }, true).then(function (d) {
+      if (my !== S.seq || !S.open || cur !== S.cid) return; clearTimeout(S.timer);
+      if (!d || d.ok !== true || !d.opened || typeof d.opened !== 'object') { showFail('現在讀不到，請稍後再試'); return; }   // 舊版引擎不認 open，會回整串對話：也當讀不到
+      S.opened = d.opened; draw();
+    }).catch(function (e) {
+      if (my !== S.seq || !S.open) return; clearTimeout(S.timer);
+      if (/連線已失效|請先進入/.test(String((e && e.message) || ''))) { close(); return; }   // 登入過期：照現有規則回登入畫面
+      showFail('現在讀不到，請稍後再試');
+    });
+  }
+  function openCv(mid) {
+    if (!/^\d{1,18}$/.test(String(mid || '')) || !cur) return;
+    S.cid = cur; S.mid = String(mid);
+    if (!S.open) { S.open = true; box.classList.add('on'); try { history.pushState({ cardView: 1 }, ''); S.pushed = true; } catch (e) { S.pushed = false; } }
+    load();
+  }
+  function hide() {
+    S.seq++; clearTimeout(S.timer); S.open = false; S.pushed = false; S.opened = null; S.pick = -1;
+    box.classList.remove('on'); clearFrame(); setExt(''); info.innerHTML = ''; ttl.textContent = '卡片內容';
+  }
+  function close() { if (!S.open) return; if (S.pushed) { S.pushed = false; try { history.back(); return; } catch (e) {} } hide(); }
+  function isOpen() { return S.open; }
+  window.addEventListener('popstate', function () { if (S.open) { S.pushed = false; hide(); } });
+  window.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && S.open) { ev.stopPropagation(); close(); } }, true);
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('.cardOpen') : null; if (!b) return;
+    ev.preventDefault(); openCv(b.getAttribute('data-mid'));
+  });
+  info.addEventListener('click', function (ev) {
+    var t = ev.target && ev.target.closest ? ev.target : null; if (!t) return;
+    if (t.closest('#cvRetry')) { if (S.open && cur === S.cid) load(); return; }
+    var c = t.closest('.cv-cand'); if (c && S.opened) { S.pick = Number(c.getAttribute('data-i')); draw(); }
+  });
+  document.getElementById('cvClose').onclick = close;
+  window.yzCv = { isOpen: isOpen, hide: hide };
 })();
 </script>
 <script>
