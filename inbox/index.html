@@ -5457,7 +5457,7 @@ var yzG = (function () {
     return (o && o.gp === gp && /^[A-Za-z0-9_-]{43}$/.test(String(o.v || '')) && Date.now() - Number(o.at || 0) < 15 * 60000) ? String(o.v) : '';
   }
   // 後端回的網址只放行固定的 Google 主機：授權＝accounts.google.com、加入日曆＝calendar.google.com、事件連結＝www.google.com 或 calendar.google.com；不符合一律當成沒拿到
-  var HOSTS = { auth: ['accounts.google.com'], add: ['calendar.google.com'], event: ['www.google.com', 'calendar.google.com'] };
+  var HOSTS = { auth: ['accounts.google.com'], add: ['calendar.google.com'], event: ['www.google.com', 'calendar.google.com'], file: ['drive.google.com'] };
   function gUrl(u, kind) { try { var x = new URL(String(u || '')); return x.protocol === 'https:' && !x.username && !x.password && !x.port && (HOSTS[kind] || []).indexOf(x.hostname) >= 0 ? x.href : ''; } catch (e) { return ''; } }
   function go(u) { location.href = u; }   // 同一個分頁前往：sessionStorage 在同分頁跳轉後還在
   function copyRow(id) {
