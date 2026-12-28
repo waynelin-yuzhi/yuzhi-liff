@@ -2401,7 +2401,7 @@ body.ln-open{overflow:hidden}
     chat.innerHTML = (t.messages || []).map(function (m, i) {
       var dayNow = String(m.ts || '').slice(0, 10), daySep = (/^\d{4}-\d\d-\d\d$/.test(dayNow) && dayNow !== dayPrev) ? '<div class="msg event day"><span>' + esc(dayLabel(dayNow)) + '</span></div>' : ''; if (daySep) dayPrev = dayNow;
       if (m.kind === 'event') return daySep + '<div class="msg event">' + esc(m.text) + '</div>';
-      var cvId = m.kind === 'card' && m.open && /^\d{1,18}$/.test(String(m.id == null ? '' : m.id)) ? String(m.id) : '';   /* 引擎判定對得回文件的卡片才帶 open（開關 settings.cardView.on；關＝不帶、畫面跟舊版一樣） */
+      var cvId = m.kind === 'card' && m.open && /^\d{1,18}$/.test(String(m.id == null ? '' : m.id)) ? String(m.id) : '';   /* 引擎判定對得回文件的卡片才帶 open（後台這項功能沒打開時不帶，畫面跟舊版一樣） */
       var body = m.kind === 'card' ? '<span class="pill">卡片</span> ' + esc(m.text.replace('[卡片]', '').trim()) + (cvId ? ' <button type="button" class="btn link cardOpen" data-mid="' + cvId + '">看內容</button>' : '') : esc(m.text);
       if (m.kind === 'image' && m.img && STORAGE_OK.test(m.img)) body = '<a class="imgZoom" href="' + esc(m.img) + '" target="_blank"><img src="' + esc(m.img.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/') + '?width=600&resize=contain') + '" style="max-width:220px;border-radius:6px;display:block"></a>';
       else if (m.kind === 'image' && m.mediaId) body = '（照片）<button class="btn link photoLoad" data-mid="' + esc(m.mediaId) + '" data-i="' + i + '">載入照片</button>';
@@ -6376,13 +6376,23 @@ yzG.start();
   var ttl = document.getElementById('cvTitle'), ext = document.getElementById('cvExt'), sp = document.getElementById('cvSp');
   var S = { open: false, pushed: false, seq: 0, cid: '', mid: '', opened: null, pick: -1, timer: null };
   var MORE = { quotes: ['../admin/quotes/', '到報價單總覽'], contracts: ['../admin/docs/', '到押金與合約'], proposals: ['../admin/proposals/', '到提案紀錄'], care: ['../admin/care/', '到養護總覽'] };
-  var BAD_Q = /^(h|hash|code|cid|t|s|token|sig|key)$|hash|token|sig|key|code/i;
+  var DOC_PAGE = new URL('../doc-view.html', location.href).pathname;   // 只准內嵌站上的文件檢視頁：它只吃 id 與 k、不回報任何後台
+  var FILE_ID = /^[A-Za-z0-9_-]{10,100}$/, K_VAL = /^[A-Za-z0-9]{1,20}$/;
   function str(v, n) { v = v == null ? '' : String(v); return v.length > n ? v.slice(0, n) + '…' : v; }
-  function sameOk(u) {
-    try { var x = new URL(String(u || ''), location.href); if (x.origin !== location.origin || x.username || x.password || x.hash) return ''; var bad = false; x.searchParams.forEach(function (v, k) { if (BAD_Q.test(k)) bad = true; }); return bad ? '' : x.href; } catch (e) { return ''; }
+  function frameUrl(u) {
+    var s = typeof u === 'string' ? u : ''; if (!s || s.indexOf('#') >= 0) return '';
+    try {
+      var x = new URL(s);   // 不給基底：相對字串直接丟錯、不收
+      if (x.protocol !== 'https:' || x.origin !== location.origin || x.username || x.password || x.hash || x.pathname !== DOC_PAGE) return '';
+      var seen = {}, good = true;
+      x.searchParams.forEach(function (v, k) { if (seen[k] || !(k === 'id' ? FILE_ID.test(v) : k === 'k' ? K_VAL.test(v) : false)) good = false; seen[k] = 1; });
+      return good && seen.id ? x.href : '';
+    } catch (e) { return ''; }
   }
-  function frameUrl(u) { return u ? sameOk(u) : ''; }
-  function extUrl(u) { if (!u) return ''; return sameOk(u) || (window.yzG && yzG.gUrl ? yzG.gUrl(u, 'file') : ''); }
+  function extUrl(u) {
+    var g = typeof u === 'string' && u.indexOf('#') < 0 && window.yzG && yzG.gUrl ? yzG.gUrl(u, 'file') : ''; if (!g) return '';
+    try { var x = new URL(g); return !x.search && !x.hash && /^\/file\/d\/[A-Za-z0-9_-]{10,100}\/(view|preview)$/.test(x.pathname) ? x.href : ''; } catch (e) { return ''; }
+  }
   function setExt(u) { var x = extUrl(u); if (x) { ext.href = x; ext.hidden = false; sp.style.display = 'none'; } else { ext.removeAttribute('href'); ext.hidden = true; sp.style.display = ''; } }
   function clearFrame() { var f = frameEl.querySelector('iframe'); if (f) f.removeAttribute('src'); frameEl.innerHTML = ''; box.classList.add('cv-nof'); }
   function setFrame(u) {
@@ -6390,6 +6400,7 @@ yzG.start();
     var f = document.createElement('iframe'); f.setAttribute('referrerpolicy', 'no-referrer'); f.setAttribute('title', '文件預覽'); f.src = x;
     frameEl.appendChild(f); box.classList.remove('cv-nof');
   }
+  function sayLine(v, own) { var t = str(v, 200), n = function (x) { return String(x).replace(/[。.\s]+$/, ''); }; return t && n(t) !== n(own) ? '<div class="cv-state">' + esc(t) + '</div>' : ''; }
   function retryBtn() { return ' <button type="button" class="btn ghost small" id="cvRetry">重試</button>'; }
   function showFail(t) { clearFrame(); setExt(''); info.innerHTML = '<div class="cv-state err">' + esc(t) + retryBtn() + '</div>'; }
   function docHtml(d) {
@@ -6401,7 +6412,8 @@ yzG.start();
     ttl.textContent = str(o.label, 30) || '卡片內容';
     var h = o.sentAt ? '<div class="cv-sub">送出時間 ' + esc(str(o.sentAt, 20)) + '</div>' : '';
     if (o.state === 'many' && docs.length) {
-      h += '<div class="cv-guess">' + (o.guessed ? '系統依客戶與日期推測，可能是這幾份' : '系統分不出是哪一份，可能是這幾份') + '</div>';
+      var gl = o.guessed ? '系統依客戶與日期推測，可能是這幾份' : '系統分不出是哪一份，可能是這幾份';
+      h += '<div class="cv-guess">' + gl + '</div>' + sayLine(o.say, gl);   // 引擎用 say 補充，例如超過 6 份只列最近 6 份
       h += docs.map(function (d, i) { var sub = (Array.isArray(d.rows) ? d.rows : []).slice(0, 2).map(function (r) { return str(r && r.k, 40) + '：' + str(r && r.v, 60); }).join('　'); return '<button type="button" class="cv-cand' + (i === S.pick ? ' on' : '') + '" data-i="' + i + '">' + esc(str(d.title, 80) || ('第 ' + (i + 1) + ' 份')) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</button>'; }).join('');
       var dp = docs[S.pick]; info.innerHTML = h + (dp ? docHtml(dp) : '');
       if (dp) { setFrame(dp.frame); setExt(dp.ext); } else { clearFrame(); setExt(''); }
@@ -6409,6 +6421,7 @@ yzG.start();
     }
     if (o.state === 'ok' && docs.length) {
       if (o.guessed) h += '<div class="cv-guess">系統依客戶與日期推測，可能是這一份</div>';
+      h += sayLine(o.say, '');
       info.innerHTML = h + docHtml(docs[0]); setFrame(docs[0].frame); setExt(docs[0].ext); return;
     }
     var mo = Object.prototype.hasOwnProperty.call(MORE, o.more) ? MORE[o.more] : null;

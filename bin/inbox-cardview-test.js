@@ -27,6 +27,13 @@ ok(/var HOSTS = \{[^}]*file: \['drive\.google\.com'\]/.test(html), 'Google 主�
 ok(!/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u.test(cvJs), '彈層腳本沒有 emoji');
 const cvCss = (html.match(/^#cardViewBox[^\n]*$|^\.cv-[^\n]*$/gm) || []).join('\n');
 ok(cvCss.length > 0 && !/box-shadow|--shadow/.test(cvCss), '彈層樣式沒有陰影');
+ok(!/settings\.cardView/.test(html), '頁面裡沒有後台設定鍵名');
+{
+  let dv = ''; try { dv = fs.readFileSync(path.join(__dirname, '..', 'doc-view.html'), 'utf8'); } catch (e) {}
+  const dvJs = [...dv.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
+  const keys = [...new Set((dvJs.match(/qs\.get\('([^']+)'\)/g) || []).map((x) => x.slice(8, -2)))].sort().join();
+  ok(!!dv && !/<script[^>]*\bsrc=/.test(dv) && keys === 'id,k' && !/fetch|XMLHttpRequest|sendBeacon|script\.run|WebSocket|navigator\.|document\.cookie|localStorage|sessionStorage/.test(dvJs), '文件檢視頁在站台根目錄、只吃 id 與 k、沒有任何回報後台的呼叫（' + keys + '）');
+}
 if (baseHtml) {
   const lits = (h) => new Set(h.match(/https?:\/\/[^'"\s)<>]+/g) || []);
   const hostStr = (h) => new Set(h.match(/'[a-z0-9-]+(\.[a-z0-9-]+)+\.(com|net|io|co|tw|app|dev|test)'/g) || []);
@@ -177,19 +184,62 @@ const SB = `window.supabase = { createClient: function () { var ses = { access_t
     ok(s.frames === 0, '帶帳密的 frame 不產生 iframe');
     s = await run(one({ title: 'x', rows: [], frame: 'javascript:alert(1)', ext: 'javascript:alert(1)' }));
     ok(s.frames === 0 && s.ext === null, 'javascript: 網址兩種都不用');
+    s = await run(one({ title: 'x', rows: [], frame: '/doc-view.html?id=' + FID }));
+    ok(s.frames === 0, '相對字串的 frame 不產生 iframe');
+    s = await run(one({ title: 'x', rows: [], frame: '../doc-view.html?id=' + FID }));
+    ok(s.frames === 0, '相對路徑（../）的 frame 不產生 iframe');
+    s = await run(one({ title: 'x', rows: [], frame: 'blob:' + ORIGIN + '/0b0b0b0b-0000-0000-0000-000000000000' }));
+    ok(s.frames === 0, 'blob: 網址不產生 iframe');
+    s = await run(one({ title: 'x', rows: [], frame: ORIGIN + '/pdf-view.html?u=' + encodeURIComponent('https://evil.test/x.pdf') }));
+    ok(s.frames === 0, '同網域 pdf-view 帶外部網址不產生 iframe');
+    s = await run(one({ title: 'x', rows: [], frame: PAGE }));
+    ok(s.frames === 0, '同網域收件匣頁不產生 iframe');
+    s = await run(one({ title: 'x', rows: [], frame: ORIGIN + '/inbox/doc-view.html?id=' + FID }));
+    ok(s.frames === 0, '別的資料夾裡同名的 doc-view 不產生 iframe');
+    s = await run(one({ title: 'x', rows: [], frame: FRAME + '&x=1' }));
+    ok(s.frames === 0, '多一個不在白名單的參數不產生 iframe');
+    s = await run(one({ title: 'x', rows: [], frame: FRAME + '&id=' + FID2 }));
+    ok(s.frames === 0, 'id 出現兩次不產生 iframe');
+    s = await run(one({ title: 'x', rows: [], frame: ORIGIN + '/doc-view.html?id=abc' }));
+    ok(s.frames === 0, 'id 太短不產生 iframe');
+    s = await run(one({ title: 'x', rows: [], frame: ORIGIN + '/doc-view.html?k=word' }));
+    ok(s.frames === 0, '沒有 id 不產生 iframe');
+    s = await run(one({ title: 'x', rows: [], frame: FRAME + '#x' }));
+    ok(s.frames === 0, '帶 # 不產生 iframe');
+    s = await run(one({ title: 'x', rows: [], frame: 'http://example.test/doc-view.html?id=' + FID }));
+    ok(s.frames === 0, 'http 不產生 iframe');
+    s = await run(one({ title: 'x', rows: [], frame: FRAME + '&k=word' }));
+    ok(s.frames === 1 && s.frame === FRAME + '&k=word', 'doc-view 加合法 id 與 k 可內嵌（' + s.frame + '）');
+    s = await run(one({ title: 'x', rows: [], frame: FRAME + '&k=bad-value!' }));
+    ok(s.frames === 0, 'k 不是短英數字不產生 iframe');
+    s = await run(one({ title: 'x', rows: [], ext: FRAME }));
+    ok(s.ext === null, '同網域網址不給另開');
+    s = await run(one({ title: 'x', rows: [], ext: 'https://drive.google.com/file/d/' + FID + '/preview' }));
+    ok(s.ext === 'https://drive.google.com/file/d/' + FID + '/preview', '雲端硬碟 /preview 可另開');
+    s = await run(one({ title: 'x', rows: [], ext: EXT + '?usp=sharing' }));
+    ok(s.ext === null, '雲端硬碟網址帶查詢參數不給另開');
+    s = await run(one({ title: 'x', rows: [], ext: 'https://drive.google.com/drive/folders/' + FID }));
+    ok(s.ext === null, '雲端硬碟不是 /file/d/編號/view 的路徑不給另開');
+    s = await run(one({ title: 'x', rows: [], ext: 'https://drive.google.com/file/d/' + FID + '/edit' }));
+    ok(s.ext === null, '雲端硬碟 /edit 不給另開');
     s = await run(one({ title: '發票', rows: [{ k: '抬頭', v: '測試公司' }], ext: EXT }, { guessed: true }));
     ok(s.frames === 0 && s.ext === EXT && /系統依客戶與日期推測/.test(s.text), '只有 ext：沒有內嵌、有另開、推測有標明');
 
-    OPEN = () => ({ body: { ok: true, opened: { id: '201', state: 'many', label: '養護報告', sentAt: '', guessed: true, say: '', more: '', docs: [
+    OPEN = () => ({ body: { ok: true, opened: { id: '201', state: 'many', label: '養護報告', sentAt: '', guessed: true, say: '超過 6 份，只列最近 6 份', more: '', docs: [
       { title: '甲案場 2026-11', rows: [{ k: '案場', v: '甲' }, { k: '年月', v: '2026-11' }, { k: '狀態', v: '已送' }], frame: FRAME },
       { title: '乙案場 2026-11', rows: [{ k: '案場', v: '乙' }, { k: '年月', v: '2026-11' }], frame: FRAME2 }] } } });
     await clickOpen(P); s = await st(P);
+    ok(/超過 6 份，只列最近 6 份/.test(s.text), 'many：say 不是空的會顯示出來');
     ok(s.cands === 2 && s.frames === 0 && /可能是這幾份/.test(s.text) && /甲案場 2026-11/.test(s.text) && /案場：乙/.test(s.text), 'many：先列候選（標題加前兩欄）、沒點之前不載任何 iframe');
     await P.page.evaluate(() => document.querySelectorAll('#cardViewBox .cv-cand')[1].click()); await P.page.waitForTimeout(250);
     s = await st(P);
     ok(s.frame === FRAME2 && s.frames === 1, 'many：點第二份才載第二份');
     await P.page.keyboard.press('Escape'); await P.page.waitForTimeout(250);
 
+    s = await run(() => ({ body: { ok: true, opened: { id: '201', state: 'many', label: '養護報告', sentAt: '', guessed: true, say: '系統依客戶與日期推測，可能是這幾份。', more: '', docs: [{ title: 'a', rows: [], frame: FRAME }, { title: 'b', rows: [], frame: FRAME2 }] } } }));
+    ok((s.text.match(/系統依客戶與日期推測，可能是這幾份/g) || []).length === 1, 'many：say 跟畫面那行一樣時不重複顯示');
+    s = await run(one({ title: 'x', rows: [], frame: FRAME }, { say: '結果可能不完整，請到後台清單確認。' }));
+    ok(/結果可能不完整/.test(s.text) && s.frames === 1, 'ok：say 不是空的也會顯示');
     s = await run(() => ({ body: { ok: true, opened: { id: '201', state: 'none', label: '報價單', sentAt: '', guessed: false, say: '目前對不到這張卡的文件', more: 'quotes', docs: [] } } }));
     ok(/目前對不到這張卡的文件/.test(s.text) && s.more === '/admin/quotes/' && s.frames === 0, 'none：顯示 say 與去後台清單的按鈕（' + s.more + '）');
     s = await run(() => ({ body: { ok: true, opened: { id: '201', state: 'none', label: '', sentAt: '', guessed: false, say: '', more: 'https://evil.test/', docs: [] } } }));
