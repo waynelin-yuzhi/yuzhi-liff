@@ -30,6 +30,7 @@ button.del{color:#B85A3D;border-color:#B85A3D}
 .box h2{font-size:14px;margin:0 0 8px}
 .panel{position:sticky;bottom:0;z-index:15;box-shadow:0 -1px 0 #CFC7B8;max-height:46vh;overflow-y:auto}
 .ph{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.ph h2{margin:0}.ph button{min-height:36px}
+.sw button{width:38px;padding:0}.sw button.cur{outline:3px solid #1F6FEB;outline-offset:1px}.sw>button:last-child:not([aria-label]){width:auto;padding:0 12px}.own input{width:44px;height:40px;padding:0;border:1px solid #CFC7B8;background:none}
 .row{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 .row+.row{margin-top:8px}
 .row label{display:flex;align-items:center;gap:5px}
@@ -44,7 +45,7 @@ button.del{color:#B85A3D;border-color:#B85A3D}
 .plan svg{display:block;width:100%;max-width:560px;max-height:78vh;margin:0 auto;touch-action:none;user-select:none;-webkit-user-select:none}
 .note{font-size:13px;color:#4F6147;padding-top:6px}.note.bad{color:#B85A3D}
 .full{padding:60px 20px;text-align:center;color:#5A5750}
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1B1A17;color:#fff;padding:10px 16px;border-radius:2px;z-index:60;max-width:90vw}
+.toast{position:fixed;left:50%;top:62px;pointer-events:none;transform:translateX(-50%);background:#1B1A17;color:#fff;padding:10px 16px;border-radius:2px;z-index:60;max-width:90vw}
 .toast.bad{background:#B85A3D}
 [hidden]{display:none!important}
 @media (min-width:1000px){.lay{display:grid;grid-template-columns:minmax(0,1fr) 380px;align-items:start}.stage{position:sticky;top:54px}}
@@ -53,6 +54,6 @@ button.del{color:#B85A3D;border-color:#B85A3D}
 <body>
 <div class="top"><h1>佈置白板</h1><span class="st" id="st">載入中</span><button type="button" id="undo" disabled>復原</button><button type="button" class="main" id="save" disabled>存檔</button></div>
 <div id="app" class="full">載入中</div>
-<script src="stage.js?v=2"></script>
+<script src="stage.js?v=3"></script>
 </body>
 </html>
