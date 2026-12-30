@@ -57,7 +57,7 @@ const KINDS = {
 // 盆高（公分），跟出正式圖的模型一致
 const POTH = { strel: 36, palm: 34, varmon: 30, monstera: 30, bigmac: 28, glori: 28, mamei: 24, dieff: 20, aglao: 20, fern: 22, aspar: 18 };
 const POTS = { jute: '麻布袋', black: '黑色套盆', ecopot: 'Ecopots', white: '白瓷盆', rattanpot: '藤籃' };
-const COLORS = ['#EFD3A2', '#C99A66', '#96694A', '#F4F1EA', '#CFCBC3', '#9E9285', '#5C5B59', '#2E2E30', '#B4623F', '#5F6E58', '#E3B94F', '#3F5568'];
+const COLORS = ['#EFD3A2', '#C99A66', '#96694A', '#F4F1EA', '#CFCBC3', '#9E9285', '#5C5B59', '#2E2E30', '#ED6F20', '#B4623F', '#1F5F3A', '#5F6E58', '#E3B94F', '#3F5568'];
 const TONES = { light: ['淺木色', '#EFD3A2'], mid: ['中木色', '#C99A66'], dark: ['深木色', '#96694A'], grey: ['淺暖灰', '#CBBCA5'], grey2: ['暖灰', '#B6A68E'] };
 const DEMO = [
   { id: 'b1', type: 'board', x: 30, y: 276, note: 'grey', plant: { name: '木板', form: 'N', w: 40, h: 165 } }, { id: 'p1', type: 'strel', x: 148, y: 240 },
