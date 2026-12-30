@@ -8,7 +8,8 @@
 <title>佈置白板 ｜ 植間設計</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;background:#F2EDE3;color:#1B1A17;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-size:15px;-webkit-text-size-adjust:100%;overflow-x:hidden}
+html,body{margin:0;background:#F2EDE3;color:#1B1A17;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-size:15px;-webkit-text-size-adjust:100%}
+body{overflow-x:clip}
 button,input,select{font:inherit;color:inherit}
 button{background:#fff;border:1px solid #CFC7B8;border-radius:2px;min-height:42px;padding:0 13px;cursor:pointer;touch-action:manipulation;white-space:nowrap}
 button:disabled{opacity:.45}
@@ -21,12 +22,14 @@ button.del{color:#B85A3D;border-color:#B85A3D}
 .top .st.dirty{color:#FBE3B8}
 .top button{background:transparent;border-color:rgba(255,255,255,.7);color:#fff;min-height:38px;padding:0 11px}
 .top button.main{background:#F2EDE3;color:#4F6147;font-weight:600}
-.stage{position:relative;background:#fff}
+.stage{position:relative;background:#fff;width:100%;max-width:max(300px,calc((100vh - 60px) * 1.69));margin:0 auto}
 .stage svg{display:block;width:100%;touch-action:none;user-select:none;-webkit-user-select:none}
 .tools{padding:8px 8px 0}
 .tip{position:absolute;left:8px;top:8px;background:rgba(27,26,23,.78);color:#fff;font-size:13px;padding:6px 10px;border-radius:2px;pointer-events:none}
 .box{background:#fff;border:1px solid #DDD5C6;margin:8px;padding:10px}
 .box h2{font-size:14px;margin:0 0 8px}
+.panel{position:sticky;bottom:0;z-index:15;box-shadow:0 -1px 0 #CFC7B8;max-height:46vh;overflow-y:auto}
+.ph{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.ph h2{margin:0}.ph button{min-height:36px}
 .row{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 .row+.row{margin-top:8px}
 .row label{display:flex;align-items:center;gap:5px}
@@ -38,6 +41,8 @@ button.del{color:#B85A3D;border-color:#B85A3D}
 .scroll button{flex:0 0 auto}
 .add button{height:86px;width:84px;padding:4px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;font-size:13px;white-space:normal;line-height:1.2}
 .add img{height:50px;max-width:74px;object-fit:contain;margin-bottom:4px;pointer-events:none}
+.plan svg{display:block;width:100%;max-width:560px;max-height:78vh;margin:0 auto;touch-action:none;user-select:none;-webkit-user-select:none}
+.note{font-size:13px;color:#4F6147;padding-top:6px}.note.bad{color:#B85A3D}
 .full{padding:60px 20px;text-align:center;color:#5A5750}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1B1A17;color:#fff;padding:10px 16px;border-radius:2px;z-index:60;max-width:90vw}
 .toast.bad{background:#B85A3D}
@@ -48,6 +53,6 @@ button.del{color:#B85A3D;border-color:#B85A3D}
 <body>
 <div class="top"><h1>佈置白板</h1><span class="st" id="st">載入中</span><button type="button" id="undo" disabled>復原</button><button type="button" class="main" id="save" disabled>存檔</button></div>
 <div id="app" class="full">載入中</div>
-<script src="stage.js?v=1"></script>
+<script src="stage.js?v=2"></script>
 </body>
 </html>
