@@ -1,4 +1,4 @@
-// 佈置白板：正面圖上拖木板與植物、增刪、改大小、圈起來寫字。資料與盆位調整頁同一套（盆資料清單），開法 stage.html?h=通行碼；沒帶通行碼＝示範模式（只存在這台裝置）
+// 佈置白板：正面圖上拖木板與植物、增刪、改大小、圈起來寫字。資料與盆位調整頁同一套（盆資料清單），開法 stage.html#h=通行碼；沒帶通行碼＝示範模式（只存在這台裝置）
 const GW = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api';
 const NS = 'http://www.w3.org/2000/svg';
 const $ = id => document.getElementById(id);
@@ -232,7 +232,7 @@ function loadImg(k) {
   return new Promise((ok, no) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'), w = 160, h = Math.max(1, Math.round(160 * i.naturalHeight / i.naturalWidth)); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0, w, h); S.img[k] = { w, h, d: x.getImageData(0, 0, w, h).data }; ok(); }; i.onerror = () => no(new Error('img')); i.src = 'stage-img/' + k + '.webp'; });
 }
 (async function () {
-  S.h = new URLSearchParams(location.search).get('h') || '';
+  S.h = new URLSearchParams(location.hash.slice(1)).get('h') || '';   // 通行碼放 # 後面：不會送到網站主機、不進存取紀錄；留在網址列，重新整理才開得回來
   try {
     S.meta = await (await fetch('stage-img/meta.json', { cache: 'no-store' })).json();
     let items;
