@@ -2,6 +2,7 @@
 const GW = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api';
 const NS = 'http://www.w3.org/2000/svg';
 const $ = id => document.getElementById(id);
+const IMG_V = '?v=5';   // 換過圖就加一號，手機才不會拿到舊圖
 // 相機要跟出正式圖的模型一致，這裡看到的位置才會等於正式圖的位置（單位公分，原點在地塊左前角）
 const CAM = { eye: [150, -560, 140], target: [150, 150, 118], fov: 36.5, w: 1950, h: 2600, ox: 52, oy: 926, vw: 1846, vh: 1092 };
 let SP = { w: 300, d: 300 }, FY = 1, FZ = 0, D0 = 1;   // SP＝場地寬深，存在每張白板裡（scene.space），沒寫就是 3×3 公尺
@@ -16,17 +17,17 @@ function proj(x, y, z) {
   const d = depth(y, z), u = (z - CAM.eye[2]) * FY - (y - CAM.eye[1]) * FZ;
   return [CAM.w / 2 + F * (x - CAM.eye[0]) / d - CAM.ox, CAM.h / 2 - F * u / d - CAM.oy];
 }
-// 附加設定都存在 note，用分號隔開：z30＝離地 30、b2＝澎度 2、f＝左右翻面、p:ecopot＝盆器、#5F6E58＝顏色、light＝木板木色。斜放存在 rot
+// 附加設定都存在 note，用分號隔開：z30＝離地 30、b2＝澎度 2、f＝左右翻面、t8／t-15＝往前傾 8 度／往後傾 15 度、p:ecopot＝盆器、#5F6E58＝顏色、light＝木板木色。斜放存在 rot
 const OPT = new Map();
 function opt(it) {
   const k = it.note || ''; if (OPT.has(k)) return OPT.get(k);
-  const o = { z: 0, b: 1, f: false, p: 'jute', c: '', tone: '' };
-  k.split(';').forEach(t => { let m; if ((m = /^z(\d{1,3})$/.exec(t))) o.z = Number(m[1]); else if ((m = /^b([123])$/.exec(t))) o.b = Number(m[1]); else if (t === 'f') o.f = true; else if (t.slice(0, 2) === 'p:' && POTS[t.slice(2)]) o.p = t.slice(2); else if (/^#[0-9a-f]{6}$/i.test(t)) o.c = t; else if (TONES[t]) o.tone = t; });
+  const o = { z: 0, b: 1, f: false, p: 'jute', c: '', tone: '', t: 0 };
+  k.split(';').forEach(t => { let m; if ((m = /^z(\d{1,3})$/.exec(t))) o.z = Number(m[1]); else if ((m = /^b([123])$/.exec(t))) o.b = Number(m[1]); else if ((m = /^t(-?(?:8|15))$/.exec(t))) o.t = Number(m[1]); else if (t === 'f') o.f = true; else if (t.slice(0, 2) === 'p:' && POTS[t.slice(2)]) o.p = t.slice(2); else if (/^#[0-9a-f]{6}$/i.test(t)) o.c = t; else if (TONES[t]) o.tone = t; });
   OPT.set(k, o); return o;
 }
 function setOpt(it, ch) {
   const o = Object.assign({}, opt(it), ch), a = [];
-  if (o.tone && !o.c) a.push(o.tone); if (o.z > 0) a.push('z' + Math.round(o.z)); if (o.b > 1) a.push('b' + o.b); if (o.f) a.push('f'); if (o.p !== 'jute') a.push('p:' + o.p); if (o.c) a.push(o.c);
+  if (o.tone && !o.c) a.push(o.tone); if (o.z > 0) a.push('z' + Math.round(o.z)); if (o.b > 1) a.push('b' + o.b); if (o.f) a.push('f'); if (o.t) a.push('t' + o.t); if (o.p !== 'jute') a.push('p:' + o.p); if (o.c) a.push(o.c);
   if (a.length) it.note = a.join(';'); else delete it.note;
 }
 const isPlant = it => !!POTH[it.type];
@@ -83,18 +84,18 @@ async function call(action, body) {
 }
 
 // ---------- 畫面 ----------
-let svg, gBg, gIt, gMk, gSel, panel, list, tip, btnMark, plan, gPl, note;
+let svg, cv, gMk, gSel, panel, list, tip, btnMark, plan, gPl, note;
 function build() {
   const app = $('app'); app.className = 'lay'; app.textContent = '';
-  svg = sv('svg', { role: 'img', 'aria-label': '佈置正面圖' }); gBg = sv('g', {}); gIt = sv('g', {}); gMk = sv('g', {}); gSel = sv('g', { 'pointer-events': 'none' });
-  svg.append(gBg, gIt, gMk, gSel);
+  svg = sv('svg', { role: 'img', 'aria-label': '佈置正面圖' }); cv = el('canvas', {}); gMk = sv('g', {}); gSel = sv('g', { 'pointer-events': 'none' });
+  svg.append(gMk, gSel);
   tip = el('div', { class: 'tip', hidden: '' });
-  const stage = el('div', { class: 'stage' }, svg, tip);
+  const stage = el('div', { class: 'stage' }, cv, svg, tip);
   panel = el('div', { class: 'box panel' }); list = el('div', { class: 'scroll' });
   btnMark = el('button', { type: 'button', onclick: () => { S.mark = !S.mark; S.sel = null; draw(); } }, '圈起來寫字');
   const add = el('div', { class: 'scroll add' });
   Object.keys(KINDS).filter(k => KINDS[k].add).sort((a, b) => (b === 'board') * 2 + (b === 'crate') - (a === 'board') * 2 - (a === 'crate')).forEach(k => {
-    const pic = k === 'board' ? sv('svg', { viewBox: '0 0 40 50', width: 40, height: 50 }) : el('img', { src: 'stage-img/' + k + '.webp', alt: '' });
+    const pic = k === 'board' ? sv('svg', { viewBox: '0 0 40 50', width: 40, height: 50 }) : el('img', { src: 'stage-img/' + k + '.webp' + IMG_V, alt: '' });
     if (k === 'board') pic.append(sv('path', { d: 'M8 48V6H22L32 16V48Z', fill: TONES.light[1], stroke: '#6B5A40' }));
     add.append(el('button', { type: 'button', 'data-add': k, onclick: () => addItem(k) }, pic, KINDS[k].n));
   });
@@ -106,16 +107,47 @@ function build() {
   const cap = sv('text', { x: SP.w / 2, y: SP.d + 14, 'text-anchor': 'middle', 'font-size': 10, fill: '#6B675E' }); cap.textContent = `前方（拍照這側）　一格 30 公分，場地 ${SP.w}×${SP.d}`; plan.append(cap);
   gPl = sv('g', {}); plan.append(gPl); bindPlan(); note = el('div', { class: 'note' });
   app.append(stage, el('div', {}, tools, el('div', { class: 'box plan' }, el('h2', {}, '平面圖（這裡也能拖，兩張會同步）'), plan, note), panel, el('div', { class: 'box' }, el('h2', {}, '新增'), add), el('div', { class: 'box' }, el('h2', {}, '全部物件（點名字可以選到被擋住的）'), list)));
-  const wall = proj(SP.w / 2, SP.d + 86, -3)[1];
-  gBg.append(sv('rect', { x: -400, y: -900, width: 2700, height: wall + 900, fill: '#D6D8DB' }), sv('rect', { x: -400, y: wall, width: 2700, height: 1600, fill: '#FFFFFF' }));
-  const pt = a => a.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
-  gBg.append(sv('polygon', { points: pt([proj(0, 0, 0), proj(SP.w, 0, 0), proj(SP.w, SP.d, 0), proj(0, SP.d, 0)]), fill: '#FCFCFA', stroke: '#B9B6AE' }));
-  const ln = (a, b) => gBg.append(sv('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#DEDBD3', 'stroke-width': 1.5 }));
-  for (let g = 30; g < SP.w; g += 30) ln(proj(g, 0, 0), proj(g, SP.d, 0));
-  for (let g = 30; g < SP.d; g += 30) ln(proj(0, g, 0), proj(SP.w, g, 0));
   bind(); view(); draw();
 }
-function view() { svg.setAttribute('viewBox', S.vb.join(' ')); svg.style.aspectRatio = CAM.vw + '/' + CAM.vh; }
+function view() { svg.setAttribute('viewBox', S.vb.join(' ')); svg.style.aspectRatio = CAM.vw + '/' + CAM.vh; paint(); }
+let painting = 0;
+function paint() { if (!painting) painting = requestAnimationFrame(() => { painting = 0; paintNow(); }); }
+// 場地與物件都畫在畫布上，SVG 只放圈註、選取框與觸控
+function paintNow() {
+  if (!svg || !S.meta) return;
+  const r = svg.getBoundingClientRect(), q = Math.min(3, window.devicePixelRatio || 1), W = Math.round(r.width * q), H = Math.round(r.height * q); if (!W || !H) return;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const x = cv.getContext('2d'), k = W / S.vb[2], fit = c => c.setTransform(k, 0, 0, k, -S.vb[0] * k, -S.vb[1] * k), all = order(), at = S.drag ? all.findIndex(i => i.id === S.drag) : -1;
+  if (at < 0) { LAY = null; x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#FFFFFF'; x.fillRect(0, 0, W, H); fit(x); paintFloor(x); paintItems(x, all); return; }
+  // 拖曳中：其他東西先畫成「後面」「前面」兩張底圖，每次只重畫手上這一件；前後順序變了才重做底圖
+  const sig = [at, W, H, S.vb.join()].join('|');
+  if (!LAY || LAY.sig !== sig) {
+    const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; }, a = LAY && LAY.a.width === W && LAY.a.height === H ? LAY.a : mk(), b = LAY && LAY.b.width === W && LAY.b.height === H ? LAY.b : mk(), p = a.getContext('2d'), q = b.getContext('2d');
+    p.setTransform(1, 0, 0, 1, 0, 0); p.fillStyle = '#FFFFFF'; p.fillRect(0, 0, W, H); fit(p); paintFloor(p); paintItems(p, all.slice(0, at));
+    q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, W, H); fit(q); paintItems(q, all.slice(at + 1)); LAY = { sig, a, b };
+  }
+  x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(LAY.a, 0, 0); fit(x); paintItems(x, [all[at]]); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(LAY.b, 0, 0);
+}
+let LAY = null;
+function path(x, a) { x.beginPath(); a.forEach((c, i) => (i ? x.lineTo(c[0], c[1]) : x.moveTo(c[0], c[1]))); x.closePath(); }
+function paintFloor(x) {
+  const wall = proj(SP.w / 2, SP.d + 86, -3)[1];
+  x.fillStyle = '#D6D8DB'; x.fillRect(-400, -900, 2700, wall + 900);
+  path(x, [proj(0, 0, 0), proj(SP.w, 0, 0), proj(SP.w, SP.d, 0), proj(0, SP.d, 0)]); x.fillStyle = '#FCFCFA'; x.fill(); x.lineWidth = 1.5; x.strokeStyle = '#B9B6AE'; x.stroke();
+  x.strokeStyle = '#DEDBD3'; const ln = (a, b) => { x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); };
+  for (let g = 30; g < SP.w; g += 30) ln(proj(g, 0, 0), proj(g, SP.d, 0));
+  for (let g = 30; g < SP.d; g += 30) ln(proj(0, g, 0), proj(SP.w, g, 0));
+}
+function paintItems(x, list) {
+  list.forEach(it => {
+    if (it.type === 'board') { path(x, boardPts(it)); x.fillStyle = boardColor(it); x.fill(); x.lineWidth = 2; x.strokeStyle = '#7A6A52'; x.stroke(); return; }
+    const ls = layers(it), b = baseOf(it), e = Math.max(...ls.map(l => l.w)) * 0.3;
+    x.fillStyle = 'rgba(60,60,60,.13)'; x.beginPath(); x.ellipse(b[0] + e * 0.4, b[1], e, e * 0.2, 0, 0, Math.PI * 2); x.fill();
+    x.save(); x.translate(b[0], b[1]); x.rotate((it.rot || 0) * Math.PI / 180); if (opt(it).f) x.scale(-1, 1);
+    ls.forEach(l => { const im = picOf(l); if (im) x.drawImage(im, l.x, l.y, l.w, l.h); }); x.restore();
+  });
+}
+window.addEventListener('resize', () => { if (svg) paint(); });
 function clampView() { const v = S.vb; v[2] = Math.min(CAM.vw, Math.max(CAM.vw / 5, v[2])); v[3] = v[2] * CAM.vh / CAM.vw; v[0] = Math.min(CAM.vw - v[2], Math.max(0, v[0])); v[1] = Math.min(CAM.vh - v[3], Math.max(0, v[1])); }
 function zoom(k, cx, cy) { const v = S.vb; if (cx == null) { cx = v[0] + v[2] / 2; cy = v[1] + v[3] / 2; } const w = Math.min(CAM.vw, Math.max(CAM.vw / 5, v[2] / k)), r = w / v[2]; S.vb = [cx - (cx - v[0]) * r, cy - (cy - v[1]) * r, w, w * CAM.vh / CAM.vw]; clampView(); view(); }
 
@@ -127,41 +159,46 @@ function boxOf(it) {   // 物件在畫面上的外框
 }
 // 一件東西由幾層圖疊成（座標以盆底為原點）：植物＝盆＋葉，葉在前面才會垂下來蓋住盆
 function layers(it) {
-  const k = scaleOf(it) * D0 / depth(it.y, zOf(it)), o = opt(it), one = (key, sx, sy, tint) => { const m = S.meta[key]; return { key, tint: tint || '', x: -m.ax * k * sx, y: -m.ay * k * sy, w: m.w * k * sx, h: m.h * k * sy }; };
-  if (isPlant(it)) return [one('pot_' + o.p, KINDS[it.type].d / 30, POTH[it.type] / 26, o.c), one(it.type + '_' + o.b, 1, 1)];
+  const k = scaleOf(it) * D0 / depth(it.y, zOf(it)), o = opt(it), one = (key, sx, sy, tint) => { if (!S.meta[key]) key = key.replace(/_[fr]\d+$/, ''); const m = S.meta[key]; return { key, tint: tint || '', x: -m.ax * k * sx, y: -m.ay * k * sy, w: m.w * k * sx, h: m.h * k * sy }; };
+  const tl = o.t ? (o.t > 0 ? '_f' : '_r') + Math.abs(o.t) : '';
+  if (isPlant(it)) return [one('pot_' + o.p + tl, KINDS[it.type].d / 30, POTH[it.type] / 26, o.c), one(it.type + '_' + o.b + tl, 1, 1)];
   return it.type === 'table' ? [one('table', 1, 1, o.c), one('tabletop', 1, 1)] : [one(it.type, 1, 1, o.c)];
 }
+function baseOf(it) { const b = proj(it.x, it.y, zOf(it)); if (it.rot && isPlant(it)) b[1] -= Math.abs(Math.sin(it.rot * Math.PI / 180)) * KINDS[it.type].d * 0.38 * scaleOf(it) * F / depth(it.y, zOf(it)); return b; }
 function place(it) {   // 斜放與翻面：繞著盆底轉
-  const b = proj(it.x, it.y, zOf(it)), a = (it.rot || 0) * Math.PI / 180, c = Math.cos(a), n = Math.sin(a), f = opt(it).f ? -1 : 1;
-  return { attr: `translate(${b[0]} ${b[1]}) rotate(${it.rot || 0}) scale(${f} 1)`, out: q => { const x = q[0] * f; return [b[0] + x * c - q[1] * n, b[1] + x * n + q[1] * c]; }, in: p => { const x = p[0] - b[0], y = p[1] - b[1]; return [(x * c + y * n) * f, -x * n + y * c]; } };
+  const b = baseOf(it), a = (it.rot || 0) * Math.PI / 180, c = Math.cos(a), n = Math.sin(a), f = opt(it).f ? -1 : 1;
+  return { out: q => { const x = q[0] * f; return [b[0] + x * c - q[1] * n, b[1] + x * n + q[1] * c]; }, in: p => { const x = p[0] - b[0], y = p[1] - b[1]; return [(x * c + y * n) * f, -x * n + y * c]; } };
 }
 // 換色：整件去掉原色、保留明暗，再乘上選的顏色；土、籃子內襯、鐵桌腳不換
 const TINT = new Map();
-function srcOf(l) {
-  const plain = 'stage-img/' + l.key + '.webp'; if (!l.tint) return plain;
-  const id = l.key + l.tint; if (TINT.has(id)) return TINT.get(id) || plain;
-  const im = S.pic[l.key]; if (!im) return plain;
+function picOf(l) {   // 這一層現在能畫的圖：還沒載到就先用替代的（盆用麻布袋、葉用一般澎度），不會空一塊
+  let key = l.key; if (!S.pic[key]) { need(key); const flat = key.replace(/_[fr]\d+$/, ''); key = [flat, flat.slice(0, 4) === 'pot_' ? 'pot_jute' : flat.replace(/_[23]$/, '_1')].find(k => S.pic[k]); if (!key) { need(flat); return null; } }
+  const im = S.pic[key]; if (!l.tint) return im;
+  const id = key + l.tint; if (TINT.has(id)) return TINT.get(id);
   const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext('2d'); x.drawImage(im, 0, 0);
   const g = x.getImageData(0, 0, c.width, c.height), d = g.data, L = [], rgb = [1, 3, 5].map(i => parseInt(l.tint.slice(i, i + 2), 16));
-  const keep = i => { const r = d[i], q = d[i + 1], b = d[i + 2], m = (r + q + b) / 3; return l.key.slice(0, 4) === 'pot_' ? r - b > 12 && m < 88 : l.key === 'table' ? m < 62 : l.key.slice(0, 6) === 'basket' ? r > 236 && q > 222 : false; };
+  const keep = i => { const r = d[i], q = d[i + 1], b = d[i + 2], m = (r + q + b) / 3; return key.slice(0, 4) === 'pot_' ? r - b > 12 && m < (key.slice(0, 8) === 'pot_jute' ? 98 : 88) : l.key === 'table' ? m < 62 : l.key.slice(0, 6) === 'basket' ? r > 236 && q > 222 : false; };
   for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && !keep(i)) L.push((d[i] + d[i + 1] + d[i + 2]) / 3);
-  L.sort((a, b) => a - b); const ref = Math.max(8, L[Math.floor(L.length * 0.72)] || 128), lo = l.key === 'pot_black' ? 0.55 : 0.3;
+  L.sort((a, b) => a - b); const ref = Math.max(8, L[Math.floor(L.length * 0.72)] || 128), lo = key.slice(0, 9) === 'pot_black' ? 0.55 : 0.3;
   for (let i = 0; i < d.length; i += 4) if (d[i + 3] && !keep(i)) { const v = Math.max(lo, Math.min(1.12, (d[i] + d[i + 1] + d[i + 2]) / 3 / ref)); for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, rgb[k] * v); }
-  x.putImageData(g, 0, 0); const u = c.toDataURL(); TINT.set(id, u); if (TINT.size > 160) TINT.delete(TINT.keys().next().value); return u;
+  x.putImageData(g, 0, 0); TINT.set(id, c); if (TINT.size > 120) TINT.delete(TINT.keys().next().value); return c;
 }
 function boardPts(it) {
   const w = it.plant.w, h = it.plant.h, l = it.x - w / 2, r = it.x + w / 2, c = Math.min(w * 0.64, h * 0.4), f = it.plant.form, q = (x, z) => proj(x, it.y, z);
   return f === 'R' ? [q(l, 0), q(r, 0), q(r, h - c), q(r - c, h), q(l, h)] : f === 'L' ? [q(l, 0), q(r, 0), q(r, h), q(l + c, h), q(l, h - c)] : [q(l, 0), q(r, 0), q(r, h), q(l, h)];
 }
+let living = 0;
+function live() { if (!living) living = requestAnimationFrame(() => { living = 0; S.drag = S.sel; paintNow(); drawSel(); livePlan(); const c = cur(), t = document.getElementById('xy'); if (c && t) t.textContent = `左起 ${c.x}、離前緣 ${c.y} 公分`; }); }
+function drawSel() {
+  const c = cur(); if (!c) { gSel.textContent = ''; return; }
+  const b = boxOf(c), v = { x: b[0] - 5, y: b[1] - 5, width: b[2] + 10, height: b[3] + 10 }; let r = gSel.firstChild;
+  if (!r || r.tagName !== 'rect') { gSel.textContent = ''; r = sv('rect', { fill: 'none', stroke: '#1F6FEB', 'stroke-width': 4, 'stroke-dasharray': '14 9' }); gSel.append(r); }
+  for (const k in v) r.setAttribute(k, v[k]);
+}
 const order = () => S.items.filter(i => i.type !== 'mark').sort((a, b) => (b.y - (zOf(b) ? 18 : 0)) - (a.y - (zOf(a) ? 18 : 0)) || zOf(a) - zOf(b));   // 墊高的排在同位置的木箱前面
 function draw() {
-  gIt.textContent = ''; gMk.textContent = ''; gSel.textContent = '';
-  order().forEach(it => {
-    if (it.type === 'board') { gIt.append(sv('polygon', { points: boardPts(it).map(p => p.join(',')).join(' '), fill: boardColor(it), stroke: '#7A6A52', 'stroke-width': 2 })); return; }
-    const ls = layers(it), T = place(it), p = proj(it.x, it.y, zOf(it)), r = Math.max(...ls.map(l => l.w)) * 0.3;
-    gIt.append(sv('ellipse', { cx: p[0] + r * 0.4, cy: p[1], rx: r, ry: r * 0.2, fill: 'rgba(60,60,60,.13)' }));
-    const G = sv('g', { transform: T.attr }); ls.forEach(l => { need(l.key); const im = sv('image', { x: l.x, y: l.y, width: l.w, height: l.h, preserveAspectRatio: 'none' }); im.setAttribute('href', srcOf(l)); G.append(im); }); gIt.append(G);
-  });
+  S.drag = null; if (living) { cancelAnimationFrame(living); living = 0; }
+  gMk.textContent = ''; gSel.textContent = ''; paint();
   S.items.filter(i => i.type === 'mark').forEach(it => {
     gMk.append(sv('ellipse', { cx: it.x, cy: it.y, rx: it.plant.w / 2, ry: it.plant.h / 2, fill: 'none', stroke: '#D0342C', 'stroke-width': 7 }));
     if (it.plant.name) {
@@ -169,7 +206,7 @@ function draw() {
       gMk.append(sv('rect', { x, y, width: w, height: 46, fill: '#D0342C' })); const t = sv('text', { x: x + 10, y: y + 35, fill: '#fff', 'font-size': fs }); t.textContent = it.plant.name; gMk.append(t);
     }
   });
-  const c = cur(); if (c) { const b = boxOf(c); gSel.append(sv('rect', { x: b[0] - 5, y: b[1] - 5, width: b[2] + 10, height: b[3] + 10, fill: 'none', stroke: '#1F6FEB', 'stroke-width': 4, 'stroke-dasharray': '14 9' })); }
+  drawSel();
   btnMark.className = S.mark ? 'on' : ''; tip.hidden = !S.mark; tip.textContent = '在圖上拖出一個圈';
   drawPlan(); drawPanel(); drawList(); status();
 }
@@ -204,8 +241,11 @@ function drawPanel() {
   if (S.tab === '尺寸') row(el('label', {}, '寬', num(c.plant.w, 20, 120, (k, v) => { k.plant.w = v; })), el('label', {}, '高', num(c.plant.h, 60, 240, (k, v) => { k.plant.h = v; })), pick(c.plant.form, [['N', '平頂'], ['L', '左上斜角'], ['R', '右上斜角']], (k, v) => { k.plant.form = v; }));
   if (S.tab === '樣子') {
     row(el('span', {}, '澎度'), ...['一般', '澎', '很澎'].map((t, i) => btn(t, () => edit(k => setOpt(k, { b: i + 1 })), o.b === i + 1 ? 'on' : '')));
+    const LV = [-15, -8, 0, 8, 15], lean = d => edit(k => setOpt(k, { t: LV[Math.max(0, Math.min(4, LV.indexOf(o.t) + d))] }));
     const tilt = v => edit(k => { const r = Math.max(-15, Math.min(15, (k.rot || 0) + v)); if (r) k.rot = r; else delete k.rot; });
-    row(el('span', {}, '斜放'), btn('往左斜', () => tilt(-5)), btn('往右斜', () => tilt(5)), c.rot ? btn('放正', () => tilt(-c.rot)) : '', btn('左右翻面', () => edit(k => setOpt(k, { f: !o.f })), o.f ? 'on' : ''));
+    row(el('span', {}, '左右'), btn('往左斜', () => tilt(-5)), btn('往右斜', () => tilt(5)), el('span', { class: 'muted' }, c.rot ? (c.rot > 0 ? '右 ' : '左 ') + Math.abs(c.rot) + ' 度' : '正'));
+    row(el('span', {}, '前後'), btn('往前傾', () => lean(1)), btn('往後傾', () => lean(-1)), el('span', { class: 'muted' }, o.t ? (o.t > 0 ? '前 ' : '後 ') + Math.abs(o.t) + ' 度' : '正'));
+    row(c.rot || o.t ? btn('放正', () => edit(k => { delete k.rot; setOpt(k, { t: 0 }); })) : '', btn('左右翻面', () => edit(k => setOpt(k, { f: !o.f })), o.f ? 'on' : ''));
   }
   if (S.tab === '盆器') {
     row(...Object.keys(POTS).map(k => btn(POTS[k], () => edit(i => setOpt(i, { p: k })), o.p === k ? 'on' : ''))); swatches(c, '盆色');
@@ -213,7 +253,7 @@ function drawPanel() {
   }
   if (S.tab === '顏色') swatches(c, '顏色');
   if (KINDS[c.type].add && !board && S.tab !== '盆器' && S.tab !== '顏色') { const base = metaOf(c).cm, cm = base * scaleOf(c), set = v => edit(k => { k.plant = { name: KINDS[k.type].n, h: Math.max(20, Math.min(240, Math.round(v))) }; }); row(el('label', {}, c.type === 'crate' ? '箱高' : '連盆高約', num(cm, 20, 240, (k, v) => { k.plant = { name: KINDS[k.type].n, h: v }; }), '公分'), btn('大一點', () => set(cm * 1.1)), btn('小一點', () => set(cm / 1.1))); }
-  row(KINDS[c.type].add ? btn('再複製一個', () => { push(); const n = copy(c); n.id = newId(); n.x += 25; fit(n); S.items.push(n); S.sel = n.id; draw(); }) : '', btn('刪除', del, 'del'), el('span', { class: 'muted' }, `左起 ${c.x}、離前緣 ${c.y} 公分`));
+  row(KINDS[c.type].add ? btn('再複製一個', () => { push(); const n = copy(c); n.id = newId(); n.x += 25; fit(n); S.items.push(n); S.sel = n.id; draw(); }) : '', btn('刪除', del, 'del'), el('span', { class: 'muted', id: 'xy' }, `左起 ${c.x}、離前緣 ${c.y} 公分`));
 }
 function swatches(c, name) {
   const now = opt(c).c || (c.type === 'board' ? boardColor(c) : ''), use = v => edit(k => setOpt(k, { c: v, tone: '' })), w = el('div', { class: 'row sw' }, el('span', {}, name));
@@ -246,17 +286,25 @@ function clash(a, b) {   // 盆子、木板、家具有沒有卡在一起（葉�
   return Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0) > 1 && Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0) > 0.5;
 }
 function outside(it) { const f = foot(it), b = f.c ? { x0: it.x - f.r, x1: it.x + f.r, y0: it.y - f.r, y1: it.y + f.r } : f; return b.x0 < -1 || b.x1 > SP.w + 1 || b.y0 < -1 || b.y1 > SP.d + 1; }
+let planAt = 0, planBase = null;
+function livePlan() {
+  const c = cur(); if (!c) return;
+  if (!planBase || planBase.id !== c.id) { drawPlan(); planBase = { id: c.id, x: c.x, y: c.y, els: [...gPl.querySelectorAll('[data-i]')].filter(e => e.dataset.i === c.id) }; }
+  planBase.els.forEach(e => e.setAttribute('transform', `translate(${c.x - planBase.x} ${planBase.y - c.y})`));
+  clearTimeout(planAt); planAt = setTimeout(() => { if (planBase) drawPlan(); }, 140);   // 手停一下才重算有沒有卡到
+}
 function drawPlan() {
+  planBase = null; clearTimeout(planAt);
   gPl.textContent = ''; const its = S.items.filter(i => i.type !== 'mark'), L = labels(), bad = new Set(), msg = [];
   its.forEach((a, i) => { if (outside(a)) { bad.add(a.id); msg.push(L[a.id] + ' 超出場地'); } for (let j = i + 1; j < its.length; j++) if (clash(a, its[j])) { bad.add(a.id); bad.add(its[j].id); msg.push(L[a.id] + ' 和 ' + L[its[j].id] + ' 卡在一起'); } });
   const Y = y => SP.d - y;
-  its.filter(i => isPlant(i)).forEach(i => gPl.append(sv('circle', { cx: i.x, cy: Y(i.y), r: S.meta[i.type + '_' + opt(i).b].w / 2 * D0 / F * scaleOf(i) * 0.86, fill: 'rgba(95,130,80,.13)' })));
+  its.filter(i => isPlant(i)).forEach(i => gPl.append(sv('circle', { 'data-i': i.id, cx: i.x, cy: Y(i.y), r: S.meta[i.type + '_' + opt(i).b].w / 2 * D0 / F * scaleOf(i) * 0.86, fill: 'rgba(95,130,80,.13)' })));
   its.sort((a, b) => (a.id === S.sel) - (b.id === S.sel) || zOf(a) - zOf(b)).forEach(i => {
-    const f = foot(i), on = i.id === S.sel, k = KINDS[i.type], st = { stroke: bad.has(i.id) ? '#D0342C' : on ? '#1F6FEB' : '#6B675E', 'stroke-width': on || bad.has(i.id) ? 2.2 : 0.9 };
+    const f = foot(i), on = i.id === S.sel, k = KINDS[i.type], st = { 'data-i': i.id, stroke: bad.has(i.id) ? '#D0342C' : on ? '#1F6FEB' : '#6B675E', 'stroke-width': on || bad.has(i.id) ? 2.2 : 0.9 };
     if (i.type === 'board') gPl.append(sv('rect', { x: f.x0, y: Y(i.y) - 3, width: i.plant.w, height: 6, fill: boardColor(i), ...st }));
     else if (f.c) gPl.append(sv('circle', { cx: i.x, cy: Y(i.y), r: f.r, fill: k.add ? '#CFE0C2' : opt(i).c || '#E8CFA0', ...st }));
     else gPl.append(sv('rect', { x: f.x0, y: Y(f.y1), width: f.x1 - f.x0, height: f.y1 - f.y0, fill: opt(i).c || '#E3C9A2', ...st }));
-    const t = sv('text', { x: i.x, y: i.type === 'board' ? Y(i.y) - 5 : Y(i.y) + 3.2, 'text-anchor': 'middle', 'font-size': 9, 'font-weight': on ? 700 : 400, fill: '#1B1A17' }); t.textContent = k.s || k.n; gPl.append(t);
+    const t = sv('text', { 'data-i': i.id, x: i.x, y: i.type === 'board' ? Y(i.y) - 5 : Y(i.y) + 3.2, 'text-anchor': 'middle', 'font-size': 9, 'font-weight': on ? 700 : 400, fill: '#1B1A17' }); t.textContent = k.s || k.n; gPl.append(t);
   });
   note.textContent = msg.length ? msg.slice(0, 3).join('；') + (msg.length > 3 ? '，還有 ' + (msg.length - 3) + ' 處' : '') : '盆子、木板和家具都沒有卡到，也沒有超出場地'; note.className = 'note' + (msg.length ? ' bad' : '');
 }
@@ -276,9 +324,9 @@ function bindPlan() {
     if (g.scroll != null) { window.scrollBy(0, g.scroll - e.clientY); g.scroll = e.clientY; return; }   // 按在空白處往上下滑＝捲動頁面
     const p = pt(e), dx = p[0] - g.p[0], dy = p[1] - g.p[1], it = cur(); if (!it) return;
     if (!g.moved) { if (Math.hypot(dx, dy) * p[2] < 4) return; g.moved = true; S.undo.push(g.before); }
-    it.x = g.base[0] + dx; it.y = g.base[1] + dy; fit(it); draw();
+    it.x = g.base[0] + dx; it.y = g.base[1] + dy; fit(it); live();
   });
-  const end = e => { if (g && e.pointerId === g.id) g = null; };
+  const end = e => { if (g && e.pointerId === g.id) { const m = g.moved; g = null; if (m) draw(); } };
   plan.addEventListener('pointerup', end); plan.addEventListener('pointercancel', end);
 }
 
@@ -324,10 +372,11 @@ function bind() {
     const it = cur(); if (!it) return;
     if (it.type === 'mark') { it.x = Math.round(g.base[0] + dx); it.y = Math.round(g.base[1] + dy); }
     else { const z = zOf(it), f = floorAt(g.base[0] + dx, Math.max(proj(0, SP.d - 2, z)[1], g.base[1] + dy), z); if (f) { it.x = f[0]; it.y = f[1]; fit(it); } }
-    draw();
+    if (it.type === 'mark') draw(); else live();
   });
   const end = e => {
     if (!P.delete(e.pointerId)) return; const k = g; if (P.size) return; g = null; if (!k) return;
+    if (k.kind === 'move' && k.moved) { draw(); return; }
     if (k.kind === 'pan' && k.tap && S.sel) { S.sel = null; draw(); }
     if (k.kind === 'mark') {
       const w = Math.abs(k.q[0] - k.p[0]), h = Math.abs(k.q[1] - k.p[1]); if (e.type === 'pointercancel' || w < 25 || h < 25) { draw(); return; }
@@ -361,9 +410,10 @@ $('undo').onclick = () => { if (!S.undo.length) return; S.items = JSON.parse(S.u
 window.addEventListener('beforeunload', e => { if (S.saved && key() !== S.saved) { e.preventDefault(); e.returnValue = ''; } });
 
 const asked = new Set();
-function need(k) { if (S.pic[k] || asked.has(k)) return; asked.add(k); loadImg(k).then(() => draw()).catch(() => { asked.delete(k); }); }
+let warned = 0;
+function need(k) { if (S.pic[k] || asked.has(k)) return; asked.add(k); loadImg(k).then(() => { LAY = null; paint(); }).catch(() => { if (Date.now() - warned > 8000) { warned = Date.now(); toast('有圖沒載到，先用原本的樣子顯示，會自動再試', true); } setTimeout(() => { asked.delete(k); paint(); }, 4000); }); }
 function loadImg(k) {
-  return new Promise((ok, no) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'), w = 160, h = Math.max(1, Math.round(160 * i.naturalHeight / i.naturalWidth)); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0, w, h); S.img[k] = { w, h, d: x.getImageData(0, 0, w, h).data }; S.pic[k] = i; ok(); }; i.onerror = () => no(new Error('img')); i.src = 'stage-img/' + k + '.webp'; });
+  return new Promise((ok, no) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'), w = 160, h = Math.max(1, Math.round(160 * i.naturalHeight / i.naturalWidth)); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0, w, h); S.img[k] = { w, h, d: x.getImageData(0, 0, w, h).data }; S.pic[k] = i; ok(); }; i.onerror = () => no(new Error('img')); i.src = 'stage-img/' + k + '.webp' + IMG_V; });
 }
 (async function () {
   S.h = new URLSearchParams(location.hash.slice(1)).get('h') || '';   // 通行碼放 # 後面：不會送到網站主機、不進存取紀錄；留在網址列，重新整理才開得回來
@@ -373,7 +423,7 @@ function loadImg(k) {
     if (S.h) { const r = await call('layoutView', {}); if (!r || !r.ok) { $('app').textContent = '打不開這張白板，請確認連結是不是完整。'; $('st').textContent = ''; return; } setSpace(r.scene.space); items = r.scene.pots || []; S.base = Number(r.rev) || 0; }
     else { try { items = JSON.parse(localStorage.getItem('stage-demo') || 'null'); } catch (e) { items = null; } items = items || copy(DEMO); S.base = 1; }
     S.items = items.filter(i => KINDS[i.type]); if (S.items.length !== items.length) toast('有 ' + (items.length - S.items.length) + ' 個物件看不懂，沒有顯示', true);
-    await Promise.all([...new Set(S.items.filter(i => i.type !== 'board' && i.type !== 'mark').flatMap(i => layers(i).map(l => l.key)))].map(loadImg));
+    await Promise.all([...new Set(S.items.filter(i => i.type !== 'board' && i.type !== 'mark').flatMap(i => layers(i).map(l => l.key)).concat(Object.keys(POTS).map(k => 'pot_' + k)))].map(k => loadImg(k)));   // 盆器全部先載好，換款才會馬上出現
     S.saved = key(); build();
   } catch (e) { $('app').className = 'full'; $('app').textContent = '讀取失敗，請重新整理再試一次。'; $('st').textContent = ''; }
 })();
