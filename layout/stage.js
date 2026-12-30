@@ -2,32 +2,37 @@
 const GW = 'https://ytlakkxrbookftluulbo.supabase.co/functions/v1/api';
 const NS = 'http://www.w3.org/2000/svg';
 const $ = id => document.getElementById(id);
-const IMG_V = '?v=5';   // 換過圖就加一號，手機才不會拿到舊圖
+const IMG_V = '?v=6';   // 換過圖就加一號，手機才不會拿到舊圖
 // 相機要跟出正式圖的模型一致，這裡看到的位置才會等於正式圖的位置（單位公分，原點在地塊左前角）
 const CAM = { eye: [150, -560, 140], target: [150, 150, 118], fov: 36.5, w: 1950, h: 2600, ox: 52, oy: 926, vw: 1846, vh: 1092 };
-let SP = { w: 300, d: 300 }, FY = 1, FZ = 0, D0 = 1;   // SP＝場地寬深，存在每張白板裡（scene.space），沒寫就是 3×3 公尺
-function setSpace(sp) {   // 換場地大小時鏡頭跟著退遠；3×3 時跟出正式圖的模型完全一致
-  const ok = v => typeof v === 'number' && v >= 60 && v <= 3000; if (sp && ok(sp.w) && ok(sp.d)) SP = { w: sp.w, d: sp.d };
-  const k = Math.max(1, SP.w / 300, SP.d / 420); CAM.eye = [SP.w / 2, -560 * k, 140]; CAM.target = [SP.w / 2, SP.d / 2, 118];
-  const a = CAM.target[1] - CAM.eye[1], b = CAM.target[2] - CAM.eye[2], n = Math.hypot(a, b); FY = a / n; FZ = b / n;
+let SP = { w: 300, d: 300 };   // SP＝場地寬深，存在每張白板裡（scene.space），沒寫就是 3×3 公尺
+let BF = [0, 1, 0], BR = [1, 0, 0], BU = [0, 0, 1];   // 鏡頭的前、右、上三個方向
+const S35 = Math.sin(35 * Math.PI / 180), C35 = Math.cos(35 * Math.PI / 180);
+// 視角：side＝鏡頭繞到哪一側，oy＝取景往下移多少，d0＝那個角度的家具圖是在多遠拍的。圈註與正式圖只用正面
+const VIEWS = { f: { n: '正面', oy: 926 }, l: { n: '左側', side: -1, oy: 926 }, r: { n: '右側', side: 1, oy: 926 }, h: { n: '高處', oy: 700 } };
+function setSpace(sp) { const ok = v => typeof v === 'number' && v >= 60 && v <= 3000; if (sp && ok(sp.w) && ok(sp.d)) SP = { w: sp.w, d: sp.d }; setCam(); }
+function setCam() {   // 換場地大小時鏡頭跟著退遠；3×3 的正面跟出正式圖的模型完全一致
+  const k = Math.max(1, SP.w / 300, SP.d / 420), v = VIEWS[S.view], cx = SP.w / 2, cy = SP.d / 2, R = (560 * k + cy) * 1.12;
+  CAM.eye = v.side ? [cx + v.side * R * S35, cy - R * C35, 140] : S.view === 'h' ? [cx, cy - (480 * k + cy) * 1.36, 70 + (380 * k - 70) * 1.36] : [cx, -560 * k, 140];
+  CAM.target = [cx, cy, S.view === 'h' ? 70 : 118]; CAM.oy = v.oy;
+  const f = CAM.target.map((t, i) => t - CAM.eye[i]), n = Math.hypot(...f), h = Math.hypot(f[0], f[1]);
+  BF = f.map(q => q / n); BR = [f[1] / h, -f[0] / h, 0]; BU = [BR[1] * BF[2], -BR[0] * BF[2], BR[0] * BF[1] - BR[1] * BF[0]];
 }
 const F = (CAM.w / 2) / Math.tan(CAM.fov * Math.PI / 360);
-function depth(y, z) { return (y - CAM.eye[1]) * FY + (z - CAM.eye[2]) * FZ; }
-function proj(x, y, z) {
-  const d = depth(y, z), u = (z - CAM.eye[2]) * FY - (y - CAM.eye[1]) * FZ;
-  return [CAM.w / 2 + F * (x - CAM.eye[0]) / d - CAM.ox, CAM.h / 2 - F * u / d - CAM.oy];
-}
-// 附加設定都存在 note，用分號隔開：z30＝離地 30、b2＝澎度 2、f＝左右翻面、t8／t-15＝往前傾 8 度／往後傾 15 度、p:ecopot＝盆器、#5F6E58＝顏色、light＝木板木色。斜放存在 rot
+const along = (b, x, y, z) => (x - CAM.eye[0]) * b[0] + (y - CAM.eye[1]) * b[1] + (z - CAM.eye[2]) * b[2];
+const depth = (x, y, z) => along(BF, x, y, z);
+function proj(x, y, z) { const d = depth(x, y, z); return [CAM.w / 2 + F * along(BR, x, y, z) / d - CAM.ox, CAM.h / 2 - F * along(BU, x, y, z) / d - CAM.oy]; }
+// 附加設定都存在 note，用分號隔開：z30＝離地 30、b2＝澎度 2、f＝左右翻面、t8／t-15＝往前傾 8 度／往後傾 15 度、p:ecopot＝盆器、s:上/中/下＝指路牌的字、#5F6E58＝顏色、light＝木板木色。斜放存在 rot
 const OPT = new Map();
 function opt(it) {
   const k = it.note || ''; if (OPT.has(k)) return OPT.get(k);
-  const o = { z: 0, b: 1, f: false, p: 'jute', c: '', tone: '', t: 0 };
-  k.split(';').forEach(t => { let m; if ((m = /^z(\d{1,3})$/.exec(t))) o.z = Number(m[1]); else if ((m = /^b([123])$/.exec(t))) o.b = Number(m[1]); else if ((m = /^t(-?(?:8|15))$/.exec(t))) o.t = Number(m[1]); else if (t === 'f') o.f = true; else if (t.slice(0, 2) === 'p:' && POTS[t.slice(2)]) o.p = t.slice(2); else if (/^#[0-9a-f]{6}$/i.test(t)) o.c = t; else if (TONES[t]) o.tone = t; });
+  const o = { z: 0, b: 1, f: false, p: 'jute', c: '', tone: '', t: 0, s: null };
+  k.split(';').forEach(t => { let m; if (t.slice(0, 2) === 's:') o.s = t.slice(2).split('/').slice(0, 3); else if ((m = /^z(\d{1,3})$/.exec(t))) o.z = Number(m[1]); else if ((m = /^b([123])$/.exec(t))) o.b = Number(m[1]); else if ((m = /^t(-?(?:8|15))$/.exec(t))) o.t = Number(m[1]); else if (t === 'f') o.f = true; else if (t.slice(0, 2) === 'p:' && POTS[t.slice(2)]) o.p = t.slice(2); else if (/^#[0-9a-f]{6}$/i.test(t)) o.c = t; else if (TONES[t]) o.tone = t; });
   OPT.set(k, o); return o;
 }
 function setOpt(it, ch) {
   const o = Object.assign({}, opt(it), ch), a = [];
-  if (o.tone && !o.c) a.push(o.tone); if (o.z > 0) a.push('z' + Math.round(o.z)); if (o.b > 1) a.push('b' + o.b); if (o.f) a.push('f'); if (o.t) a.push('t' + o.t); if (o.p !== 'jute') a.push('p:' + o.p); if (o.c) a.push(o.c);
+  if (o.tone && !o.c) a.push(o.tone); if (o.z > 0) a.push('z' + Math.round(o.z)); if (o.b > 1) a.push('b' + o.b); if (o.f) a.push('f'); if (o.t) a.push('t' + o.t); if (o.p !== 'jute') a.push('p:' + o.p); if (o.c) a.push(o.c); if (o.s) a.push('s:' + o.s.map(q => q.replace(/[;\/]/g, ' ')).join('/'));
   if (a.length) it.note = a.join(';'); else delete it.note;
 }
 const isPlant = it => !!POTH[it.type];
@@ -35,12 +40,12 @@ const zOf = it => it.type === 'board' || it.type === 'mark' ? 0 : opt(it).z;
 const boardColor = it => { const o = opt(it); return o.c || (TONES[o.tone] || TONES.light)[1]; };
 function floorAt(px, py, z) {   // 畫面上的點落在離地 z 公分的平面哪裡；看向地平線以上回 null
   const a = (px + CAM.ox - CAM.w / 2) / F, b = -(py + CAM.oy - CAM.h / 2) / F;
-  const dy = FY - b * FZ, dz = FZ + b * FY;
-  if (dz >= -0.02) return null;
-  const t = ((z || 0) - CAM.eye[2]) / dz;
-  return [CAM.eye[0] + a * t, CAM.eye[1] + dy * t];
+  const v = BF.map((q, i) => q + a * BR[i] + b * BU[i]);
+  if (v[2] >= -0.02) return null;
+  const t = ((z || 0) - CAM.eye[2]) / v[2];
+  return [CAM.eye[0] + v[0] * t, CAM.eye[1] + v[1] * t];
 }
-D0 = (150 + 560) * (710 / Math.hypot(710, 22)) + (0 - 140) * (-22 / Math.hypot(710, 22));   // 去背圖是在這個距離拍的
+const D0 = (710 * 710 + 140 * 22) / Math.hypot(710, 22), D0H = (630 * 630 + 380 * 310) / Math.hypot(630, 310);   // 去背圖是在這個距離拍的（正面與左右側相同、高處另計）
 const KINDS = {
   // s＝平面圖短名，d＝盆徑，r＝家具寬深（公分）
   strel: { n: '白花天堂鳥', s: '天堂鳥', d: 40, add: 1 }, palm: { n: '夏威夷椰子', s: '椰子', d: 38, add: 1 }, varmon: { n: '斑葉龜背芋', s: '斑葉', d: 36, add: 1 }, monstera: { n: '龜背芋', s: '龜背', d: 34, add: 1 },
@@ -58,7 +63,7 @@ const DEMO = [
   { id: 'b1', type: 'board', x: 30, y: 276, note: 'grey', plant: { name: '木板', form: 'N', w: 40, h: 165 } }, { id: 'p1', type: 'strel', x: 148, y: 240 },
   { id: 'p2', type: 'fern', x: 74, y: 188 }, { id: 'n1', type: 'bench', x: 150, y: 183 }
 ];
-const S = { items: [], sel: null, base: 0, saved: '', undo: [], img: {}, pic: {}, meta: {}, tab: '位置', vb: [0, 0, CAM.vw, CAM.vh], mark: false, h: '', busy: false };
+const S = { items: [], sel: null, base: 0, saved: '', undo: [], img: {}, pic: {}, meta: {}, tab: '位置', view: 'f', vb: [0, 0, CAM.vw, CAM.vh], mark: false, h: '', busy: false };
 window.__stage = S;
 
 function el(tag, at, ...kids) {
@@ -73,6 +78,28 @@ const key = () => JSON.stringify(S.items);
 const metaOf = it => S.meta[isPlant(it) ? it.type + '_1' : it.type];
 const scaleOf = it => (it.plant && it.plant.h > 0 && metaOf(it)) ? it.plant.h / metaOf(it).cm : 1;
 const cur = () => S.items.find(i => i.id === S.sel) || null;
+const BODY = { bench: '寬 120 × 深 40 × 高 45', table: '寬 55 × 深 54 × 高 70', sign: '高 150，三塊牌各約 60 × 14', basketL: '直徑 44 × 高 38', basketS: '直徑 36 × 高 29' };
+const FORMS = { N: '平頂', L: '左上斜角', R: '右上斜角' };
+// 指路牌三塊牌：左右範圍與高低（離柱子中心，公分）、字的中心，跟出正式圖的模型一致
+const PLATES = [[-20, 40, 135, 5.5], [-38, 22, 117, -3.5], [-24, 36, 99, 1.5]], SIGN_TEXT = ['都會園藝｜植感生活', '觀葉植栽｜辦公綠意', '我家菜園｜空間活化'];
+const signText = it => { const t = opt(it).s || SIGN_TEXT; return PLATES.map((_, i) => t[i] || ''); };
+const units = t => Array.from(t).reduce((n, q) => n + (q.charCodeAt(0) > 255 ? 1 : 0.6), 0);
+function paintSign(x, it) {   // 字照牌面的角度貼上去，太長會自動縮小
+  signText(it).forEach((t, i) => {
+    if (!t) return; const px = it.x + PLATES[i][3], y = it.y - 6.5, z = PLATES[i][2] - 0.2, o = proj(px, y, z), a = proj(px + 5, y, z), b = proj(px, y, z - 5), size = Math.min(4.3, 47 / units(t));
+    x.save(); x.transform((a[0] - o[0]) / 50, (a[1] - o[1]) / 50, (b[0] - o[0]) / 50, (b[1] - o[1]) / 50, o[0], o[1]);
+    x.font = '600 ' + size * 10 + 'px "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#462814'; x.fillText(t, 0, 0); x.restore();
+  });
+}
+const highOf = it => Math.round((metaOf(it) || { cm: 0 }).cm * scaleOf(it));
+function specOf(it) {   // 點到的東西是什麼規格（公分）
+  const o = opt(it), q = scaleOf(it), z = o.z ? ['離地 ' + o.z] : [];
+  if (it.type === 'board') return ['寬 ' + it.plant.w + ' × 高 ' + it.plant.h + ' × 厚約 1.8', FORMS[it.plant.form] || '平頂'];
+  if (isPlant(it)) return ['連盆高約 ' + highOf(it), '冠幅約 ' + Math.round(S.meta[it.type + '_' + o.b].w * D0 / F * q * 0.86 / 5) * 5, POTS[o.p] + ' 直徑 ' + Math.round(KINDS[it.type].d * q) + ' × 高 ' + Math.round(POTH[it.type] * q)].concat(z);
+  if (it.type === 'crate') return ['寬 ' + Math.round(50 * q) + ' × 深 ' + Math.round(35 * q) + ' × 高 ' + highOf(it)].concat(z);
+  return [BODY[it.type]];
+}
+const tagOf = it => it.type === 'board' ? it.plant.w + '×' + it.plant.h : isPlant(it) || it.type === 'crate' ? '高 ' + highOf(it)   : it.type === 'sign' ? '高 150' : BODY[it.type];
 function push() { S.undo.push(key()); if (S.undo.length > 60) S.undo.shift(); }
 function newId() { let n = 1; const has = new Set(S.items.map(i => i.id)); while (has.has('i' + n)) n++; return 'i' + n; }
 function labels() { const c = {}, out = {}; S.items.forEach(i => { c[i.type] = (c[i.type] || 0) + 1; out[i.id] = KINDS[i.type].n + ' ' + c[i.type]; }); S.items.forEach(i => { if (c[i.type] === 1) out[i.id] = KINDS[i.type].n; }); return out; }
@@ -84,7 +111,7 @@ async function call(action, body) {
 }
 
 // ---------- 畫面 ----------
-let svg, cv, gMk, gSel, panel, list, tip, btnMark, plan, gPl, note;
+let svg, cv, gMk, gSel, panel, list, tip, btnMark, plan, gPl, note, views;
 function build() {
   const app = $('app'); app.className = 'lay'; app.textContent = '';
   svg = sv('svg', { role: 'img', 'aria-label': '佈置正面圖' }); cv = el('canvas', {}); gMk = sv('g', {}); gSel = sv('g', { 'pointer-events': 'none' });
@@ -92,13 +119,14 @@ function build() {
   tip = el('div', { class: 'tip', hidden: '' });
   const stage = el('div', { class: 'stage' }, cv, svg, tip);
   panel = el('div', { class: 'box panel' }); list = el('div', { class: 'scroll' });
-  btnMark = el('button', { type: 'button', onclick: () => { S.mark = !S.mark; S.sel = null; draw(); } }, '圈起來寫字');
+  btnMark = el('button', { type: 'button', onclick: () => { S.mark = !S.mark; S.sel = null; if (S.mark && S.view !== 'f') setView('f'); else draw(); } }, '圈起來寫字');
   const add = el('div', { class: 'scroll add' });
   Object.keys(KINDS).filter(k => KINDS[k].add).sort((a, b) => (b === 'board') * 2 + (b === 'crate') - (a === 'board') * 2 - (a === 'crate')).forEach(k => {
     const pic = k === 'board' ? sv('svg', { viewBox: '0 0 40 50', width: 40, height: 50 }) : el('img', { src: 'stage-img/' + k + '.webp' + IMG_V, alt: '' });
     if (k === 'board') pic.append(sv('path', { d: 'M8 48V6H22L32 16V48Z', fill: TONES.light[1], stroke: '#6B5A40' }));
     add.append(el('button', { type: 'button', 'data-add': k, onclick: () => addItem(k) }, pic, KINDS[k].n));
   });
+  views = el('div', { class: 'row tools' }, el('span', { class: 'muted' }, '視角'), ...Object.keys(VIEWS).map(k => el('button', { type: 'button', 'data-view': k, onclick: () => setView(k) }, VIEWS[k].n)));
   const tools = el('div', { class: 'row tools' }, btnMark, el('button', { type: 'button', onclick: () => zoom(1.5) }, '放大'), el('button', { type: 'button', onclick: () => zoom(1 / 1.5) }, '縮小'), el('button', { type: 'button', onclick: () => { S.vb = [0, 0, CAM.vw, CAM.vh]; view(); } }, '全圖'));
   plan = sv('svg', { role: 'img', 'aria-label': '平面圖', viewBox: `${-PM} ${-PM} ${SP.w + PM * 2} ${SP.d + PM * 2 + 12}` });
   plan.append(sv('rect', { x: 0, y: 0, width: SP.w, height: SP.d, fill: '#FCFCFA', stroke: '#8B867B', 'stroke-width': 1.2 }));
@@ -106,10 +134,11 @@ function build() {
   for (let g = SP.d - 30; g > 0; g -= 30) plan.append(sv('line', { x1: 0, y1: g, x2: SP.w, y2: g, stroke: '#E4E0D6', 'stroke-width': 0.6 }));
   const cap = sv('text', { x: SP.w / 2, y: SP.d + 14, 'text-anchor': 'middle', 'font-size': 10, fill: '#6B675E' }); cap.textContent = `前方（拍照這側）　一格 30 公分，場地 ${SP.w}×${SP.d}`; plan.append(cap);
   gPl = sv('g', {}); plan.append(gPl); bindPlan(); note = el('div', { class: 'note' });
-  app.append(stage, el('div', {}, tools, el('div', { class: 'box plan' }, el('h2', {}, '平面圖（這裡也能拖，兩張會同步）'), plan, note), panel, el('div', { class: 'box' }, el('h2', {}, '新增'), add), el('div', { class: 'box' }, el('h2', {}, '全部物件（點名字可以選到被擋住的）'), list)));
+  app.append(stage, el('div', {}, views, tools, el('div', { class: 'box plan' }, el('h2', {}, '平面圖（這裡也能拖，兩張會同步）'), plan, note), panel, el('div', { class: 'box' }, el('h2', {}, '新增'), add), el('div', { class: 'box' }, el('h2', {}, '全部物件（點名字可以選到被擋住的）'), list)));
   bind(); view(); draw();
 }
-function view() { svg.setAttribute('viewBox', S.vb.join(' ')); svg.style.aspectRatio = CAM.vw + '/' + CAM.vh; paint(); }
+function view() { svg.setAttribute('viewBox', S.vb.join(' ')); svg.style.aspectRatio = CAM.vw + '/' + CAM.vh; paint(); drawSel(); }
+function setView(k) { S.view = k; const c = cur(); if (k !== 'f') { S.mark = false; if (c && c.type === 'mark') S.sel = null; } setCam(); LAY = null; S.vb = [0, 0, CAM.vw, CAM.vh]; view(); draw(); }
 let painting = 0;
 function paint() { if (!painting) painting = requestAnimationFrame(() => { painting = 0; paintNow(); }); }
 // 場地與物件都畫在畫布上，SVG 只放圈註、選取框與觸控
@@ -120,7 +149,7 @@ function paintNow() {
   const x = cv.getContext('2d'), k = W / S.vb[2], fit = c => c.setTransform(k, 0, 0, k, -S.vb[0] * k, -S.vb[1] * k), all = order(), at = S.drag ? all.findIndex(i => i.id === S.drag) : -1;
   if (at < 0) { LAY = null; x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#FFFFFF'; x.fillRect(0, 0, W, H); fit(x); paintFloor(x); paintItems(x, all); return; }
   // 拖曳中：其他東西先畫成「後面」「前面」兩張底圖，每次只重畫手上這一件；前後順序變了才重做底圖
-  const sig = [at, W, H, S.vb.join()].join('|');
+  const sig = [at, W, H, S.view, S.vb.join()].join('|');
   if (!LAY || LAY.sig !== sig) {
     const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; }, a = LAY && LAY.a.width === W && LAY.a.height === H ? LAY.a : mk(), b = LAY && LAY.b.width === W && LAY.b.height === H ? LAY.b : mk(), p = a.getContext('2d'), q = b.getContext('2d');
     p.setTransform(1, 0, 0, 1, 0, 0); p.fillStyle = '#FFFFFF'; p.fillRect(0, 0, W, H); fit(p); paintFloor(p); paintItems(p, all.slice(0, at));
@@ -131,8 +160,8 @@ function paintNow() {
 let LAY = null;
 function path(x, a) { x.beginPath(); a.forEach((c, i) => (i ? x.lineTo(c[0], c[1]) : x.moveTo(c[0], c[1]))); x.closePath(); }
 function paintFloor(x) {
-  const wall = proj(SP.w / 2, SP.d + 86, -3)[1];
-  x.fillStyle = '#D6D8DB'; x.fillRect(-400, -900, 2700, wall + 900);
+  const y = SP.d + 86, e = 1000 * Math.max(1, SP.w / 300, SP.d / 420), a = SP.w / 2 - e, b = SP.w / 2 + e, p = proj(a, y, -3), q = proj(b, y, -3);
+  path(x, [p, q, [q[0], -6000], [p[0], -6000]]); x.fillStyle = '#D6D8DB'; x.fill();
   path(x, [proj(0, 0, 0), proj(SP.w, 0, 0), proj(SP.w, SP.d, 0), proj(0, SP.d, 0)]); x.fillStyle = '#FCFCFA'; x.fill(); x.lineWidth = 1.5; x.strokeStyle = '#B9B6AE'; x.stroke();
   x.strokeStyle = '#DEDBD3'; const ln = (a, b) => { x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); };
   for (let g = 30; g < SP.w; g += 30) ln(proj(g, 0, 0), proj(g, SP.d, 0));
@@ -140,11 +169,11 @@ function paintFloor(x) {
 }
 function paintItems(x, list) {
   list.forEach(it => {
-    if (it.type === 'board') { path(x, boardPts(it)); x.fillStyle = boardColor(it); x.fill(); x.lineWidth = 2; x.strokeStyle = '#7A6A52'; x.stroke(); return; }
+    if (it.type === 'board') { if (S.view !== 'f') { path(x, boardPts(it, 1.8)); x.fillStyle = '#7A6A52'; x.fill(); } path(x, boardPts(it)); x.fillStyle = boardColor(it); x.fill(); x.lineWidth = 2; x.strokeStyle = '#7A6A52'; x.stroke(); return; }
     const ls = layers(it), b = baseOf(it), e = Math.max(...ls.map(l => l.w)) * 0.3;
     x.fillStyle = 'rgba(60,60,60,.13)'; x.beginPath(); x.ellipse(b[0] + e * 0.4, b[1], e, e * 0.2, 0, 0, Math.PI * 2); x.fill();
-    x.save(); x.translate(b[0], b[1]); x.rotate((it.rot || 0) * Math.PI / 180); if (opt(it).f) x.scale(-1, 1);
-    ls.forEach(l => { const im = picOf(l); if (im) x.drawImage(im, l.x, l.y, l.w, l.h); }); x.restore();
+    x.save(); x.translate(b[0], b[1]); x.rotate(rotOf(it) * Math.PI / 180); if (opt(it).f) x.scale(-1, 1);
+    ls.forEach(l => { const im = picOf(l); if (im) x.drawImage(im, l.x, l.y, l.w, l.h); }); x.restore(); if (it.type === 'sign') paintSign(x, it);
   });
 }
 window.addEventListener('resize', () => { if (svg) paint(); });
@@ -159,47 +188,53 @@ function boxOf(it) {   // 物件在畫面上的外框
 }
 // 一件東西由幾層圖疊成（座標以盆底為原點）：植物＝盆＋葉，葉在前面才會垂下來蓋住盆
 function layers(it) {
-  const k = scaleOf(it) * D0 / depth(it.y, zOf(it)), o = opt(it), one = (key, sx, sy, tint) => { if (!S.meta[key]) key = key.replace(/_[fr]\d+$/, ''); const m = S.meta[key]; return { key, tint: tint || '', x: -m.ax * k * sx, y: -m.ay * k * sy, w: m.w * k * sx, h: m.h * k * sy }; };
-  const tl = o.t ? (o.t > 0 ? '_f' : '_r') + Math.abs(o.t) : '';
+  const dz = depth(it.x, it.y, zOf(it)), o = opt(it), vs = S.view === 'f' ? '' : '_v' + S.view, k = scaleOf(it) * (S.view === 'h' && !isPlant(it) ? D0H : D0) / dz, one = (key, sx, sy, tint) => { if (!S.meta[key]) key = key.replace(/_([fr]\d+|v[lrh])$/, ''); const m = S.meta[key]; return { key, tint: tint || '', x: -m.ax * k * sx, y: -m.ay * k * sy, w: m.w * k * sx, h: m.h * k * sy }; };
+  const t = S.view === 'h' ? (o.t >= 0 ? 15 : o.t === -8 ? 8 : 0) : o.t, tl = t ? (t > 0 ? '_f' : '_r') + Math.abs(t) : '';   // 高處往下看＝盆栽往前傾的那張圖
   if (isPlant(it)) return [one('pot_' + o.p + tl, KINDS[it.type].d / 30, POTH[it.type] / 26, o.c), one(it.type + '_' + o.b + tl, 1, 1)];
-  return it.type === 'table' ? [one('table', 1, 1, o.c), one('tabletop', 1, 1)] : [one(it.type, 1, 1, o.c)];
+  return it.type === 'table' ? [one('table' + vs, 1, 1, o.c), one('tabletop' + vs, 1, 1)] : [one(it.type + vs, 1, 1, o.c)];
 }
-function baseOf(it) { const b = proj(it.x, it.y, zOf(it)); if (it.rot && isPlant(it)) b[1] -= Math.abs(Math.sin(it.rot * Math.PI / 180)) * KINDS[it.type].d * 0.38 * scaleOf(it) * F / depth(it.y, zOf(it)); return b; }
+const rotOf = it => { const v = VIEWS[S.view].side, r = it.rot || 0; return v && isPlant(it) ? r * C35 - v * opt(it).t * S35 : r; };   // 從側面看，前後傾有一部分會變成左右斜
+function baseOf(it) { const b = proj(it.x, it.y, zOf(it)), r = rotOf(it); if (r && isPlant(it)) b[1] -= Math.abs(Math.sin(r * Math.PI / 180)) * KINDS[it.type].d * 0.38 * scaleOf(it) * F / depth(it.x, it.y, zOf(it)); return b; }
 function place(it) {   // 斜放與翻面：繞著盆底轉
-  const b = baseOf(it), a = (it.rot || 0) * Math.PI / 180, c = Math.cos(a), n = Math.sin(a), f = opt(it).f ? -1 : 1;
+  const b = baseOf(it), a = rotOf(it) * Math.PI / 180, c = Math.cos(a), n = Math.sin(a), f = opt(it).f ? -1 : 1;
   return { out: q => { const x = q[0] * f; return [b[0] + x * c - q[1] * n, b[1] + x * n + q[1] * c]; }, in: p => { const x = p[0] - b[0], y = p[1] - b[1]; return [(x * c + y * n) * f, -x * n + y * c]; } };
 }
 // 換色：整件去掉原色、保留明暗，再乘上選的顏色；土、籃子內襯、鐵桌腳不換
 const TINT = new Map();
 function picOf(l) {   // 這一層現在能畫的圖：還沒載到就先用替代的（盆用麻布袋、葉用一般澎度），不會空一塊
-  let key = l.key; if (!S.pic[key]) { need(key); const flat = key.replace(/_[fr]\d+$/, ''); key = [flat, flat.slice(0, 4) === 'pot_' ? 'pot_jute' : flat.replace(/_[23]$/, '_1')].find(k => S.pic[k]); if (!key) { need(flat); return null; } }
+  let key = l.key; if (!S.pic[key]) { need(key); const flat = key.replace(/_[fr]\d+$/, ''); key = [flat, flat.replace(/_v[lrh]$/, ''), flat.slice(0, 4) === 'pot_' ? 'pot_jute' : flat.replace(/_[23]$/, '_1')].find(k => S.pic[k]); if (!key) { need(flat); return null; } }
   const im = S.pic[key]; if (!l.tint) return im;
   const id = key + l.tint; if (TINT.has(id)) return TINT.get(id);
   const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext('2d'); x.drawImage(im, 0, 0);
   const g = x.getImageData(0, 0, c.width, c.height), d = g.data, L = [], rgb = [1, 3, 5].map(i => parseInt(l.tint.slice(i, i + 2), 16));
-  const keep = i => { const r = d[i], q = d[i + 1], b = d[i + 2], m = (r + q + b) / 3; return key.slice(0, 4) === 'pot_' ? r - b > 12 && m < (key.slice(0, 8) === 'pot_jute' ? 98 : 88) : l.key === 'table' ? m < 62 : l.key.slice(0, 6) === 'basket' ? r > 236 && q > 222 : false; };
+  const keep = i => { const r = d[i], q = d[i + 1], b = d[i + 2], m = (r + q + b) / 3; return key.slice(0, 4) === 'pot_' ? r - b > 12 && m < (key.slice(0, 8) === 'pot_jute' ? 98 : 88) : /^table(_|$)/.test(l.key) ? m < 62 : l.key.slice(0, 6) === 'basket' ? r > 236 && q > 222 : false; };
   for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && !keep(i)) L.push((d[i] + d[i + 1] + d[i + 2]) / 3);
   L.sort((a, b) => a - b); const ref = Math.max(8, L[Math.floor(L.length * 0.72)] || 128), lo = key.slice(0, 9) === 'pot_black' ? 0.55 : 0.3;
   for (let i = 0; i < d.length; i += 4) if (d[i + 3] && !keep(i)) { const v = Math.max(lo, Math.min(1.12, (d[i] + d[i + 1] + d[i + 2]) / 3 / ref)); for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, rgb[k] * v); }
   x.putImageData(g, 0, 0); TINT.set(id, c); if (TINT.size > 120) TINT.delete(TINT.keys().next().value); return c;
 }
-function boardPts(it) {
-  const w = it.plant.w, h = it.plant.h, l = it.x - w / 2, r = it.x + w / 2, c = Math.min(w * 0.64, h * 0.4), f = it.plant.form, q = (x, z) => proj(x, it.y, z);
+function boardPts(it, back) {
+  const w = it.plant.w, h = it.plant.h, l = it.x - w / 2, r = it.x + w / 2, c = Math.min(w * 0.64, h * 0.4), f = it.plant.form, q = (x, z) => proj(x, it.y + (back || 0), z);
   return f === 'R' ? [q(l, 0), q(r, 0), q(r, h - c), q(r - c, h), q(l, h)] : f === 'L' ? [q(l, 0), q(r, 0), q(r, h), q(l + c, h), q(l, h - c)] : [q(l, 0), q(r, 0), q(r, h), q(l, h)];
 }
 let living = 0;
 function live() { if (!living) living = requestAnimationFrame(() => { living = 0; S.drag = S.sel; paintNow(); drawSel(); livePlan(); const c = cur(), t = document.getElementById('xy'); if (c && t) t.textContent = `左起 ${c.x}、離前緣 ${c.y} 公分`; }); }
 function drawSel() {
   const c = cur(); if (!c) { gSel.textContent = ''; return; }
-  const b = boxOf(c), v = { x: b[0] - 5, y: b[1] - 5, width: b[2] + 10, height: b[3] + 10 }; let r = gSel.firstChild;
-  if (!r || r.tagName !== 'rect') { gSel.textContent = ''; r = sv('rect', { fill: 'none', stroke: '#1F6FEB', 'stroke-width': 4, 'stroke-dasharray': '14 9' }); gSel.append(r); }
-  for (const k in v) r.setAttribute(k, v[k]);
+  const b = boxOf(c), set = (e, v) => { for (const k in v) e.setAttribute(k, v[k]); };
+  if (gSel.childNodes.length !== 3) { gSel.textContent = ''; gSel.append(sv('rect', { fill: 'none', stroke: '#1F6FEB', 'stroke-width': 4, 'stroke-dasharray': '14 9' }), sv('rect', { fill: '#1F6FEB' }), sv('text', { fill: '#fff' })); }
+  const [r, bg, t] = gSel.childNodes; set(r, { x: b[0] - 5, y: b[1] - 5, width: b[2] + 10, height: b[3] + 10 });
+  if (c.type === 'mark') { bg.setAttribute('width', 0); bg.setAttribute('height', 0); t.textContent = ''; return; }
+  const fs = 13 * S.vb[2] / (svg.getBoundingClientRect().width || 390), s = tagOf(c), w = units(s) * fs + fs, h = fs * 1.6;   // 字在畫面上固定 13 px
+  const x = Math.max(S.vb[0] + 4, Math.min(S.vb[0] + S.vb[2] - w - 4, b[0] + b[2] / 2 - w / 2)), y = b[1] - 10 - h > S.vb[1] ? b[1] - 10 - h : Math.max(S.vb[1] + 4, b[1] + 4);
+  set(bg, { x, y, width: w, height: h }); set(t, { x: x + fs / 2, y: y + fs * 1.18, 'font-size': fs }); if (t.textContent !== s) t.textContent = s;
 }
-const order = () => S.items.filter(i => i.type !== 'mark').sort((a, b) => (b.y - (zOf(b) ? 18 : 0)) - (a.y - (zOf(a) ? 18 : 0)) || zOf(a) - zOf(b));   // 墊高的排在同位置的木箱前面
+const back = i => (i.x - CAM.eye[0]) * BF[0] + (i.y - CAM.eye[1]) * BF[1] - (zOf(i) ? 18 : 0);
+const order = () => S.items.filter(i => i.type !== 'mark').sort((a, b) => back(b) - back(a) || zOf(a) - zOf(b));   // 墊高的排在同位置的木箱前面
 function draw() {
   S.drag = null; if (living) { cancelAnimationFrame(living); living = 0; }
   gMk.textContent = ''; gSel.textContent = ''; paint();
-  S.items.filter(i => i.type === 'mark').forEach(it => {
+  if (S.view === 'f') S.items.filter(i => i.type === 'mark').forEach(it => {
     gMk.append(sv('ellipse', { cx: it.x, cy: it.y, rx: it.plant.w / 2, ry: it.plant.h / 2, fill: 'none', stroke: '#D0342C', 'stroke-width': 7 }));
     if (it.plant.name) {
       const fs = 34, w = Array.from(it.plant.name).length * fs + 20, x = Math.min(CAM.vw - w - 4, Math.max(4, it.x - w / 2)), y = it.y - it.plant.h / 2 > 60 ? it.y - it.plant.h / 2 - 54 : it.y + it.plant.h / 2 + 8;
@@ -207,29 +242,29 @@ function draw() {
     }
   });
   drawSel();
-  btnMark.className = S.mark ? 'on' : ''; tip.hidden = !S.mark; tip.textContent = '在圖上拖出一個圈';
+  views.querySelectorAll('button').forEach(b => { b.className = b.dataset.view === S.view ? 'on' : ''; }); btnMark.className = S.mark ? 'on' : ''; tip.hidden = !S.mark; tip.textContent = '在圖上拖出一個圈';
   drawPlan(); drawPanel(); drawList(); status();
 }
 function drawList() {
   list.textContent = ''; const L = labels();
-  S.items.forEach(i => list.append(el('button', { type: 'button', class: i.id === S.sel ? 'on' : '', onclick: () => { S.sel = i.id; S.mark = false; draw(); } }, L[i.id])));
+  S.items.forEach(i => list.append(el('button', { type: 'button', class: i.id === S.sel ? 'on' : '', onclick: () => { S.sel = i.id; S.mark = false; if (i.type === 'mark' && S.view !== 'f') setView('f'); else draw(); } }, L[i.id])));
 }
 function edit(fn) { const c = cur(); if (!c) return; push(); fn(c); fit(c); draw(); }
 function fit(i) { if (i.type === 'mark') return; i.x = Math.round(Math.min(SP.w, Math.max(0, i.x))); i.y = Math.round(Math.min(SP.d - 2, Math.max(0, i.y))); }
 function btn(t, fn, cls) { return el('button', { type: 'button', class: cls || '', onclick: fn }, t); }
 function num(v, lo, hi, set) { const i = el('input', { type: 'number', inputmode: 'numeric', value: Math.round(v), min: lo, max: hi }); i.addEventListener('change', () => { const n = Number(i.value); if (!Number.isFinite(n)) return draw(); edit(c => set(c, Math.min(hi, Math.max(lo, n)))); }); return i; }
-function pick(v, opts, set) { const s = el('select', {}); opts.forEach(([k, t]) => { const o = el('option', { value: k }, t); if (k === v) o.selected = true; s.append(o); }); s.addEventListener('change', () => edit(c => set(c, s.value))); return s; }
 function drawPanel() {
   panel.textContent = ''; const c = cur();
   if (!c) { panel.append(el('div', { class: 'muted' }, S.mark ? '在正面圖上拖出圈，再寫要改什麼。' : '兩張圖上的東西點了就能拖。抓前後距離用平面圖比較準。')); return; }
   panel.append(el('div', { class: 'ph' }, el('h2', {}, labels()[c.id]), btn('收起', () => { S.sel = null; draw(); })));
+  if (c.type !== 'mark') panel.append(el('div', { class: 'spec' }, ...specOf(c).map(t => el('span', {}, t))));
   if (c.type === 'mark') {
     const t = el('input', { type: 'text', maxlength: 60, placeholder: '寫要改什麼，例如：加兩盆蕨類', value: c.plant.name || '' });
     t.addEventListener('change', () => edit(k => { k.plant.name = t.value.trim(); }));
     panel.append(el('div', { class: 'row' }, t), el('div', { class: 'row' }, btn('刪除', del, 'del'))); if (S.focusText) { S.focusText = false; t.focus(); } return;
   }
   const mv = (dx, dy) => () => edit(k => { k.x += dx; k.y += dy; }), row = (...k) => panel.append(el('div', { class: 'row' }, ...k)), o = opt(c), plant = isPlant(c), board = c.type === 'board';
-  const tabs = plant ? ['位置', '樣子', '盆器'] : board ? ['位置', '尺寸', '顏色'] : ['位置', '顏色']; if (!tabs.includes(S.tab)) S.tab = tabs[0];
+  const tabs = plant ? ['位置', '樣子', '盆器'] : board ? ['尺寸', '位置', '顏色'] : c.type === 'sign' ? ['文字', '位置', '顏色'] : ['位置', '顏色']; if ((board || c.type === 'sign') && S.kind !== c.type) S.tab = tabs[0]; S.kind = c.type; if (!tabs.includes(S.tab)) S.tab = tabs[0];
   row(...tabs.map(t => btn(t, () => { S.tab = t; drawPanel(); }, t === S.tab ? 'on' : '')));
   if (S.tab === '位置') {
     row(btn('往左', mv(-5, 0)), btn('往右', mv(5, 0)), btn('往後', mv(0, 5)), btn('往前', mv(0, -5)));
@@ -238,7 +273,16 @@ function drawPanel() {
       row(el('label', {}, '離地高', num(o.z, 0, 150, (k, v) => setOpt(k, { z: v })), '公分'), under && !o.z ? btn('放到木箱上', () => edit(k => { k.x = under.x; k.y = under.y; setOpt(k, { z: Math.round(S.meta.crate.cm * scaleOf(under)) }); })) : '', o.z ? btn('放回地上', () => edit(k => setOpt(k, { z: 0 }))) : '');
     }
   }
-  if (S.tab === '尺寸') row(el('label', {}, '寬', num(c.plant.w, 20, 120, (k, v) => { k.plant.w = v; })), el('label', {}, '高', num(c.plant.h, 60, 240, (k, v) => { k.plant.h = v; })), pick(c.plant.form, [['N', '平頂'], ['L', '左上斜角'], ['R', '右上斜角']], (k, v) => { k.plant.form = v; }));
+  if (S.tab === '文字') signText(c).forEach((v, i) => {
+    const t = el('input', { type: 'text', maxlength: 16, value: v, placeholder: '空白就不寫字', 'data-sign': i });
+    t.addEventListener('input', () => { if (S.typing !== t) { S.typing = t; push(); } const a = signText(c); a[i] = t.value.trim(); setOpt(c, { s: a }); paint(); status(); });
+    t.addEventListener('blur', () => { S.typing = null; });
+    row(el('span', {}, ['上牌', '中牌', '下牌'][i]), t);
+  });
+  if (S.tab === '尺寸') {
+    const size = (name, k, lo, hi) => { const by = d => edit(i => { i.plant[k] = Math.min(hi, Math.max(lo, i.plant[k] + d)); }); row(el('span', {}, name), btn('減 5', () => by(-5)), num(c.plant[k], lo, hi, (i, v) => { i.plant[k] = v; }), btn('加 5', () => by(5)), el('span', { class: 'muted' }, `${lo} 到 ${hi} 公分`)); };
+    size('寬度', 'w', 20, 120); size('高度', 'h', 60, 240); row(el('span', {}, '上緣'), ...Object.keys(FORMS).map(k => btn(FORMS[k], () => edit(i => { i.plant.form = k; }), (c.plant.form || 'N') === k ? 'on' : '')));
+  }
   if (S.tab === '樣子') {
     row(el('span', {}, '澎度'), ...['一般', '澎', '很澎'].map((t, i) => btn(t, () => edit(k => setOpt(k, { b: i + 1 })), o.b === i + 1 ? 'on' : '')));
     const LV = [-15, -8, 0, 8, 15], lean = d => edit(k => setOpt(k, { t: LV[Math.max(0, Math.min(4, LV.indexOf(o.t) + d))] }));
@@ -344,7 +388,7 @@ function solid(it, p, pad) {   // 點到的是不是東西本身（透明處不�
 }
 function hit(p, pad) {
   const c = cur(); if (c && solid(c, p, 0)) return c;   // 已選的優先，但要真的點在它身上
-  const top = S.items.filter(i => i.type === 'mark').reverse().concat(order().reverse());
+  const top = S.items.filter(i => i.type === 'mark' && S.view === 'f').reverse().concat(order().reverse());
   return top.find(i => solid(i, p, 0)) || top.find(i => solid(i, p, pad)) || null;   // 先找正好點到的，沒有才放寬手指範圍
 }
 function bind() {
@@ -371,7 +415,7 @@ function bind() {
     if (!g.moved) { if (Math.hypot(dx, dy) * r.width / S.vb[2] < 5) return; g.moved = true; S.undo.push(g.before); }
     const it = cur(); if (!it) return;
     if (it.type === 'mark') { it.x = Math.round(g.base[0] + dx); it.y = Math.round(g.base[1] + dy); }
-    else { const z = zOf(it), f = floorAt(g.base[0] + dx, Math.max(proj(0, SP.d - 2, z)[1], g.base[1] + dy), z); if (f) { it.x = f[0]; it.y = f[1]; fit(it); } }
+    else { const z = zOf(it), f = floorAt(g.base[0] + dx, VIEWS[S.view].side ? g.base[1] + dy : Math.max(proj(0, SP.d - 2, z)[1], g.base[1] + dy), z); if (f) { it.x = f[0]; it.y = f[1]; fit(it); } }
     if (it.type === 'mark') draw(); else live();
   });
   const end = e => {
